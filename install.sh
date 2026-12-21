@@ -1,0 +1,147 @@
+#!/usr/bin/env bash
+# Traverse installer. Run as root:  bash install.sh
+#   on an extra server in another country:  bash install.sh location
+# Options: --port N   panel port      --addr HOST   public address of this server
+set -euo pipefail
+
+XRAY_VERSION="v26.10.31"          # the version this release's configuration was written for
+REPO="${TRAVERSE_REPO:-itstnjz/traverse}"   # used when the program file is not next to this script
+APP=/opt/traverse; DATA=/var/lib/traverse; UNIT=/etc/systemd/system/traverse.service
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-.}")" 2>/dev/null && pwd || pwd)"
+TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+
+say() { printf '\033[36m•\033[0m %s\n' "$*"; }
+die() { printf '\033[31mError:\033[0m %s\n' "$*" >&2; exit 1; }
+get() { curl -fL --retry 3 --connect-timeout 15 --progress-bar -o "$2" "$1" || die "could not download $1"; }
+
+[ "$(id -u)" = 0 ] || die "run this as root (sudo bash install.sh)"
+[ -d /run/systemd/system ] || die "this server does not use systemd"
+case "$(uname -m)" in
+  x86_64|amd64) ARCH=amd64; XARCH=64 ;;
+  aarch64|arm64) ARCH=arm64; XARCH=arm64-v8a ;;
+  *) die "unsupported processor: $(uname -m)" ;;
+esac
+
+need() {
+  local miss=(); for c in curl unzip; do command -v "$c" >/dev/null || miss+=("$c"); done
+  [ ${#miss[@]} = 0 ] && return 0
+  say "Installing ${miss[*]}"
+  if command -v apt-get >/dev/null; then apt-get update -qq && apt-get install -y -qq "${miss[@]}" ca-certificates >/dev/null
+  elif command -v dnf >/dev/null; then dnf install -y -q "${miss[@]}"
+  elif command -v yum >/dev/null; then yum install -y -q "${miss[@]}"
+  else die "install ${miss[*]} and run this again"; fi
+}
+
+fetch_core() {
+  mkdir -p "$APP/bin"
+  local base="https://github.com/XTLS/Xray-core/releases/download/$XRAY_VERSION/Xray-linux-$XARCH.zip"
+  say "Downloading Xray $XRAY_VERSION"
+  get "$base" "$TMP/xray.zip"; get "$base.dgst" "$TMP/xray.dgst"
+  local want have
+  want="$(grep -iE '^SHA(2-)?256' "$TMP/xray.dgst" | head -1 | grep -oiE '[0-9a-f]{64}' | tr 'A-F' 'a-f' || true)"
+  have="$(sha256sum "$TMP/xray.zip" | cut -d' ' -f1)"
+  [ -n "$want" ] && [ "$want" = "$have" ] || die "the Xray download does not match its published checksum"
+  unzip -qo "$TMP/xray.zip" -d "$TMP/xray"
+  install -m 755 "$TMP/xray/xray" "$APP/bin/xray"
+  install -m 644 "$TMP/xray/geoip.dat" "$TMP/xray/geosite.dat" "$APP/bin/"
+  say "Downloading cloudflared"
+  get "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-$ARCH" "$TMP/cloudflared"
+  chmod 755 "$TMP/cloudflared"; "$TMP/cloudflared" --version >/dev/null || die "cloudflared does not run on this server"
+  install -m 755 "$TMP/cloudflared" "$APP/bin/cloudflared"
+}
+
+# Version 1 was called Kariz. Its users, keys and settings move over.
+migrate() {
+  [ -f /var/lib/kariz/kariz.json ] && [ ! -e "$DATA" ] || return 0
+  say "Moving your Kariz users and settings to Traverse"
+  systemctl disable -q --now kariz 2>/dev/null || true; systemctl stop kariz-tunnel 2>/dev/null || true
+  mv /var/lib/kariz "$DATA"; mv "$DATA/kariz.json" "$DATA/traverse.json"
+  rm -f /etc/systemd/system/kariz.service /usr/local/bin/kariz /etc/sysctl.d/99-kariz.conf "$DATA/tunnel.key"; rm -rf /opt/kariz
+}
+
+do_install() {
+  local role=panel; if [ "${1:-}" = location ]; then role=location; shift; fi
+  local args=()
+  while [ $# -gt 0 ]; do case "$1" in
+    --port) args+=(-port "${2:?}"); shift 2 ;;
+    --addr) args+=(-addr "${2:?}"); shift 2 ;;
+    *) die "unknown option $1" ;;
+  esac; done
+  need; [ $role = panel ] && migrate
+  if [ $role = location ] && [ -f "$DATA/traverse.json" ]; then die "this server already runs the panel; use a different server for a new location"; fi
+  if [ $role = panel ] && [ -f "$DATA/agent.json" ]; then role=location; fi
+  local prog="$HERE/traverse-linux-$ARCH"
+  if [ ! -f "$prog" ]; then
+    say "Downloading Traverse"; prog="$TMP/traverse"
+    get "https://raw.githubusercontent.com/$REPO/release/traverse-linux-$ARCH" "$prog"
+    get "https://raw.githubusercontent.com/$REPO/release/install.sh" "$TMP/install.sh"; HERE="$TMP"
+    get "https://raw.githubusercontent.com/$REPO/release/SHA256SUMS" "$TMP/sums"
+    [ "$(awk -v f="traverse-linux-$ARCH" '$2==f{print $1}' "$TMP/sums")" = "$(sha256sum "$prog" | cut -d' ' -f1)" ] || die "the Traverse download is damaged; run this again"
+  fi
+  fetch_core
+  install -m 755 "$prog" "$APP/traverse"
+  [ "$HERE/install.sh" -ef "$APP/install.sh" ] || install -m 755 "$HERE/install.sh" "$APP/install.sh"
+  ln -sf "$APP/traverse" /usr/local/bin/traverse
+
+  cat > "$UNIT" <<U
+[Unit]
+Description=Traverse $role
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=$APP/traverse $([ $role = panel ] && echo serve || echo agent) -data $DATA -bin $APP/bin
+Restart=always
+RestartSec=3
+LimitNOFILE=1048576
+UMask=0077
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
+U
+  # BBR congestion control: faster over long distances. Removed again by "traverse uninstall".
+  if modprobe tcp_bbr 2>/dev/null || grep -qw bbr /proc/sys/net/ipv4/tcp_available_congestion_control 2>/dev/null; then
+    printf 'net.core.default_qdisc=fq\nnet.ipv4.tcp_congestion_control=bbr\n' > /etc/sysctl.d/99-traverse.conf
+    sysctl -q -p /etc/sysctl.d/99-traverse.conf || true
+  fi
+
+  systemctl daemon-reload
+  local info; info="$("$APP/traverse" $([ $role = panel ] && echo init || echo init-location) -data "$DATA" ${args[@]+"${args[@]}"})"
+  systemctl enable -q traverse; systemctl restart traverse
+  sleep 2; systemctl is-active -q traverse || die "Traverse did not start. See: journalctl -u traverse"
+
+  local port; port="$(printf '%s' "$info" | sed -nE -e 's|.*https://[^/]*:([0-9]+)/.*|\1|p' -e 's|^ *Port +([0-9]+)$|\1|p' | head -1)"
+  if command -v ufw >/dev/null && ufw status | grep -q '^Status: active'; then
+    say "Opening ports $port and 443 in ufw"; ufw allow "$port/tcp" >/dev/null; ufw allow 443/tcp >/dev/null
+  fi
+  if [ $role = location ]; then
+    printf '\n\033[1mThis location is ready\033[0m\n\n%s\n\n' "$info"
+    echo "  In your panel choose Locations, Add location, and paste the join code."
+    echo "  Treat it like a password: it lets a panel control this server."
+    echo "  Allow port $port and the ports of its connections in your provider's firewall."
+    return
+  fi
+  printf '\n\033[1mTraverse is running\033[0m\n\n%s\n\n' "$info"
+  echo "  Your browser warns about the certificate the first time, because this server made it itself."
+  echo "  If the page does not open, allow port $port in your hosting provider's firewall."
+  echo "  Manage from here with: traverse"
+}
+
+do_uninstall() {
+  read -rp "Remove Traverse from this server? [y/N] " a </dev/tty; [[ "$a" == [yY]* ]] || exit 0
+  systemctl disable -q --now traverse 2>/dev/null || true; systemctl stop traverse-tunnel 2>/dev/null || true
+  rm -f "$UNIT" /usr/local/bin/traverse /etc/sysctl.d/99-traverse.conf; rm -rf "$APP"; systemctl daemon-reload
+  read -rp "Also delete all users, keys and backups in $DATA? [y/N] " a </dev/tty
+  if [[ "$a" == [yY]* ]]; then rm -rf "$DATA"; else echo "Kept $DATA"; fi
+}
+
+case "${1:-install}" in
+  update) # the newest installer keeps this server's role, users and settings
+    need; get "https://raw.githubusercontent.com/$REPO/release/install.sh" "$TMP/new.sh"; bash "$TMP/new.sh" ;;
+  uninstall) do_uninstall ;;
+  location) do_install "$@" ;;
+  install) shift || true; do_install "$@" ;;
+  *) do_install "$@" ;;
+esac
