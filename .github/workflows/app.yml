@@ -53,7 +53,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
-      - run: npm ci && node scripts/build.mjs test && node scripts/cap.mjs ios && npx cap sync ios
+      # Capacitor 9 has no published Swift package yet, so the iPhone project uses the newest 8.
+      - run: npm ci && npm i --no-save @capacitor/core@8.7.1 @capacitor/ios@8.7.1 @capacitor/cli@8.7.1 && node scripts/build.mjs test && node scripts/cap.mjs ios && npx cap sync ios && grep -n swift-pm ios/App/CapApp-SPM/Package.swift
         env: { ELECTRON_SKIP_BINARY_DOWNLOAD: 1 }
       - run: xcodebuild -project ios/App/App.xcodeproj -scheme App -sdk iphonesimulator -configuration Release -derivedDataPath out CODE_SIGNING_ALLOWED=NO build | tail -30 && test -d out/Build/Products/Release-iphonesimulator/App.app
       - uses: actions/upload-artifact@v4
