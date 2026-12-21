@@ -154,13 +154,13 @@ function Groups({ s, reload, go }) {
 }
 
 /* ---------- locations ---------- */
-const CMD = 'read -rsp "GitHub token: " T; curl -fsSL -H "Authorization: Bearer $T" https://raw.githubusercontent.com/itstnjz/traverse/release/install.sh | sudo TRAVERSE_TOKEN="$T" bash -s -- location';
+const CMD = "curl -fsSL https://raw.githubusercontent.com/itstnjz/traverse/release/install.sh | sudo bash -s -- location";
 function AddLoc({ close, done }) {
   const [f, set] = useState({ code: "", name: "", country: "" }), [busy, setB] = useState(false);
   const code = (v) => { let c = f.country; try { c = JSON.parse(atob(v.trim().replace(/^traverse1-/, "").replace(/-/g, "+").replace(/_/g, "/"))).c || c; } catch {} set({ ...f, code: v, country: c, name: f.name || (c ? country(c) : "") }); };
   const save = async () => { setB(true); try { await api("POST", "/servers", f); toast(t("Location connected")); done(); } catch (e) { fail(e); } setB(false); };
   return <Dialog title={t("Add location")} close={close} submit={save} foot={<><Btn onClick={close}>{t("Cancel")}</Btn><Btn kind="main" type="submit" busy={busy}>{busy ? t("Connecting") : t("Connect")}</Btn></>}><ol class="steps" style="margin:0;padding:0;list-style:none">
-    <li><h3>{t("Run this on the new server")}</h3><p class="hint">{t("It asks for your GitHub token, because your repository is private.")}</p><div class="code">{CMD}</div><div><Btn icon="copy" onClick={() => copy(CMD)}>{t("Copy")}</Btn></div></li>
+    <li><h3>{t("Run this on the new server")}</h3><div class="code">{CMD}</div><div><Btn icon="copy" onClick={() => copy(CMD)}>{t("Copy")}</Btn></div></li>
     <li><Field label={t("Paste the join code it prints")}><textarea required rows="3" value={f.code} onInput={(e) => code(e.target.value)} placeholder="traverse1-…" /></Field></li>
     <li><div class="two"><Field label={t("Name")}><input required maxLength="60" value={f.name} onInput={(e) => set({ ...f, name: e.target.value })} dir="auto" /></Field><Field label={t("Country")}><Country value={f.country} set={(c) => set({ ...f, country: c, name: f.name || country(c) })} /></Field></div></li></ol></Dialog>;
 }
