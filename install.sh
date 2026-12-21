@@ -73,9 +73,9 @@ do_install() {
   local prog="$HERE/traverse-linux-$ARCH"
   if [ ! -f "$prog" ]; then
     say "Downloading Traverse"; prog="$TMP/traverse"
-    get "https://github.com/$REPO/releases/latest/download/traverse-linux-$ARCH" "$prog"
-    get "https://github.com/$REPO/releases/latest/download/install.sh" "$TMP/install.sh"; HERE="$TMP"
-    get "https://github.com/$REPO/releases/latest/download/SHA256SUMS" "$TMP/sums"
+    get "https://raw.githubusercontent.com/$REPO/release/traverse-linux-$ARCH" "$prog"
+    get "https://raw.githubusercontent.com/$REPO/release/install.sh" "$TMP/install.sh"; HERE="$TMP"
+    get "https://raw.githubusercontent.com/$REPO/release/SHA256SUMS" "$TMP/sums"
     [ "$(awk -v f="traverse-linux-$ARCH" '$2==f{print $1}' "$TMP/sums")" = "$(sha256sum "$prog" | cut -d' ' -f1)" ] || die "the Traverse download is damaged; run this again"
   fi
   fetch_core
@@ -139,7 +139,7 @@ do_uninstall() {
 
 case "${1:-install}" in
   update) # the newest installer keeps this server's role, users and settings
-    need; get "https://github.com/$REPO/releases/latest/download/install.sh" "$TMP/new.sh"; bash "$TMP/new.sh" ;;
+    need; get "https://raw.githubusercontent.com/$REPO/release/install.sh" "$TMP/new.sh"; bash "$TMP/new.sh" ;;
   uninstall) do_uninstall ;;
   location) do_install "$@" ;;
   install) shift || true; do_install "$@" ;;

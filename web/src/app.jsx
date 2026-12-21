@@ -154,7 +154,7 @@ function Groups({ s, reload, go }) {
 }
 
 /* ---------- locations ---------- */
-const CMD = "curl -fsSL https://github.com/itstnjz/traverse/releases/latest/download/install.sh | sudo bash -s -- location";
+const CMD = "curl -fsSL https://raw.githubusercontent.com/itstnjz/traverse/release/install.sh | sudo bash -s -- location";
 function AddLoc({ close, done }) {
   const [f, set] = useState({ code: "", name: "", country: "" }), [busy, setB] = useState(false);
   const code = (v) => { let c = f.country; try { c = JSON.parse(atob(v.trim().replace(/^traverse1-/, "").replace(/-/g, "+").replace(/_/g, "/"))).c || c; } catch {} set({ ...f, code: v, country: c, name: f.name || (c ? country(c) : "") }); };

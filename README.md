@@ -7,7 +7,7 @@ A control panel for Xray: many countries, one list of users. Supports VLESS with
 You need a Linux server with systemd (Ubuntu, Debian, Fedora and similar), root access, and a 64-bit Intel/AMD or ARM processor. On the server, run:
 
 ```
-curl -fsSL https://github.com/itstnjz/traverse/releases/latest/download/install.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/itstnjz/traverse/release/install.sh | sudo bash
 ```
 
 It prints the panel address, username and password. Open the address, confirm the country, name a first user and press **Set up**.
@@ -21,7 +21,7 @@ The installer downloads Xray v26.10.31 (checked against its published checksum) 
 Each country is a server of yours. On the new server, run:
 
 ```
-curl -fsSL https://github.com/itstnjz/traverse/releases/latest/download/install.sh | sudo bash -s -- location
+curl -fsSL https://raw.githubusercontent.com/itstnjz/traverse/release/install.sh | sudo bash -s -- location
 ```
 
 It prints a join code. In the panel choose **Locations**, **Add location** and paste it. Then add connections in that location. Open the port it names, and the ports of its connections, in that provider's firewall.
@@ -90,6 +90,10 @@ Quota is in bytes; dates are Unix seconds.
 ## Files
 
 `/var/lib/traverse` holds `traverse.json` (users, keys and settings) and 14 daily copies in `backups`. Anyone with that file has every user's access and control of every location. To use your own panel certificate, replace `panel.crt` and `panel.key` there and restart.
+
+## Publishing a new version
+
+The installer downloads from the `release` branch: `install.sh`, `traverse-linux-amd64`, `traverse-linux-arm64` and `SHA256SUMS`. Replace all four together and push. Servers get the new version with `traverse update`.
 
 ## Build from source
 
