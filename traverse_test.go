@@ -28,6 +28,58 @@ func TestTOTP(t *testing.T) { // RFC 6238 vectors (last six digits)
 	}
 }
 
+func TestBestConnections(t *testing.T) {
+	cert, key, err := selfSigned("www.example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pair, err := tls.X509KeyPair([]byte(cert), []byte(key))
+	if err != nil || strings.ToLower(strings.ReplaceAll(fingerprint(pair), ":", "")) != certPin(cert) {
+		t.Fatal("certificate and pin do not match", err)
+	}
+	a, b := &Inbound{Kind: "reality", Port: 443}, &Inbound{Kind: "hysteria2", Port: 443}
+	if a.clash(b) || !b.clash(&Inbound{Kind: "ss2022", Port: 443}) {
+		t.Fatal("TCP and UDP may share a port, but nothing else may")
+	}
+	u := &User{ID: 1, UUID: newUUID(), Enabled: true}
+	priv, pub := newRealityKeys()
+	i := &Inbound{ID: 5, Kind: "reality-enc", Enabled: true, Port: 1, Target: "www.asus.com", Private: priv, Public: pub, ShortID: "ab", ServerKey: priv, Enc: pub, Path: "/abc"}
+	l := Endpoint{Name: "x", Addr: "1.2.3.4", Port: 1, In: i, User: u, FP: "firefox"}.Link()
+	for _, w := range []string{"encryption=mlkem768x25519plus.native.0rtt." + pub, "flow=" + vision, "mode=stream-one", "extra=%7B%22xmux"} {
+		if !strings.Contains(l, w) {
+			t.Fatal(w, l)
+		}
+	}
+	if strings.Contains(l, priv) {
+		t.Fatal("private key in a link")
+	}
+	h := buildInbound(&Inbound{ID: 6, Kind: "hysteria2", Port: 443, Cert: cert, CertKey: key}, nil)
+	c, _ := buildConfig(defaultSettings(), []*Inbound{{ID: 6, Kind: "hysteria2", Enabled: true, Cert: cert, CertKey: key}}, nil, allower(nil), 1, 0)
+	if h["protocol"] != "hysteria" || len(c["inbounds"].([]M)) != 0 {
+		t.Fatal("an inbound without users must stay closed")
+	}
+}
+
+func TestKeepsLastWorkingConfig(t *testing.T) {
+	td, _ := filepath.Abs("testdata")
+	t.Setenv("FAKE_DIR", t.TempDir())
+	dir := t.TempDir()
+	good, _ := buildConfig(defaultSettings(), nil, nil, allower(nil), 1, 0)
+	x := &Xray{bin: td + "/xray", dir: dir, apiPort: 1}
+	if err := x.Apply(good); err != nil {
+		t.Fatal(err)
+	}
+	x.Stop()
+	y := &Xray{bin: td + "/xray", dir: dir, apiPort: 1} // the panel starts again after an update
+	defer y.Stop()
+	bad := normalize(good)
+	bad["outbounds"] = []M{{"protocol": "nonsense"}}
+	if y.Apply(bad) == nil {
+		t.Fatal("accepted a bad configuration")
+	}
+	eventually(t, "old configuration running", func() bool { on, _ := y.Running(); return on })
+}
+
 func TestStatus(t *testing.T) {
 	for want, u := range map[string]User{"disabled": {}, "expired": {Enabled: true, ExpiresAt: 5}, "limited": {Enabled: true, Quota: 5, Used: 5},
 		"paused": {Enabled: true, PauseUntil: 99}, "waiting": {Enabled: true, StartDays: 3}, "active": {Enabled: true, Quota: 5, Used: 4, ExpiresAt: 99}} {
@@ -98,7 +150,7 @@ func TestEndToEnd(t *testing.T) {
 	if o, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
 		t.Fatal(string(o))
 	}
-	port := pickPort()
+	port := pickPort(false)
 	out, err := exec.Command(bin, "init", "-data", dir+"/d", "-port", fmt.Sprint(port), "-addr", "127.0.0.1").Output()
 	if err != nil {
 		t.Fatal(err)
@@ -158,7 +210,7 @@ func TestEndToEnd(t *testing.T) {
 		return host != ""
 	})
 	sh := c.do("GET", fmt.Sprintf("/users/%d/share", uid), nil, 200)
-	if len(sh["links"].([]any)) != 2 || !strings.HasPrefix(sh["sub"].(string), "https://"+host+"/s/") {
+	if len(sh["links"].([]any)) != 4 || !strings.HasPrefix(sh["sub"].(string), "https://"+host+"/s/") {
 		t.Fatal(sh)
 	}
 	token := sh["sub"].(string)[len("https://"+host):]
@@ -168,14 +220,14 @@ func TestEndToEnd(t *testing.T) {
 	// Subscription formats through the tunnel entrance.
 	_, body, h := get(edge+token, "v2rayNG/1.9")
 	raw, _ := base64.StdEncoding.DecodeString(body)
-	if !strings.Contains(string(raw), "security=reality") || !strings.Contains(string(raw), "host="+host) || h.Get("Subscription-Userinfo") == "" {
+	if !strings.Contains(string(raw), "security=reality") || !strings.Contains(string(raw), "fp=firefox") || !regexp.MustCompile(`hysteria2://[0-9a-f-]{36}@127.0.0.1:\d+/\?.*pinSHA256=[0-9a-f]{64}`).Match(raw) || !strings.Contains(string(raw), "host="+host) || h.Get("Subscription-Userinfo") == "" {
 		t.Fatal(string(raw))
 	}
-	if _, y, _ := get(edge+token, "clash-verge/2"); !strings.Contains(y, "reality-opts") || !strings.Contains(y, "MATCH,Proxy") {
+	if _, y, _ := get(edge+token, "clash-verge/2"); !strings.Contains(y, "reality-opts") || !strings.Contains(y, `"type":"hysteria2"`) || !strings.Contains(y, "MATCH,Proxy") {
 		t.Fatal(y)
 	}
 	var sb M
-	if _, j, _ := get(edge+token, "sing-box 1.12"); json.Unmarshal([]byte(j), &sb) != nil || len(sb["outbounds"].([]any)) != 5 {
+	if _, j, _ := get(edge+token, "sing-box 1.12"); json.Unmarshal([]byte(j), &sb) != nil || len(sb["outbounds"].([]any)) != 6 {
 		t.Fatal(j)
 	}
 	if s, _, _ := get(root+token[1:], ""); s != 200 {
@@ -193,12 +245,12 @@ func TestEndToEnd(t *testing.T) {
 	var direct M
 	for _, i := range c.do("GET", "/inbounds", nil, 200)["list"].([]any) {
 		m := i.(M)
-		if m["privateKey"] != nil || m["serverKey"] != nil {
+		if m["privateKey"] != nil || m["serverKey"] != nil || m["certKey"] != nil || m["cert"] != nil {
 			t.Fatal("secret leaked")
 		}
 		if m["kind"] == "vless-ws" {
 			path = m["path"].(string)
-		} else {
+		} else if m["kind"] == "reality" {
 			direct = m
 		}
 	}
@@ -270,7 +322,7 @@ func TestEndToEnd(t *testing.T) {
 	for k := range kinds {
 		c.do("POST", "/inbounds", M{"name": k, "kind": k, "enabled": true}, 200)
 	}
-	if sh = c.do("GET", fmt.Sprintf("/users/%d/share", uid), nil, 200); len(sh["links"].([]any)) != 10 {
+	if sh = c.do("GET", fmt.Sprintf("/users/%d/share", uid), nil, 200); len(sh["links"].([]any)) != 14 {
 		t.Fatal(sh)
 	}
 
@@ -289,7 +341,7 @@ func TestEndToEnd(t *testing.T) {
 
 	// A second server in another country.
 	fake2, d2 := t.TempDir(), t.TempDir()
-	jo, err := exec.Command(bin, "init-location", "-data", d2, "-addr", "127.0.0.1", "-port", fmt.Sprint(pickPort())).Output()
+	jo, err := exec.Command(bin, "init-location", "-data", d2, "-addr", "127.0.0.1", "-port", fmt.Sprint(pickPort(false))).Output()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -344,6 +396,18 @@ func TestEndToEnd(t *testing.T) {
 		l := c.do("GET", fmt.Sprintf("/users/%d/share", uid), nil, 200)["links"].([]any)
 		return len(l) == 3 && l[0].(M)["name"] == "Accountor.ac | DE 🇩🇪 (0/50GB)" && l[1].(M)["name"] == "Accountor.ac | US 🇺🇸 (0/50GB)" && l[2].(M)["name"] == "Accountor.ac | US 🇺🇸 (0/50GB) #2"
 	})
+
+	// One click adds the missing recommended connections there, and the group gets them too.
+	made := c.do("POST", fmt.Sprintf("/servers/%d/best", sid), nil, 200)["list"].([]any)
+	if len(made) != 2 || made[1].(M)["net"] != "UDP" {
+		t.Fatal(made)
+	}
+	if l := c.do("GET", fmt.Sprintf("/users/%d/share", uid), nil, 200)["links"].([]any); len(l) != 5 {
+		t.Fatal(l)
+	}
+	if l := c.do("POST", fmt.Sprintf("/servers/%d/best", sid), nil, 200)["list"].([]any); len(l) != 0 {
+		t.Fatal("added twice", l)
+	}
 
 	// Traffic on the second location counts toward the same quota, once, and shows up in the name.
 	os.WriteFile(fake2+"/stats", []byte(fmt.Sprintf(`{"stat":[{"name":"user>>>u%d>>>traffic>>>downlink","value":13314398618}]}`, uid)), 0o600)

@@ -87,5 +87,5 @@ func (s *Sys) view() M {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return M{"cpu": s.CPU, "memUsed": s.MemUsed, "memTotal": s.MemTotal, "diskUsed": s.DiskUsed, "diskTotal": s.DiskAll,
-		"uptime": s.Uptime, "load": s.Load, "net": append([]sample{}, s.Net...)}
+		"uptime": s.Uptime, "bbr": strings.TrimSpace(read("/proc/sys/net/ipv4/tcp_congestion_control")) == "bbr", "load": s.Load, "net": append([]sample{}, s.Net...)}
 }

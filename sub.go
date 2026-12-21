@@ -24,6 +24,7 @@ type Endpoint struct {
 	Host string // tunnel hostname
 	User *User
 	Srv  int64
+	FP   string // browser fingerprint
 }
 
 func flagEmoji(cc string) string {
@@ -87,7 +88,7 @@ func (a *App) endpoints(u *User) []Endpoint {
 			}
 			name := render(s.ConfigName, s, u, v, i.Name)
 			if !i.Info().Tunnel {
-				out = append(out, Endpoint{name, v.Addr, i.Port, i, "", u, v.ID})
+				out = append(out, Endpoint{name, v.Addr, i.Port, i, "", u, v.ID, s.Fingerprint})
 				continue
 			}
 			if host == "" {
@@ -98,7 +99,7 @@ func (a *App) endpoints(u *User) []Endpoint {
 				addrs = []string{host}
 			}
 			for _, x := range addrs {
-				out = append(out, Endpoint{name, x, 443, i, host, u, v.ID})
+				out = append(out, Endpoint{name, x, 443, i, host, u, v.ID, s.Fingerprint})
 			}
 		}
 	}
@@ -113,12 +114,16 @@ func (e Endpoint) Link() string {
 	switch k.Proto {
 	case "vmess":
 		b, _ := json.Marshal(M{"v": "2", "ps": e.Name, "add": e.Addr, "port": strconv.Itoa(e.Port), "id": u.UUID, "aid": "0", "scy": "auto",
-			"net": "ws", "type": "none", "host": e.Host, "path": i.Path, "tls": "tls", "sni": e.Host, "fp": "chrome", "alpn": "http/1.1"})
+			"net": "ws", "type": "none", "host": e.Host, "path": i.Path, "tls": "tls", "sni": e.Host, "fp": e.FP, "alpn": "http/1.1"})
 		return "vmess://" + base64.StdEncoding.EncodeToString(b)
 	case "shadowsocks":
 		return "ss://" + ssMethod + ":" + url.QueryEscape(i.ServerKey+":"+ssUserKey(u.UUID)) + "@" + hp + "#" + tag
 	}
-	q := url.Values{"fp": {"chrome"}}
+	if k.Proto == "hysteria" {
+		q := url.Values{"sni": {i.SNI}, "alpn": {"h3"}, "obfs": {"salamander"}, "obfs-password": {i.ServerKey}, "pinSHA256": {certPin(i.Cert)}}
+		return "hysteria2://" + u.UUID + "@" + hp + "/?" + q.Encode() + "#" + tag
+	}
+	q := url.Values{"fp": {e.FP}}
 	if k.Net == "raw" {
 		q.Set("type", "tcp")
 	} else {
@@ -127,6 +132,9 @@ func (e Endpoint) Link() string {
 	}
 	if k.Proto == "vless" {
 		q.Set("encryption", "none")
+		if i.Kind == "reality-enc" {
+			q.Set("encryption", "mlkem768x25519plus.native.0rtt."+i.Enc)
+		}
 	}
 	if k.Reality {
 		h, _ := splitTarget(i.Target)
@@ -134,7 +142,7 @@ func (e Endpoint) Link() string {
 		q.Set("sni", h)
 		q.Set("pbk", i.Public)
 		q.Set("sid", i.ShortID)
-		if i.Kind == "reality" {
+		if i.Kind == "reality" || i.Kind == "reality-enc" {
 			q.Set("flow", vision)
 		}
 	} else {
@@ -147,6 +155,10 @@ func (e Endpoint) Link() string {
 	}
 	if k.Net == "xhttp" {
 		q.Set("mode", "auto")
+		if k.Reality { // one stream each way and few connections, which looks like a normal page visit
+			q.Set("mode", "stream-one")
+			q.Set("extra", `{"xmux":{"maxConnections":2,"cMaxReuseTimes":0,"hMaxRequestTimes":"600-900","hMaxReusableSecs":"1800-3000"}}`)
+		}
 	}
 	return k.Proto + "://" + u.UUID + "@" + hp + "?" + strings.ReplaceAll(q.Encode(), "+", "%20") + "#" + tag
 }
@@ -162,6 +174,10 @@ func (e Endpoint) Clash() M {
 	case "shadowsocks":
 		p["type"], p["cipher"], p["password"] = "ss", ssMethod, i.ServerKey+":"+ssUserKey(e.User.UUID)
 		return p
+	case "hysteria":
+		p["type"], p["password"], p["sni"], p["alpn"] = "hysteria2", e.User.UUID, i.SNI, []string{"h3"}
+		p["obfs"], p["obfs-password"], p["fingerprint"] = "salamander", i.ServerKey, certPin(i.Cert)
+		return p
 	case "trojan":
 		p["type"], p["password"], p["sni"] = "trojan", e.User.UUID, e.Host
 	case "vmess":
@@ -169,7 +185,7 @@ func (e Endpoint) Clash() M {
 	default:
 		p["type"], p["uuid"], p["tls"], p["servername"] = "vless", e.User.UUID, true, e.Host
 	}
-	p["client-fingerprint"] = "chrome"
+	p["client-fingerprint"] = e.FP
 	if k.Reality {
 		h, _ := splitTarget(i.Target)
 		p["servername"], p["network"], p["flow"] = h, "tcp", vision
@@ -195,12 +211,16 @@ func (e Endpoint) SingBox() M {
 	case "shadowsocks":
 		p["method"], p["password"] = ssMethod, i.ServerKey+":"+ssUserKey(e.User.UUID)
 		return p
+	case "hysteria":
+		p["type"], p["password"], p["obfs"] = "hysteria2", e.User.UUID, M{"type": "salamander", "password": i.ServerKey}
+		p["tls"] = M{"enabled": true, "server_name": i.SNI, "alpn": []string{"h3"}, "certificate": pemLines(i.Cert)}
+		return p
 	case "trojan":
 		p["password"] = e.User.UUID
 	default:
 		p["uuid"] = e.User.UUID
 	}
-	tls := M{"enabled": true, "server_name": e.Host, "utls": M{"enabled": true, "fingerprint": "chrome"}}
+	tls := M{"enabled": true, "server_name": e.Host, "utls": M{"enabled": true, "fingerprint": e.FP}}
 	p["tls"] = tls
 	if k.Reality {
 		h, _ := splitTarget(i.Target)
@@ -241,7 +261,7 @@ func clashConfig(l []Endpoint) string {
 	}
 	n, _ := json.Marshal(append([]string{"Auto"}, names...))
 	a, _ := json.Marshal(names)
-	fmt.Fprintf(&b, "proxy-groups:\n  - {name: Proxy, type: select, proxies: %s}\n  - {name: Auto, type: url-test, url: \"https://www.gstatic.com/generate_204\", interval: 300, proxies: %s}\n", n, a)
+	fmt.Fprintf(&b, "proxy-groups:\n  - {name: Proxy, type: select, proxies: %s}\n  - {name: Auto, type: url-test, url: \"https://www.gstatic.com/generate_204\", interval: 180, tolerance: 50, proxies: %s}\n", n, a)
 	b.WriteString("rules:\n  - \"IP-CIDR,127.0.0.0/8,DIRECT,no-resolve\"\n  - \"IP-CIDR,192.168.0.0/16,DIRECT,no-resolve\"\n  - \"IP-CIDR,10.0.0.0/8,DIRECT,no-resolve\"\n  - \"MATCH,Proxy\"\n")
 	return b.String()
 }
@@ -256,7 +276,7 @@ func singBoxConfig(l []Endpoint) []byte {
 	}
 	all, final := []M{}, "direct"
 	if len(names) > 0 {
-		all = append(all, M{"type": "selector", "tag": "proxy", "outbounds": append([]string{"auto"}, names...)}, M{"type": "urltest", "tag": "auto", "outbounds": names})
+		all = append(all, M{"type": "selector", "tag": "proxy", "outbounds": append([]string{"auto"}, names...)}, M{"type": "urltest", "tag": "auto", "outbounds": names, "interval": "3m", "tolerance": 50})
 		final = "proxy"
 	}
 	all = append(append(all, outs...), M{"type": "direct", "tag": "direct"})

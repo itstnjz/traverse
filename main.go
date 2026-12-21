@@ -105,7 +105,7 @@ func main() {
 			if !reset {
 				d.Settings.PanelPort = *port
 				if *port == 0 {
-					d.Settings.PanelPort = pickPort(8443, 2087, 2096)
+					d.Settings.PanelPort = pickPort(false, 8443, 2087, 2096)
 				}
 				ip, cc := whereAmI()
 				if d.Settings.ServerAddr = *addr; *addr == "" {

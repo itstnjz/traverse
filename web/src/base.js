@@ -28,7 +28,7 @@ export async function api(method, path, data) {
 }
 let toastSet = () => {};
 export const onToast = (f) => (toastSet = f);
-export const toast = (m, bad) => toastSet({ m, bad, k: Math.random() });
+export const toast = (m, bad, ms) => toastSet({ m, bad, ms, k: Math.random() });
 export const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 export const fail = (e) => toast(cap(e.message || String(e)), true);
 export async function copy(s) {

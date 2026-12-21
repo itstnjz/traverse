@@ -6,13 +6,18 @@ a = sys.argv[1:]
 def note(s): open(D + "/calls", "a").write(s + "\n")
 def load(p):
     c = json.load(open(p))
-    ports = [i["port"] for i in c["inbounds"]]
+    ports = [(i["port"], i["protocol"] == "hysteria") for i in c["inbounds"]]
     assert len(ports) == len(set(ports)), "duplicate port"
     for i in c["inbounds"]:
         s = i["streamSettings"]
         if s["security"] == "reality":
-            r = s["realitySettings"]; assert r["target"] and r["serverNames"] and r["shortIds"], "reality incomplete"
+            r = s["realitySettings"]; assert ":" in r["target"] and r["serverNames"] and r["shortIds"], "reality incomplete"
             assert len(base64.urlsafe_b64decode(r["privateKey"] + "=")) == 32, "bad private key"
+        if i["protocol"] == "hysteria":
+            assert i["settings"]["version"] == 2 and s["hysteriaSettings"]["version"] == 2 and all(c["auth"] for c in i["settings"]["clients"])
+            assert s["tlsSettings"]["certificates"][0]["certificate"][0] == "-----BEGIN CERTIFICATE-----"
+        if i["settings"].get("decryption", "none") != "none":
+            p = i["settings"]["decryption"].split("."); assert p[:3] == ["mlkem768x25519plus", "native", "600s"] and len(base64.urlsafe_b64decode(p[3] + "=")) == 32
     for o in c["outbounds"]:
         assert o.get("protocol") in ("freedom", "blackhole", "socks"), "unknown outbound protocol"
     return c

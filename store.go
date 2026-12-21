@@ -131,7 +131,11 @@ type Inbound struct {
 	Private   string `json:"privateKey,omitempty"`
 	Public    string `json:"publicKey"`
 	ShortID   string `json:"shortId"`
-	ServerKey string `json:"serverKey,omitempty"` // Shadowsocks 2022
+	ServerKey string `json:"serverKey,omitempty"` // Shadowsocks key, Hysteria2 obfuscation password or VLESS encryption private key
+	Enc       string `json:"enc,omitempty"`       // VLESS encryption public key
+	SNI       string `json:"sni,omitempty"`       // Hysteria2 certificate name
+	Cert      string `json:"cert,omitempty"`
+	CertKey   string `json:"certKey,omitempty"` // Shadowsocks 2022
 	Up        int64  `json:"up"`
 	Down      int64  `json:"down"`
 	Online    int    `json:"online"`
@@ -151,9 +155,20 @@ var kinds = map[string]kindInfo{
 	"trojan-ws":     {"trojan", "ws", true, false},
 	"reality":       {"vless", "raw", false, true},
 	"reality-xhttp": {"vless", "xhttp", false, true},
+	"reality-enc":   {"vless", "xhttp", false, true},
+	"hysteria2":     {"hysteria", "hysteria", false, false},
 	"ss2022":        {"shadowsocks", "raw", false, false},
 }
 
+// uses reports which transports the public port occupies, so TCP and UDP can share a number.
+func (i *Inbound) uses() (tcp, udp bool) {
+	return i.Kind != "hysteria2", i.Kind == "hysteria2" || i.Kind == "ss2022"
+}
+func (i *Inbound) clash(o *Inbound) bool {
+	t, u := i.uses()
+	ot, ou := o.uses()
+	return i.Port == o.Port && (t && ot || u && ou)
+}
 func (i *Inbound) Info() kindInfo { return kinds[i.Kind] }
 func (i *Inbound) Tag() string    { return "in-" + strconv.FormatInt(i.ID, 10) }
 
@@ -176,6 +191,7 @@ type Settings struct {
 	PanelViaTunnel bool            `json:"panelViaTunnel"`
 	DirectSub      bool            `json:"directSub"`
 	SubHours       int             `json:"subHours"`
+	Fingerprint    string          `json:"fingerprint"` // browser the apps imitate
 	BlockTorrent   bool            `json:"blockTorrent"`
 	BlockAds       bool            `json:"blockAds"`
 	BlockCountries []string        `json:"blockCountries"`
@@ -190,7 +206,7 @@ type Settings struct {
 
 func defaultSettings() Settings {
 	return Settings{ServerName: "Accountor.ac", ConfigName: "{service} | {country} {flag} ({traffic})", SubName: "{service} ({traffic})", LocationName: "Main server", PanelPort: 8443, EdgePort: 30080, BasePath: randHex(6),
-		TunnelConf: TunnelConf{TunnelMode: "off", TunnelProto: "auto"}, CDNAddrs: []string{}, SubHours: 6, BlockTorrent: true, BlockCountries: []string{},
+		TunnelConf: TunnelConf{TunnelMode: "off", TunnelProto: "auto"}, CDNAddrs: []string{}, SubHours: 6, Fingerprint: "firefox", BlockTorrent: true, BlockCountries: []string{},
 		DNS: []string{"1.1.1.1", "8.8.8.8"}, ExtraOutbounds: json.RawMessage("[]"), ExtraRules: json.RawMessage("[]")}
 }
 

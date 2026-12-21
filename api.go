@@ -2,9 +2,7 @@ package main
 
 import (
 	"cmp"
-	"context"
 	"crypto/rand"
-	"crypto/tls"
 	"embed"
 	"encoding/base32"
 	"encoding/json"
@@ -31,7 +29,7 @@ var distFS embed.FS
 //go:embed web/dist/qr.js
 var qrJS string
 
-var version = "2.0.3"
+var version = "2.1.0"
 
 type handler func(r *http.Request) (any, error)
 
@@ -158,7 +156,37 @@ func (a *App) buildPanel() {
 			return nil
 		}))
 	})
-	api("GET /check-target", false, func(r *http.Request) (any, error) { return checkTarget(r.URL.Query().Get("host")) })
+	api("POST /servers/{id}/best", true, func(r *http.Request) (any, error) {
+		if _, err := a.st.Server(id(r)); err != nil {
+			return nil, err
+		}
+		return a.addBest(id(r))
+	})
+	api("GET /check-target", false, func(r *http.Request) (any, error) {
+		srv, err := a.st.Server(num(r.URL.Query().Get("server")))
+		if err != nil {
+			return nil, err
+		}
+		h := strings.TrimSpace(r.URL.Query().Get("host"))
+		if h == "" { // find the best one
+			l := a.probe(srv, targetPool)
+			if len(l) == 0 || l[0].Error != "" {
+				return nil, bad("none of the known sites answered from that server")
+			}
+			return l[0], nil
+		}
+		if n, _ := splitTarget(h); !hostNameRe.MatchString(n) {
+			return nil, bad("enter a site name such as www.asus.com")
+		}
+		l := a.probe(srv, []string{h})
+		if len(l) == 0 {
+			return nil, bad("that location cannot be reached right now")
+		}
+		if l[0].Error != "" {
+			return nil, bad("%s does not work as a target: %s", h, l[0].Error)
+		}
+		return l[0], nil
+	})
 	api("GET /settings", true, func(*http.Request) (any, error) { return a.settingsView(), nil })
 	api("PATCH /settings", true, a.patchSettings)
 	api("GET /logs", true, a.logs)
@@ -296,7 +324,7 @@ func (a *App) inboundsView() []*Inbound {
 	a.rmu.RLock()
 	defer a.rmu.RUnlock()
 	for _, i := range l {
-		i.Private, i.ServerKey = "", ""
+		i.Private, i.ServerKey, i.Cert, i.CertKey, i.Enc, i.SNI = "", "", "", "", "", ""
 		i.Up, i.Down = a.live[i.Server].ins[i.Tag()].Up, a.live[i.Server].ins[i.Tag()].Down
 		for _, u := range us {
 			if u.CanConnect(now) && allow(u, i.ID) {
@@ -647,7 +675,15 @@ func (a *App) share(r *http.Request) (any, error) {
 	return M{"sub": a.subURL(u), "title": render(s.SubName, s, u, nil, ""), "links": out, "days": days}, nil
 }
 
-func portFree(p int) bool {
+func portFree(p int, udp bool) bool {
+	if udp {
+		c, err := net.ListenPacket("udp", fmt.Sprintf("0.0.0.0:%d", p))
+		if err != nil {
+			return false
+		}
+		c.Close()
+		return true
+	}
 	l, err := net.Listen("tcp", fmt.Sprintf("0.0.0.0:%d", p))
 	if err != nil {
 		return false
@@ -655,40 +691,18 @@ func portFree(p int) bool {
 	l.Close()
 	return true
 }
-func pickPort(prefer ...int) int {
+func pickPort(udp bool, prefer ...int) int {
 	for _, p := range prefer {
-		if portFree(p) {
+		if portFree(p, udp) {
 			return p
 		}
 	}
 	for {
 		n, _ := rand.Int(rand.Reader, big.NewInt(20000))
-		if p := 40000 + int(n.Int64()); portFree(p) {
+		if p := 40000 + int(n.Int64()); portFree(p, udp) {
 			return p
 		}
 	}
-}
-
-// checkTarget makes sure a REALITY target offers TLS 1.3 and HTTP/2, which the protocol relies on.
-func checkTarget(t string) (any, error) {
-	host, dest := splitTarget(strings.TrimSpace(t))
-	if !hostNameRe.MatchString(host) {
-		return nil, bad("enter a site name such as dl.google.com")
-	}
-	d := tls.Dialer{NetDialer: &net.Dialer{Timeout: 5 * time.Second}, Config: &tls.Config{ServerName: host, MinVersion: tls.VersionTLS13,
-		NextProtos: []string{"h2"}, CurvePreferences: []tls.CurveID{tls.X25519MLKEM768, tls.X25519}}}
-	ctx, c := context.WithTimeout(context.Background(), 8*time.Second)
-	defer c()
-	b := time.Now()
-	cn, err := d.DialContext(ctx, "tcp", dest)
-	if err != nil {
-		return nil, bad("%s does not work as a target: %v", host, err)
-	}
-	defer cn.Close()
-	if cn.(*tls.Conn).ConnectionState().NegotiatedProtocol != "h2" {
-		return nil, bad("%s does not support HTTP/2, so choose another site", host)
-	}
-	return M{"ms": time.Since(b).Milliseconds()}, nil
 }
 
 var hostNameRe = regexp.MustCompile(`^([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,63}$`)
@@ -723,21 +737,24 @@ func (a *App) prepare(i *Inbound) error {
 	}
 	if !k.Tunnel {
 		if i.Port == 0 {
+			tcp, _ := i.uses()
 			taken := map[int]bool{}
 			for _, o := range a.st.Inbounds() {
-				taken[o.Port] = taken[o.Port] || o.Server == i.Server
+				if ot, ou := o.uses(); o.Server == i.Server && !o.Info().Tunnel && (tcp && ot || !tcp && ou) {
+					taken[o.Port] = true
+				}
 			}
 			var free []int
 			for _, p := range []int{443, 2053, 2083, 2096, 8880} {
-				if !taken[p] && p != srv.Port {
+				if !taken[p] && (p != srv.Port || !tcp) {
 					free = append(free, p)
 				}
 			}
 			if i.Server != 0 && len(free) > 0 { // the agent reports it if the port is busy there
 				i.Port = free[0]
 			} else {
-				for i.Port = pickPort(free...); taken[i.Port]; {
-					i.Port = pickPort()
+				for i.Port = pickPort(!tcp, free...); taken[i.Port]; {
+					i.Port = pickPort(!tcp)
 				}
 			}
 		}
@@ -752,10 +769,10 @@ func (a *App) prepare(i *Inbound) error {
 	}
 	if k.Reality {
 		if i.Target == "" {
-			i.Target = "dl.google.com"
+			i.Target = a.bestTarget(srv)
 		}
 		if h, d := splitTarget(i.Target); !hostNameRe.MatchString(h) || num(d[strings.LastIndex(d, ":")+1:]) == 0 {
-			return bad("the camouflage site must be a name such as dl.google.com")
+			return bad("the camouflage site must be a name such as www.asus.com")
 		}
 		if i.Private == "" {
 			i.Private, i.Public = newRealityKeys()
@@ -764,8 +781,18 @@ func (a *App) prepare(i *Inbound) error {
 			i.ShortID = randHex(8)
 		}
 	}
-	if i.Kind == "ss2022" && i.ServerKey == "" {
-		i.ServerKey = b64(randBytes(16))
+	if i.ServerKey == "" {
+		switch i.Kind {
+		case "ss2022":
+			i.ServerKey = b64(randBytes(16))
+		case "reality-enc":
+			i.ServerKey, i.Enc = newRealityKeys()
+		case "hysteria2":
+			i.ServerKey, i.SNI = randHex(12), "www."+randHex(5)+".com"
+			if i.Cert, i.CertKey, err = selfSigned(i.SNI); err != nil {
+				return err
+			}
+		}
 	}
 	for _, o := range a.st.Inbounds() {
 		if o.ID == i.ID || o.Server != i.Server {
@@ -774,7 +801,7 @@ func (a *App) prepare(i *Inbound) error {
 		if k.Tunnel && o.Info().Tunnel && (o.Path == i.Path || strings.HasPrefix(o.Path+"/", i.Path+"/") || strings.HasPrefix(i.Path+"/", o.Path+"/")) {
 			return bad("%q already uses this path", o.Name)
 		}
-		if !k.Tunnel && !o.Info().Tunnel && o.Port == i.Port {
+		if !k.Tunnel && !o.Info().Tunnel && i.clash(o) {
 			return bad("%q already uses port %d", o.Name, i.Port)
 		}
 	}
@@ -786,7 +813,7 @@ func (a *App) saveInbound(r *http.Request) (any, error) {
 	if err := body(r, &in); err != nil {
 		return nil, err
 	}
-	in.Private, in.Public, in.ServerKey = "", "", ""
+	in.Private, in.Public, in.ServerKey, in.Enc, in.SNI, in.Cert, in.CertKey = "", "", "", "", "", "", ""
 	var old *Inbound
 	if n := id(r); n != 0 {
 		o, err := a.st.Inbound(n)
@@ -794,18 +821,41 @@ func (a *App) saveInbound(r *http.Request) (any, error) {
 			return nil, err
 		}
 		old = o
-		in.ID, in.Server, in.Kind, in.Private, in.Public, in.ServerKey = o.ID, o.Server, o.Kind, o.Private, o.Public, o.ServerKey
+		in.ID, in.Server, in.Kind = o.ID, o.Server, o.Kind
+		in.Private, in.Public, in.ServerKey, in.Enc, in.SNI, in.Cert, in.CertKey = o.Private, o.Public, o.ServerKey, o.Enc, o.SNI, o.Cert, o.CertKey
 	} else {
 		in.ID = 0
 	}
-	if err := a.prepare(&in); err != nil {
+	if err := a.putInbound(&in, old); err != nil {
 		return nil, err
 	}
-	if in.Server == 0 && !in.Info().Tunnel && (old == nil || old.Port != in.Port) && !portFree(in.Port) {
-		return nil, bad("port %d is already used by another program on this server", in.Port)
+	return portInfo(&in), nil
+}
+
+func portInfo(i *Inbound) M {
+	tcp, udp := i.uses()
+	n := []string{}
+	if tcp {
+		n = append(n, "TCP")
 	}
-	if err := a.st.PutInbound(&in); err != nil {
-		return nil, err
+	if udp {
+		n = append(n, "UDP")
+	}
+	return M{"id": i.ID, "port": i.Port, "net": strings.Join(n, "/"), "name": i.Name}
+}
+
+// putInbound checks, stores and applies a connection, and restores the previous state if Xray refuses it.
+func (a *App) putInbound(in, old *Inbound) error {
+	if err := a.prepare(in); err != nil {
+		return err
+	}
+	if in.Server == 0 && !in.Info().Tunnel && (old == nil || old.Port != in.Port) {
+		if tcp, udp := in.uses(); tcp && !portFree(in.Port, false) || udp && !portFree(in.Port, true) {
+			return bad("port %d is already used by another program on this server", in.Port)
+		}
+	}
+	if err := a.st.PutInbound(in); err != nil {
+		return err
 	}
 	err := a.Sync()
 	if err == nil && in.Server != 0 {
@@ -818,9 +868,49 @@ func (a *App) saveInbound(r *http.Request) (any, error) {
 			a.st.DeleteInbound(in.ID)
 		}
 		a.Sync()
-		return nil, bad("%v", err)
+		return bad("%v", err)
 	}
-	return M{"id": in.ID, "port": in.Port}, nil
+	return nil
+}
+
+// bestKinds is the set that together covers most networks: plain REALITY for speed, XHTTP where single
+// streams are cut, and Hysteria2 where the line loses packets.
+var bestKinds = []struct{ kind, name string }{{"reality", "Direct"}, {"reality-xhttp", "XHTTP"}, {"hysteria2", "Hysteria2"}}
+
+// addBest creates the missing ones at a location and adds them to every group that already uses that location.
+func (a *App) addBest(server int64) ([]M, error) {
+	made := []M{}
+	ids := []int64{}
+	for _, k := range bestKinds {
+		if slices.ContainsFunc(a.st.Inbounds(), func(o *Inbound) bool { return o.Server == server && o.Kind == k.kind }) {
+			continue
+		}
+		in := &Inbound{Server: server, Kind: k.kind, Name: k.name, Enabled: true}
+		err := a.putInbound(in, nil)
+		if err != nil && server != 0 && strings.Contains(err.Error(), "port") { // busy on the other server: take an uncommon one
+			in = &Inbound{Server: server, Kind: k.kind, Name: k.name, Enabled: true, Port: 40000 + int(randBytes(1)[0])*70 + int(randBytes(1)[0])%70}
+			err = a.putInbound(in, nil)
+		}
+		if err != nil {
+			return made, err
+		}
+		made, ids = append(made, portInfo(in)), append(ids, in.ID)
+	}
+	if len(ids) == 0 {
+		return made, nil
+	}
+	at := map[int64]bool{}
+	for _, i := range a.st.Inbounds() {
+		at[i.ID] = i.Server == server
+	}
+	return made, a.after(a.st.edit(func(d *Data) error {
+		for _, g := range d.Groups {
+			if slices.ContainsFunc(g.Inbounds, func(x int64) bool { return at[x] }) {
+				g.Inbounds = append(slices.Clone(g.Inbounds), ids...)
+			}
+		}
+		return nil
+	}))
 }
 
 func (a *App) settingsView() M {
@@ -1008,6 +1098,8 @@ func (a *App) changeSettings(f func(n *Settings) error) (any, error) {
 		return nil, bad("the name patterns cannot be empty")
 	case !baseRe.MatchString(n.BasePath) || n.BasePath == "assets":
 		return nil, bad("the secret path needs at least 6 letters or numbers")
+	case !slices.Contains([]string{"firefox", "chrome", "safari", "edge", "ios", "android", "random"}, n.Fingerprint):
+		return nil, bad("unknown browser")
 	case n.SubHours < 1 || n.SubHours > 168:
 		return nil, bad("the update interval must be between 1 and 168 hours")
 	case len(n.DNS) == 0:
@@ -1073,24 +1165,13 @@ func (a *App) setup(r *http.Request) (any, error) {
 	if err := (userInput{Name: &b.User}).apply(u); err != nil {
 		return nil, err
 	}
-	l := []*Inbound{{Name: "Direct", Kind: "reality", Enabled: true}}
-	if b.Tunnel {
-		l = append(l, &Inbound{Name: "Cloudflare", Kind: "vless-ws", Enabled: true})
-	}
-	have := a.st.Inbounds()
-	for _, i := range l {
-		if slices.ContainsFunc(have, func(o *Inbound) bool { return o.Kind == i.Kind && o.Server == 0 }) {
-			continue // an earlier attempt got this far
-		}
-		if err := a.prepare(i); err != nil {
-			return nil, err
-		}
-		if err := a.st.PutInbound(i); err != nil {
-			return nil, err
-		}
-	}
-	if err := a.Sync(); err != nil {
+	if _, err := a.addBest(0); err != nil {
 		return nil, err
+	}
+	if b.Tunnel && !slices.ContainsFunc(a.st.Inbounds(), func(o *Inbound) bool { return o.Kind == "vless-ws" && o.Server == 0 }) {
+		if err := a.putInbound(&Inbound{Name: "Cloudflare", Kind: "vless-ws", Enabled: true}, nil); err != nil {
+			return nil, err
+		}
 	}
 	if b.Tunnel {
 		s.TunnelMode = "quick"

@@ -46,7 +46,7 @@ export function Ask() {
 }
 export function Toast() {
   const [m, set] = useState(null), ref = useRef(); onToast(set);
-  useEffect(() => { if (!m) return; try { ref.current.showPopover(); } catch {} const i = setTimeout(() => set(null), m.bad ? 7000 : 2400); return () => clearTimeout(i); }, [m]);
+  useEffect(() => { if (!m) return; try { ref.current.showPopover(); } catch {} const i = setTimeout(() => set(null), m.ms || (m.bad ? 7000 : 2400)); return () => clearTimeout(i); }, [m]);
   return m && <div key={m.k} ref={ref} popover="manual" class={"toast " + (m.bad ? "bad" : "")} role={m.bad ? "alert" : "status"}>{m.m}</div>;
 }
 function usePop() {

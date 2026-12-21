@@ -110,11 +110,29 @@ PrivateTmp=true
 [Install]
 WantedBy=multi-user.target
 U
-  # BBR congestion control: faster over long distances. Removed again by "traverse uninstall".
-  if modprobe tcp_bbr 2>/dev/null || grep -qw bbr /proc/sys/net/ipv4/tcp_available_congestion_control 2>/dev/null; then
-    printf 'net.core.default_qdisc=fq\nnet.ipv4.tcp_congestion_control=bbr\n' > /etc/sysctl.d/99-traverse.conf
-    sysctl -q -p /etc/sysctl.d/99-traverse.conf || true
-  fi
+  # Network tuning for long, lossy routes. Removed again by "traverse uninstall".
+  modprobe tcp_bbr 2>/dev/null || true
+  cat > /etc/sysctl.d/99-traverse.conf <<'N'
+# BBR keeps speed up when packets are lost
+net.core.default_qdisc=fq
+net.ipv4.tcp_congestion_control=bbr
+# room for fast connections far away, TCP and UDP
+net.core.rmem_max=33554432
+net.core.wmem_max=33554432
+net.ipv4.tcp_rmem=4096 131072 33554432
+net.ipv4.tcp_wmem=4096 65536 33554432
+# no slow restart after a pause, and less data queued ahead of new requests
+net.ipv4.tcp_slow_start_after_idle=0
+net.ipv4.tcp_notsent_lowat=131072
+# works around routes that silently drop large packets
+net.ipv4.tcp_mtu_probing=1
+net.ipv4.tcp_fastopen=3
+# many users connecting at once
+net.core.somaxconn=8192
+net.core.netdev_max_backlog=16384
+net.ipv4.tcp_max_syn_backlog=8192
+N
+  sysctl -e -q -p /etc/sysctl.d/99-traverse.conf 2>/dev/null || true
 
   systemctl daemon-reload
   local info; info="$("$APP/traverse" $([ $role = panel ] && echo init || echo init-location) -data "$DATA" ${args[@]+"${args[@]}"})"
@@ -123,7 +141,7 @@ U
 
   local port; port="$(printf '%s' "$info" | sed -nE -e 's|.*https://[^/]*:([0-9]+)/.*|\1|p' -e 's|^ *Port +([0-9]+)$|\1|p' | head -1)"
   if command -v ufw >/dev/null && ufw status | grep -q '^Status: active'; then
-    say "Opening ports $port and 443 in ufw"; ufw allow "$port/tcp" >/dev/null; ufw allow 443/tcp >/dev/null
+    say "Opening ports $port and 443 in ufw"; ufw allow "$port/tcp" >/dev/null; ufw allow 443 >/dev/null
   fi
   if [ $role = location ]; then
     printf '\n\033[1mThis location is ready\033[0m\n\n%s\n\n' "$info"

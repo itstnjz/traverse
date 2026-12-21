@@ -14,7 +14,7 @@ It prints the panel address, username and password. Open the address, confirm th
 
 **Upgrading from Kariz 1.0:** run the same command on the same server. Users, keys, settings, port and password move over. The free Cloudflare address changes once, so send users their new link. Then check the country shown for your server on the Locations page, because it appears in every name.
 
-The installer downloads Xray v26.10.31 (checked against its published checksum) and the current cloudflared from GitHub, adds a systemd service, and turns on BBR. If ufw is active it opens the panel port and 443. Many hosting providers have a separate firewall in their dashboard: open the same ports there.
+The installer downloads Xray v26.10.31 (checked against its published checksum) and the current cloudflared from GitHub, adds a systemd service, and tunes the network. If ufw is active it opens the panel port and 443, and the panel later opens the ports of connections you add. Many hosting providers have a separate firewall in their dashboard: open the same ports there.
 
 ## Add a location
 
@@ -43,6 +43,24 @@ Accountor.ac | US 🇺🇸 (12.4/50GB)
 ```
 
 `{traffic}` is data used and the limit, or only data used when there is no limit. Apps read names when they update the subscription, so the number is as fresh as the last update. Set the update interval to 1 hour under **Settings, Subscriptions** to keep it close; some apps ignore that suggestion and use their own interval. A second connection in the same country gets `#2`. Windows shows letters instead of flag pictures.
+
+## Speed and blocked networks
+
+**Add best connections** (Connections page, or a location's menu) adds what is missing from this set, after testing which camouflage site suits that server:
+
+| Connection | Best for |
+| --- | --- |
+| VLESS + REALITY, Vision (TCP 443) | Home internet. Fastest where it is not blocked |
+| VLESS + REALITY, XHTTP (TCP) | Networks that slow down or cut the first one |
+| Hysteria2 (UDP 443) | Weak mobile signal and lines that lose packets |
+
+Clash and sing-box apps test these every 3 minutes and use the quickest. In v2rayNG and similar apps, users run the app's own test and pick one. **VLESS + REALITY, XHTTP encrypted** is an extra option for apps with a recent Xray core.
+
+No setup works on every network all the time, and filtering in Iran and Russia changes often. Keep all three, and prefer several small servers to one large one: a single address with many users is easier to notice and block.
+
+The installer also tunes the server's network (BBR, larger buffers, no slow restart). The settings are in `/etc/sysctl.d/99-traverse.conf`, and uninstalling removes them.
+
+Hysteria2 uses the server's own certificate. Apps check it by its fingerprint, which older apps do not support; those users should pick another connection.
 
 ## Cloudflare without a domain
 

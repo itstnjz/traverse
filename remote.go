@@ -18,6 +18,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -157,11 +158,14 @@ func (a *App) kickRemotes() {
 }
 
 func (r *remote) call(v *Server, q syncReq) (res syncRes, err error) {
+	return res, r.post(v, "/agent/sync", q, &res)
+}
+func (r *remote) post(v *Server, path string, q, res any) error {
 	b, err := json.Marshal(q)
 	if err != nil {
-		return res, err
+		return err
 	}
-	h, _ := http.NewRequest("POST", "https://"+net.JoinHostPort(v.Host, strconv.Itoa(v.Port))+"/agent/sync", bytes.NewReader(b))
+	h, _ := http.NewRequest("POST", "https://"+net.JoinHostPort(v.Host, strconv.Itoa(v.Port))+path, bytes.NewReader(b))
 	h.Header.Set("Authorization", "Bearer "+v.Token)
 	p, err := r.http.Do(h)
 	if err != nil {
@@ -169,13 +173,13 @@ func (r *remote) call(v *Server, q syncReq) (res syncRes, err error) {
 		if errors.As(err, &op) {
 			err = op.Err
 		}
-		return res, err
+		return err
 	}
 	defer p.Body.Close()
 	if p.StatusCode != 200 {
-		return res, fmt.Errorf("it answered with status %d", p.StatusCode)
+		return fmt.Errorf("it answered with status %d", p.StatusCode)
 	}
-	return res, json.NewDecoder(io.LimitReader(p.Body, 32<<20)).Decode(&res)
+	return json.NewDecoder(io.LimitReader(p.Body, 32<<20)).Decode(res)
 }
 
 // syncRemote brings one location up to date and books its traffic.
@@ -381,13 +385,10 @@ func (g *Agent) tunnelSettings() Settings {
 
 // adopt makes a new state live, or explains why it cannot.
 func (g *Agent) adopt(n nodeState) error {
-	old := map[int]bool{}
-	for _, p := range configPorts(g.state.Config) {
-		old[p] = true
-	}
-	for _, p := range configPorts(n.Config) {
-		if !old[p] && !portFree(p) {
-			return fmt.Errorf("port %d is already used by another program on that server", p)
+	old := publicPorts(g.state.Config)
+	for _, p := range publicPorts(n.Config) {
+		if !slices.Contains(old, p) && !portFree(p.Port, p.UDP) {
+			return fmt.Errorf("port %d is already used by another program on that server", p.Port)
 		}
 	}
 	if err := g.xr.Apply(n.Config); err != nil {
@@ -400,24 +401,19 @@ func (g *Agent) adopt(n nodeState) error {
 	return writeJSON(g.file("agent-state.json"), n)
 }
 
-func configPorts(c M) []int {
-	if c == nil {
-		return nil
-	}
-	out := []int{}
-	l, _ := normalize(c)["inbounds"].([]any)
-	for _, i := range l {
-		if m, ok := i.(M); ok && m["listen"] == "0.0.0.0" {
-			out = append(out, int(toInt(m["port"])))
-		}
-	}
-	return out
-}
-
 func (g *Agent) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.TLS == nil || r.Method != "POST" || r.URL.Path != "/agent/sync" ||
+	if r.TLS == nil || r.Method != "POST" || (r.URL.Path != "/agent/sync" && r.URL.Path != "/agent/probe") ||
 		subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+g.conf.Join.Token)) != 1 {
 		notFound(w)
+		return
+	}
+	if r.URL.Path == "/agent/probe" {
+		var hosts []string
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&hosts); err != nil || len(hosts) > 40 {
+			http.Error(w, "bad request", 400)
+			return
+		}
+		reply(w, 200, probeTargets(hosts))
 		return
 	}
 	var q syncReq
@@ -479,7 +475,7 @@ func initAgent(dir, addr string, port int) (joinCode, error) {
 		addr = ip
 	}
 	if port == 0 {
-		port = pickPort(8443, 2087, 2096)
+		port = pickPort(false, 8443, 2087, 2096)
 	}
 	cert, err := loadCert(dir, addr)
 	if err != nil {

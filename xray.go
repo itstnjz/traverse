@@ -39,14 +39,18 @@ func clientFor(i *Inbound, u *User) M {
 		c["password"] = u.UUID
 	case "shadowsocks":
 		c["password"] = ssUserKey(u.UUID)
+	case "hysteria":
+		c["auth"] = u.UUID
 	default:
 		c["id"] = u.UUID
-		if i.Kind == "reality" {
+		if i.Kind == "reality" || i.Kind == "reality-enc" {
 			c["flow"] = vision
 		}
 	}
 	return c
 }
+
+func pemLines(s string) []string { return strings.Split(strings.TrimSpace(s), "\n") }
 
 func splitTarget(t string) (host, dest string) {
 	host, port, ok := strings.Cut(t, ":")
@@ -63,6 +67,15 @@ func buildInbound(i *Inbound, clients []M) M {
 	switch k.Proto {
 	case "vless":
 		settings["decryption"] = "none"
+		if i.Kind == "reality-enc" {
+			settings["decryption"] = "mlkem768x25519plus.native.600s." + i.ServerKey
+		}
+	case "hysteria":
+		settings["version"] = 2
+		stream["security"] = "tls"
+		stream["tlsSettings"] = M{"alpn": []string{"h3"}, "certificates": []M{{"certificate": pemLines(i.Cert), "key": pemLines(i.CertKey)}}}
+		stream["hysteriaSettings"] = M{"version": 2}
+		stream["finalmask"] = M{"udp": []M{{"type": "salamander", "settings": M{"password": i.ServerKey}}}, "quicParams": M{"congestion": "bbr", "bbrProfile": "aggressive"}}
 	case "shadowsocks":
 		settings["method"], settings["password"], settings["network"] = ssMethod, i.ServerKey, "tcp,udp"
 	}
@@ -80,6 +93,9 @@ func buildInbound(i *Inbound, clients []M) M {
 		stream["realitySettings"] = M{"target": dest, "xver": 0, "serverNames": []string{host}, "privateKey": i.Private, "shortIds": []string{i.ShortID}}
 	}
 	listen, port := "0.0.0.0", i.Port
+	if tcp, _ := i.uses(); tcp && !k.Tunnel {
+		stream["sockopt"] = M{"tcpFastOpen": true, "tcpKeepAliveIdle": 60, "tcpKeepAliveInterval": 15, "tcpUserTimeout": 30000}
+	}
 	if k.Tunnel {
 		listen, port = "127.0.0.1", i.LocalPort()
 		stream["sockopt"] = M{"trustedXForwardedFor": []string{"CF-Connecting-IP"}}
@@ -103,8 +119,8 @@ func buildConfig(s Settings, ins []*Inbound, users []*User, allow allowFunc, api
 				cl = append(cl, clientFor(i, u))
 			}
 		}
-		// Without users Shadowsocks 2022 would fall back to a single shared key, so it stays closed.
-		if i.Kind == "ss2022" && len(cl) == 0 {
+		// These two could fall back to one shared key when they have no users, so they stay closed.
+		if (i.Kind == "ss2022" || i.Kind == "hysteria2") && len(cl) == 0 {
 			continue
 		}
 		inb = append(inb, buildInbound(i, cl))
@@ -139,7 +155,7 @@ func buildConfig(s Settings, ins []*Inbound, users []*User, allow allowFunc, api
 		"api":   M{"tag": "api", "listen": fmt.Sprintf("127.0.0.1:%d", apiPort), "services": []string{"HandlerService", "StatsService"}},
 		"policy": M{"levels": M{"0": M{"statsUserUplink": true, "statsUserDownlink": true, "statsUserOnline": true}},
 			"system": M{"statsInboundUplink": true, "statsInboundDownlink": true}},
-		"dns":       M{"servers": s.DNS},
+		"dns":       M{"servers": s.DNS, "enableParallelQuery": true, "serveStale": true},
 		"inbounds":  inb,
 		"outbounds": outs,
 		"routing":   M{"domainStrategy": "IPIfNonMatch", "rules": rules},
@@ -296,14 +312,64 @@ func (x *Xray) Apply(cfg M) error {
 		return err
 	}
 	if _, err := x.run("run", "-test", "-c", next); err != nil {
+		// After an update or restart nothing runs yet: keep users online with the last configuration that worked.
+		if _, e := os.Stat(path); e == nil && x.cancel == nil {
+			x.restart(path)
+		}
 		return fmt.Errorf("Xray rejected the configuration: %s", lastLine(err.Error()))
 	}
 	if err := os.Rename(next, path); err != nil {
 		return err
 	}
 	x.current = n
+	openPorts(n)
 	x.restart(path)
 	return nil
+}
+
+type portUse struct {
+	Port int
+	UDP  bool
+}
+
+// publicPorts lists what a configuration opens to the internet.
+func publicPorts(c M) []portUse {
+	out := []portUse{}
+	if c == nil {
+		return out
+	}
+	l, _ := normalize(c)["inbounds"].([]any)
+	for _, v := range l {
+		m, ok := v.(M)
+		if !ok || m["listen"] != "0.0.0.0" {
+			continue
+		}
+		p := int(toInt(m["port"]))
+		if m["protocol"] != "hysteria" {
+			out = append(out, portUse{p, false})
+		}
+		if m["protocol"] == "hysteria" || m["protocol"] == "shadowsocks" {
+			out = append(out, portUse{p, true})
+		}
+	}
+	return out
+}
+
+// openPorts allows the connections' ports in ufw when that firewall is in use.
+func openPorts(c M) {
+	if !hasSystemd() {
+		return
+	}
+	if o, err := exec.Command("ufw", "status").Output(); err != nil || !strings.HasPrefix(string(o), "Status: active") {
+		return
+	}
+	for _, p := range publicPorts(c) {
+		n := "tcp"
+		if p.UDP {
+			n = "udp"
+		}
+		exec.Command("ufw", "allow", fmt.Sprintf("%d/%s", p.Port, n)).Run()
+	}
 }
 
 func lastLine(s string) string { l := strings.Split(strings.TrimSpace(s), "\n"); return l[len(l)-1] }
