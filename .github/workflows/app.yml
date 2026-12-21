@@ -34,7 +34,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: Traverse-Android, path: app/Traverse.apk, if-no-files-found: error }
   desktop:
-    strategy: { fail-fast: false, matrix: { include: [{ os: windows-latest, name: Traverse-Windows }, { os: macos-latest, name: Traverse-Mac }] } }
+    strategy: { fail-fast: false, matrix: { include: [{ os: windows-latest, name: Traverse-Windows }, { os: macos-15-intel, name: Traverse-Mac }] } }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -48,7 +48,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: "${{ matrix.name }}", path: "app/dist/*.exe\napp/dist/*.dmg", if-no-files-found: error }
   iphone:
-    runs-on: macos-latest
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
