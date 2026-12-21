@@ -1,0 +1,353 @@
+package main
+
+import (
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"html/template"
+	"net"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	_ "embed"
+)
+
+// Endpoint is one server entry in a user's app.
+type Endpoint struct {
+	Name string
+	Addr string
+	Port int
+	In   *Inbound
+	Host string // tunnel hostname
+	User *User
+	Srv  int64
+}
+
+func flagEmoji(cc string) string {
+	if len(cc) != 2 {
+		return ""
+	}
+	cc = strings.ToUpper(cc)
+	return string([]rune{rune(cc[0]) - 'A' + 0x1F1E6, rune(cc[1]) - 'A' + 0x1F1E6})
+}
+
+func short(n int64) string { // 12.4, 50, 0.3
+	v := float64(n) / (1 << 30)
+	if v >= 100 {
+		return strconv.FormatFloat(v, 'f', 0, 64)
+	}
+	return strings.TrimSuffix(strconv.FormatFloat(v, 'f', 1, 64), ".0")
+}
+
+// usageText is what {traffic} shows: "12.4/50GB" with a data limit, "12.4GB" without.
+func usageText(u *User) string {
+	if u.Quota > 0 {
+		return short(min(u.Used, u.Quota)) + "/" + short(u.Quota) + "GB"
+	}
+	return sizeText(u.Used)
+}
+func sizeText(n int64) string {
+	if n < 1<<30 {
+		return strconv.FormatInt(n>>20, 10) + "MB"
+	}
+	return short(n) + "GB"
+}
+
+// render fills a naming template.
+func render(tpl string, s Settings, u *User, v *Server, conn string) string {
+	left, days := "∞", "∞"
+	if u.Quota > 0 {
+		left = sizeText(max(u.Quota-u.Used, 0))
+	}
+	if u.ExpiresAt > 0 {
+		days = strconv.FormatInt(max((u.ExpiresAt-time.Now().Unix()+86399)/86400, 0), 10)
+	} else if u.StartDays > 0 {
+		days = strconv.FormatInt(u.StartDays, 10)
+	}
+	cc, loc := "", ""
+	if v != nil {
+		cc, loc = strings.ToUpper(v.Country), v.Name
+	}
+	t := strings.NewReplacer("{service}", s.ServerName, "{country}", cc, "{flag}", flagEmoji(cc), "{location}", loc, "{connection}", conn,
+		"{traffic}", usageText(u), "{left}", left, "{days}", days, "{user}", u.Name).Replace(tpl)
+	return strings.Join(strings.Fields(t), " ")
+}
+
+// endpoints lists what a user can connect to, in location order.
+func (a *App) endpoints(u *User) []Endpoint {
+	s, ins, allow, out := a.st.Settings(), a.st.Inbounds(), allower(a.st.Groups()), []Endpoint{}
+	for _, v := range a.st.Servers() {
+		host := a.tunnelHost(v)
+		for _, i := range ins {
+			if i.Server != v.ID || !v.Enabled || !i.Enabled || !allow(u, i.ID) {
+				continue
+			}
+			name := render(s.ConfigName, s, u, v, i.Name)
+			if !i.Info().Tunnel {
+				out = append(out, Endpoint{name, v.Addr, i.Port, i, "", u, v.ID})
+				continue
+			}
+			if host == "" {
+				continue
+			}
+			addrs := s.CDNAddrs
+			if len(addrs) == 0 {
+				addrs = []string{host}
+			}
+			for _, x := range addrs {
+				out = append(out, Endpoint{name, x, 443, i, host, u, v.ID})
+			}
+		}
+	}
+	uniqueNames(out)
+	return out
+}
+
+func (e Endpoint) Link() string {
+	k, u, i := e.In.Info(), e.User, e.In
+	hp := net.JoinHostPort(e.Addr, strconv.Itoa(e.Port))
+	tag := url.PathEscape(e.Name)
+	switch k.Proto {
+	case "vmess":
+		b, _ := json.Marshal(M{"v": "2", "ps": e.Name, "add": e.Addr, "port": strconv.Itoa(e.Port), "id": u.UUID, "aid": "0", "scy": "auto",
+			"net": "ws", "type": "none", "host": e.Host, "path": i.Path, "tls": "tls", "sni": e.Host, "fp": "chrome", "alpn": "http/1.1"})
+		return "vmess://" + base64.StdEncoding.EncodeToString(b)
+	case "shadowsocks":
+		return "ss://" + ssMethod + ":" + url.QueryEscape(i.ServerKey+":"+ssUserKey(u.UUID)) + "@" + hp + "#" + tag
+	}
+	q := url.Values{"fp": {"chrome"}}
+	if k.Net == "raw" {
+		q.Set("type", "tcp")
+	} else {
+		q.Set("type", k.Net)
+		q.Set("path", i.Path)
+	}
+	if k.Proto == "vless" {
+		q.Set("encryption", "none")
+	}
+	if k.Reality {
+		h, _ := splitTarget(i.Target)
+		q.Set("security", "reality")
+		q.Set("sni", h)
+		q.Set("pbk", i.Public)
+		q.Set("sid", i.ShortID)
+		if i.Kind == "reality" {
+			q.Set("flow", vision)
+		}
+	} else {
+		q.Set("security", "tls")
+		q.Set("sni", e.Host)
+		q.Set("host", e.Host)
+		if k.Net != "xhttp" {
+			q.Set("alpn", "http/1.1")
+		}
+	}
+	if k.Net == "xhttp" {
+		q.Set("mode", "auto")
+	}
+	return k.Proto + "://" + u.UUID + "@" + hp + "?" + strings.ReplaceAll(q.Encode(), "+", "%20") + "#" + tag
+}
+
+// Clash returns a mihomo proxy, or nil where that app has no matching transport.
+func (e Endpoint) Clash() M {
+	k, i := e.In.Info(), e.In
+	p := M{"name": e.Name, "server": e.Addr, "port": e.Port, "udp": true}
+	if k.Net == "xhttp" {
+		return nil
+	}
+	switch k.Proto {
+	case "shadowsocks":
+		p["type"], p["cipher"], p["password"] = "ss", ssMethod, i.ServerKey+":"+ssUserKey(e.User.UUID)
+		return p
+	case "trojan":
+		p["type"], p["password"], p["sni"] = "trojan", e.User.UUID, e.Host
+	case "vmess":
+		p["type"], p["uuid"], p["alterId"], p["cipher"], p["tls"], p["servername"] = "vmess", e.User.UUID, 0, "auto", true, e.Host
+	default:
+		p["type"], p["uuid"], p["tls"], p["servername"] = "vless", e.User.UUID, true, e.Host
+	}
+	p["client-fingerprint"] = "chrome"
+	if k.Reality {
+		h, _ := splitTarget(i.Target)
+		p["servername"], p["network"], p["flow"] = h, "tcp", vision
+		p["reality-opts"] = M{"public-key": i.Public, "short-id": i.ShortID}
+		return p
+	}
+	o := M{"path": i.Path, "headers": M{"Host": e.Host}}
+	if k.Net == "httpupgrade" {
+		o["v2ray-http-upgrade"] = true
+	}
+	p["network"], p["ws-opts"], p["alpn"] = "ws", o, []string{"http/1.1"}
+	return p
+}
+
+// SingBox returns a sing-box outbound, or nil where it has no matching transport.
+func (e Endpoint) SingBox() M {
+	k, i := e.In.Info(), e.In
+	if k.Net == "xhttp" {
+		return nil
+	}
+	p := M{"type": k.Proto, "tag": e.Name, "server": e.Addr, "server_port": e.Port}
+	switch k.Proto {
+	case "shadowsocks":
+		p["method"], p["password"] = ssMethod, i.ServerKey+":"+ssUserKey(e.User.UUID)
+		return p
+	case "trojan":
+		p["password"] = e.User.UUID
+	default:
+		p["uuid"] = e.User.UUID
+	}
+	tls := M{"enabled": true, "server_name": e.Host, "utls": M{"enabled": true, "fingerprint": "chrome"}}
+	p["tls"] = tls
+	if k.Reality {
+		h, _ := splitTarget(i.Target)
+		tls["server_name"], tls["reality"], p["flow"] = h, M{"enabled": true, "public_key": i.Public, "short_id": i.ShortID}, vision
+		return p
+	}
+	if k.Net == "ws" {
+		p["transport"] = M{"type": "ws", "path": i.Path, "headers": M{"Host": e.Host}}
+	} else {
+		p["transport"] = M{"type": "httpupgrade", "path": i.Path, "host": e.Host}
+	}
+	return p
+}
+
+func uniqueNames(l []Endpoint) {
+	seen := map[string]int{}
+	for i := range l {
+		seen[l[i].Name]++
+		if n := seen[l[i].Name]; n > 1 {
+			l[i].Name += fmt.Sprintf(" #%d", n)
+		}
+	}
+}
+
+func clashConfig(l []Endpoint) string {
+	var b strings.Builder
+	names := []string{}
+	b.WriteString("mixed-port: 7890\nmode: rule\nlog-level: warning\ndns:\n  enable: true\n  enhanced-mode: fake-ip\n  nameserver: [https://1.1.1.1/dns-query, https://8.8.8.8/dns-query]\nproxies:\n")
+	for _, e := range l {
+		if p := e.Clash(); p != nil {
+			j, _ := json.Marshal(p) // JSON is valid YAML
+			b.WriteString("  - " + string(j) + "\n")
+			names = append(names, e.Name)
+		}
+	}
+	if len(names) == 0 {
+		return "proxies: []\nrules: [\"MATCH,DIRECT\"]\n"
+	}
+	n, _ := json.Marshal(append([]string{"Auto"}, names...))
+	a, _ := json.Marshal(names)
+	fmt.Fprintf(&b, "proxy-groups:\n  - {name: Proxy, type: select, proxies: %s}\n  - {name: Auto, type: url-test, url: \"https://www.gstatic.com/generate_204\", interval: 300, proxies: %s}\n", n, a)
+	b.WriteString("rules:\n  - \"IP-CIDR,127.0.0.0/8,DIRECT,no-resolve\"\n  - \"IP-CIDR,192.168.0.0/16,DIRECT,no-resolve\"\n  - \"IP-CIDR,10.0.0.0/8,DIRECT,no-resolve\"\n  - \"MATCH,Proxy\"\n")
+	return b.String()
+}
+
+func singBoxConfig(l []Endpoint) []byte {
+	outs, names := []M{}, []string{}
+	for _, e := range l {
+		if p := e.SingBox(); p != nil {
+			outs = append(outs, p)
+			names = append(names, e.Name)
+		}
+	}
+	all, final := []M{}, "direct"
+	if len(names) > 0 {
+		all = append(all, M{"type": "selector", "tag": "proxy", "outbounds": append([]string{"auto"}, names...)}, M{"type": "urltest", "tag": "auto", "outbounds": names})
+		final = "proxy"
+	}
+	all = append(append(all, outs...), M{"type": "direct", "tag": "direct"})
+	b, _ := json.MarshalIndent(M{
+		"log":       M{"level": "warn"},
+		"dns":       M{"servers": []M{{"type": "https", "tag": "remote", "server": "1.1.1.1", "detour": final}, {"type": "local", "tag": "local"}}, "final": "remote"},
+		"inbounds":  []M{{"type": "tun", "tag": "tun-in", "address": []string{"172.19.0.1/30", "fdfe:dcba:9876::1/126"}, "auto_route": true, "strict_route": true}},
+		"outbounds": all,
+		"route": M{"rules": []M{{"action": "sniff"}, {"protocol": "dns", "action": "hijack-dns"}, {"ip_is_private": true, "outbound": "direct"}},
+			"final": final, "auto_detect_interface": true, "default_domain_resolver": "local"},
+	}, "", " ")
+	return b
+}
+
+func (a *App) subURL(u *User) string {
+	s := a.st.Settings()
+	if h := a.tun.Status(s).Host; h != "" {
+		return "https://" + h + "/s/" + u.Token
+	}
+	if s.DirectSub {
+		return "http://" + net.JoinHostPort(s.ServerAddr, strconv.Itoa(s.PanelPort)) + "/s/" + u.Token
+	}
+	return ""
+}
+
+func (a *App) serveSub(w http.ResponseWriter, r *http.Request) {
+	u, err := a.st.UserByToken(strings.TrimPrefix(r.URL.Path, "/s/"))
+	if err != nil {
+		notFound(w)
+		return
+	}
+	s := a.st.Settings()
+	l := []Endpoint{}
+	if u.CanConnect(time.Now().Unix()) {
+		l = a.endpoints(u)
+	}
+	h, ua, f := w.Header(), strings.ToLower(r.UserAgent()), r.URL.Query().Get("f")
+	h.Set("Cache-Control", "no-store")
+	h.Set("X-Robots-Tag", "noindex")
+	h.Set("Referrer-Policy", "no-referrer")
+	if f == "" {
+		switch {
+		case strings.Contains(ua, "clash") || strings.Contains(ua, "mihomo") || strings.Contains(ua, "stash"):
+			f = "clash"
+		case strings.Contains(ua, "sing-box") || strings.HasPrefix(ua, "sfa") || strings.HasPrefix(ua, "sfi") || strings.HasPrefix(ua, "sfm"):
+			f = "singbox"
+		case strings.Contains(r.Header.Get("Accept"), "text/html"):
+			f = "page"
+		}
+	}
+	if f == "page" {
+		a.subPage(w, u, l)
+		return
+	}
+	info := fmt.Sprintf("upload=0; download=%d; total=%d", u.Used, u.Quota)
+	if u.ExpiresAt > 0 {
+		info += fmt.Sprintf("; expire=%d", u.ExpiresAt)
+	}
+	h.Set("Subscription-Userinfo", info)
+	h.Set("Profile-Update-Interval", strconv.Itoa(s.SubHours))
+	h.Set("Profile-Title", "base64:"+base64.StdEncoding.EncodeToString([]byte(render(s.SubName, s, u, nil, ""))))
+	switch f {
+	case "clash":
+		h.Set("Content-Type", "text/yaml; charset=utf-8")
+		fmt.Fprint(w, clashConfig(l))
+	case "singbox":
+		h.Set("Content-Type", "application/json")
+		w.Write(singBoxConfig(l))
+	default:
+		links := []string{}
+		for _, e := range l {
+			links = append(links, e.Link())
+		}
+		h.Set("Content-Type", "text/plain; charset=utf-8")
+		fmt.Fprint(w, base64.StdEncoding.EncodeToString([]byte(strings.Join(links, "\n"))))
+	}
+}
+
+//go:embed web/user.html
+var userHTML string
+var userTpl = template.Must(template.New("u").Parse(userHTML))
+
+func (a *App) subPage(w http.ResponseWriter, u *User, l []Endpoint) {
+	type item struct{ Name, Link string }
+	items := []item{}
+	for _, e := range l {
+		items = append(items, item{e.Name, e.Link()})
+	}
+	nonce := randHex(12)
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src data:; script-src 'nonce-"+nonce+"'; frame-ancestors 'none'")
+	userTpl.Execute(w, M{"Server": a.st.Settings().ServerName, "Nonce": nonce, "QR": template.JS(qrJS), "Data": M{
+		"server": a.st.Settings().ServerName, "name": u.Name, "status": u.Status, "used": u.Used, "quota": u.Quota, "expires": u.ExpiresAt, "days": u.StartDays, "sub": a.subURL(u), "items": items}})
+}

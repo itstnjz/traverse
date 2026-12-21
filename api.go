@@ -1,0 +1,1228 @@
+package main
+
+import (
+	"cmp"
+	"context"
+	"crypto/rand"
+	"crypto/tls"
+	"embed"
+	"encoding/base32"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"math/big"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+)
+
+//go:embed web/dist
+var distFS embed.FS
+
+//go:embed web/dist/qr.js
+var qrJS string
+
+var version = "2.0.1"
+
+type handler func(r *http.Request) (any, error)
+
+type httpErr struct {
+	code int
+	msg  string
+}
+
+func (e httpErr) Error() string    { return e.msg }
+func bad(f string, a ...any) error { return httpErr{400, fmt.Sprintf(f, a...)} }
+
+func body(r *http.Request, v any) error {
+	if err := json.NewDecoder(http.MaxBytesReader(nil, r.Body, 2<<20)).Decode(v); err != nil {
+		return bad("the request could not be read: %v", err)
+	}
+	return nil
+}
+func reply(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	json.NewEncoder(w).Encode(v)
+}
+
+func (a *App) panel() http.Handler {
+	a.rmu.RLock()
+	h := a.proxy
+	a.rmu.RUnlock()
+	return h
+}
+
+// buildPanel registers the routes under the secret path. Called again when the path changes.
+func (a *App) buildPanel() {
+	base := "/" + a.st.Settings().BasePath
+	m := http.NewServeMux()
+	dist, _ := fs.Sub(distFS, "web/dist")
+	files := http.StripPrefix(base, http.FileServerFS(dist))
+	m.HandleFunc("GET "+base+"/", func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, base+"/assets/") {
+			w.Header().Set("Cache-Control", "no-cache")
+		} else {
+			w.Header().Set("Cache-Control", "no-store")
+			if r.URL.Path != base+"/" {
+				http.Redirect(w, r, base+"/", http.StatusFound)
+				return
+			}
+		}
+		files.ServeHTTP(w, r)
+	})
+	api := func(route string, sessionOnly bool, h handler) {
+		method, path, _ := strings.Cut(route, " ")
+		m.HandleFunc(method+" "+base+"/api"+path, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Cache-Control", "no-store")
+			if !a.authed(r) {
+				reply(w, 401, M{"error": "Sign in again"})
+				return
+			}
+			if sessionOnly && r.Header.Get("Authorization") != "" {
+				reply(w, 403, M{"error": "This needs a signed-in administrator, not an API token"})
+				return
+			}
+			v, err := h(r)
+			if err != nil {
+				code := 500
+				var he httpErr
+				if errors.As(err, &he) {
+					code = he.code
+				} else if errors.Is(err, errNotFound) {
+					code = 404
+				}
+				reply(w, code, M{"error": err.Error()})
+				return
+			}
+			if v == nil {
+				v = M{"ok": true}
+			}
+			reply(w, 200, v)
+		})
+	}
+	m.HandleFunc("POST "+base+"/api/login", a.login)
+	api("POST /logout", true, func(r *http.Request) (any, error) {
+		c, err := r.Cookie(cookieName)
+		if err != nil {
+			return nil, nil
+		}
+		return nil, a.st.edit(func(d *Data) error { delete(d.Sessions, sha(c.Value)); return nil })
+	})
+	api("GET /state", false, a.state)
+	api("GET /usage", false, a.usage)
+	api("POST /setup", true, a.setup)
+	api("GET /users", false, func(*http.Request) (any, error) { return a.usersView(), nil })
+	api("POST /users", false, a.createUsers)
+	api("PATCH /users/{id}", false, a.patchUser)
+	api("DELETE /users/{id}", false, func(r *http.Request) (any, error) { return nil, a.after(a.st.DeleteUser(id(r))) })
+	api("POST /users/bulk", false, a.bulk)
+	api("GET /users/{id}/share", false, a.share)
+	api("GET /inbounds", false, func(*http.Request) (any, error) { return a.inboundsView(), nil })
+	api("POST /inbounds", false, a.saveInbound)
+	api("PUT /inbounds/{id}", false, a.saveInbound)
+	api("DELETE /inbounds/{id}", false, func(r *http.Request) (any, error) { return nil, a.after(a.st.DeleteInbound(id(r))) })
+	api("GET /servers", false, func(*http.Request) (any, error) { return a.serversView(), nil })
+	api("POST /servers", true, a.addServer)
+	api("PATCH /servers/{id}", true, a.patchServer)
+	api("DELETE /servers/{id}", true, a.deleteServer)
+	api("POST /servers/{id}/renew", true, func(r *http.Request) (any, error) {
+		if id(r) == 0 {
+			return nil, a.tun.Apply(a.st.Settings(), true)
+		}
+		return nil, a.syncRemote(id(r), true, false)
+	})
+	api("POST /servers/{id}/restart", false, func(r *http.Request) (any, error) {
+		if id(r) == 0 {
+			a.xr.Restart()
+			return nil, nil
+		}
+		return nil, a.syncRemote(id(r), false, true)
+	})
+	api("GET /groups", false, func(*http.Request) (any, error) { return a.groupsView(), nil })
+	api("POST /groups", false, a.saveGroup)
+	api("PUT /groups/{id}", false, a.saveGroup)
+	api("DELETE /groups/{id}", false, func(r *http.Request) (any, error) {
+		return nil, a.after(a.st.edit(func(d *Data) error {
+			d.Groups = slices.DeleteFunc(d.Groups, func(g *Group) bool { return g.ID == id(r) })
+			d.prune()
+			return nil
+		}))
+	})
+	api("GET /check-target", false, func(r *http.Request) (any, error) { return checkTarget(r.URL.Query().Get("host")) })
+	api("GET /settings", true, func(*http.Request) (any, error) { return a.settingsView(), nil })
+	api("PATCH /settings", true, a.patchSettings)
+	api("GET /logs", true, a.logs)
+	api("GET /config", true, func(*http.Request) (any, error) {
+		b, err := os.ReadFile(filepath.Join(a.st.dir, "xray.json"))
+		return M{"config": string(b)}, err
+	})
+	api("POST /password", true, a.changePassword)
+	api("POST /totp", true, a.totp)
+	api("GET /tokens", true, func(*http.Request) (any, error) {
+		a.st.mu.RLock()
+		defer a.st.mu.RUnlock()
+		l := []APIToken{}
+		for _, t := range a.st.d.Tokens {
+			c := *t
+			c.Hash = ""
+			l = append(l, c)
+		}
+		return l, nil
+	})
+	api("POST /tokens", true, func(r *http.Request) (any, error) {
+		var b struct{ Name string }
+		if err := body(r, &b); err != nil {
+			return nil, err
+		}
+		if b.Name = strings.TrimSpace(b.Name); b.Name == "" {
+			return nil, bad("give the token a name")
+		}
+		t := "tv_" + randHex(24)
+		return M{"token": t}, a.st.edit(func(d *Data) error {
+			d.NextID++
+			d.Tokens = append(d.Tokens, &APIToken{ID: d.NextID, Name: b.Name, Hash: sha(t), Created: time.Now().Unix()})
+			return nil
+		})
+	})
+	api("DELETE /tokens/{id}", true, func(r *http.Request) (any, error) {
+		return nil, a.st.edit(func(d *Data) error {
+			d.Tokens = slices.DeleteFunc(d.Tokens, func(t *APIToken) bool { return t.ID == id(r) })
+			return nil
+		})
+	})
+	api("POST /telegram/test", true, func(*http.Request) (any, error) {
+		s := a.st.Settings()
+		return nil, sendTelegram(s, s.ServerName+": test message from Traverse", "", nil)
+	})
+	m.HandleFunc("GET "+base+"/api/backup", func(w http.ResponseWriter, r *http.Request) {
+		if !a.authed(r) || r.Header.Get("Authorization") != "" {
+			reply(w, 401, M{"error": "Sign in again"})
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Content-Disposition", `attachment; filename="traverse-`+time.Now().Format("2006-01-02-1504")+`.json"`)
+		w.Write(a.st.Snapshot())
+	})
+	api("POST /restore", true, a.restore)
+
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		m.ServeHTTP(w, r)
+	})
+	a.rmu.Lock()
+	a.proxy = h
+	a.rmu.Unlock()
+}
+
+func id(r *http.Request) int64 { return num(r.PathValue("id")) }
+
+// after applies a successful change to Xray.
+func (a *App) after(err error) error {
+	if err != nil {
+		return err
+	}
+	return a.Sync()
+}
+
+func (a *App) login(w http.ResponseWriter, r *http.Request) {
+	ip := clientIP(r)
+	if r.Header.Get("X-Traverse") != "1" {
+		reply(w, 400, M{"error": "bad request"})
+		return
+	}
+	if a.auth.blocked(ip) {
+		reply(w, 429, M{"error": "Too many attempts. Try again in 15 minutes."})
+		return
+	}
+	var b struct{ Name, Password, Code string }
+	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&b); err != nil {
+		reply(w, 400, M{"error": "bad request"})
+		return
+	}
+	a.loginM.Lock() // hashing is slow on purpose, so run one at a time
+	defer a.loginM.Unlock()
+	ad := a.st.Admin()
+	if !checkPassword(b.Password, ad.Hash) || !strings.EqualFold(b.Name, ad.Name) {
+		a.auth.fail(ip)
+		a.st.Event("signin", "Failed sign-in from "+ip)
+		reply(w, 401, M{"error": "Wrong username or password"})
+		return
+	}
+	if ad.TOTP != "" {
+		if b.Code == "" {
+			reply(w, 401, M{"error": "", "code": true})
+			return
+		}
+		st := matchTOTP(ad.TOTP, b.Code, time.Now())
+		if st <= a.totpAt {
+			a.auth.fail(ip)
+			reply(w, 401, M{"error": "That code is wrong or already used", "code": true})
+			return
+		}
+		a.totpAt = st
+	}
+	a.auth.clear(ip)
+	a.newSession(w, r)
+	a.notify("signin", "Signed in from "+ip)
+	reply(w, 200, M{"ok": true})
+}
+
+func (a *App) usersView() []*User {
+	l := a.st.Users()
+	a.rmu.RLock()
+	defer a.rmu.RUnlock()
+	for _, u := range l {
+		for _, v := range a.live {
+			u.Up += v.users[u.ID].Up
+			u.Down += v.users[u.ID].Down
+		}
+	}
+	return l
+}
+func (a *App) inboundsView() []*Inbound {
+	l, us, allow, now := a.st.Inbounds(), a.st.Users(), allower(a.st.Groups()), time.Now().Unix()
+	a.rmu.RLock()
+	defer a.rmu.RUnlock()
+	for _, i := range l {
+		i.Private, i.ServerKey = "", ""
+		i.Up, i.Down = a.live[i.Server].ins[i.Tag()].Up, a.live[i.Server].ins[i.Tag()].Down
+		for _, u := range us {
+			if u.CanConnect(now) && allow(u, i.ID) {
+				i.Online++ // users who may use this connection
+			}
+		}
+	}
+	return l
+}
+
+func (a *App) groupsView() []M {
+	n := map[int64]int{}
+	for _, u := range a.st.Users() {
+		for _, g := range u.Groups {
+			n[g]++
+		}
+	}
+	out := []M{}
+	for _, g := range a.st.Groups() {
+		out = append(out, M{"id": g.ID, "name": g.Name, "color": g.Color, "inbounds": g.Inbounds, "users": n[g.ID]})
+	}
+	return out
+}
+
+func (a *App) state(*http.Request) (any, error) {
+	s, now := a.st.Settings(), time.Now().Unix()
+	c, online, names := map[string]int{}, 0, map[int64]string{}
+	soon := 0
+	for _, u := range a.st.Users() {
+		c[u.Status]++
+		names[u.ID] = u.Name
+		if u.LastSeen > now-60 {
+			online++
+		}
+		if u.Status == "active" && u.ExpiresAt > 0 && u.ExpiresAt < now+3*86400 {
+			soon++
+		}
+	}
+	type top struct {
+		ID    int64  `json:"id"`
+		Name  string `json:"name"`
+		Bytes int64  `json:"bytes"`
+	}
+	sum, bySrv := map[int64]int64{}, map[int64]int64{}
+	day, month := now/86400*86400, traffic{}
+	a.st.mu.RLock()
+	d := &a.st.d
+	ev := append([]Event{}, d.Events[max(0, len(d.Events)-30):]...)
+	today := traffic{}
+	if t := d.Days[day]; t != nil {
+		today = *t
+	}
+	for t := day - 29*86400; t <= day; t += 86400 {
+		if v := d.Days[t]; v != nil {
+			month.Up += v.Up
+			month.Down += v.Down
+		}
+		for u, n := range d.UserDays[t] {
+			sum[u] += n
+		}
+		for v, n := range d.ServerDays[t] {
+			bySrv[v] += n
+		}
+	}
+	a.st.mu.RUnlock()
+	tops := []top{}
+	for u, n := range sum {
+		if names[u] != "" {
+			tops = append(tops, top{u, names[u], n})
+		}
+	}
+	slices.SortFunc(tops, func(x, y top) int { return cmp.Or(cmp.Compare(y.Bytes, x.Bytes), cmp.Compare(x.ID, y.ID)) })
+	slices.Reverse(ev)
+	return M{"serverName": s.ServerName, "setupDone": s.SetupDone, "version": version, "counts": c, "online": online, "expiring": soon, "edgePort": s.EdgePort, "country": s.Country,
+		"servers": a.serversView(), "inbounds": a.inboundsView(), "groups": a.groupsView(), "events": ev, "today": today, "month": month,
+		"top": tops[:min(len(tops), 6)], "serverBytes": bySrv, "names": M{"config": s.ConfigName, "sub": s.SubName}}, nil
+}
+
+func (a *App) usage(r *http.Request) (any, error) {
+	a.st.mu.RLock()
+	defer a.st.mu.RUnlock()
+	step, n, m := int64(3600), int64(24), a.st.d.Hours
+	if r.URL.Query().Get("range") == "month" {
+		step, n, m = 86400, 30, a.st.d.Days
+	}
+	end, out := time.Now().Unix()/step*step, []M{}
+	for t := end - (n-1)*step; t <= end; t += step {
+		v := m[t]
+		if v == nil {
+			v = &traffic{}
+		}
+		out = append(out, M{"at": t, "up": v.Up, "down": v.Down})
+	}
+	return out, nil
+}
+
+type userInput struct {
+	Name      *string  `json:"name"`
+	Note      *string  `json:"note"`
+	Enabled   *bool    `json:"enabled"`
+	Quota     *int64   `json:"quota"`
+	ExpiresAt *int64   `json:"expiresAt"`
+	StartDays *int64   `json:"startDays"`
+	Reset     *string  `json:"reset"`
+	IPLimit   *int64   `json:"ipLimit"`
+	Inbounds  *[]int64 `json:"inbounds"`
+	Groups    *[]int64 `json:"groups"`
+	Count     int      `json:"count"`
+	Action    string   `json:"action"` // reset-usage, new-link
+}
+
+var nameRe = regexp.MustCompile(`^[\p{L}\p{M}\p{N} ._@+\-\x{200c}]{1,48}$`)
+
+func (in userInput) apply(u *User) error {
+	if in.Name != nil {
+		u.Name = strings.TrimSpace(*in.Name)
+	}
+	if !nameRe.MatchString(u.Name) {
+		return bad("names can use letters, numbers, spaces and . _ @ + - (up to 48 characters)")
+	}
+	for _, v := range []*int64{in.Quota, in.ExpiresAt, in.StartDays, in.IPLimit} {
+		if v != nil && *v < 0 {
+			return bad("limits cannot be negative")
+		}
+	}
+	if in.Note != nil {
+		u.Note = *in.Note
+	}
+	if in.Enabled != nil {
+		u.Enabled = *in.Enabled
+	}
+	if in.Quota != nil {
+		u.Quota = *in.Quota
+	}
+	if in.ExpiresAt != nil {
+		u.ExpiresAt = *in.ExpiresAt
+	}
+	if in.StartDays != nil {
+		u.StartDays = *in.StartDays
+	}
+	if in.IPLimit != nil {
+		u.IPLimit, u.PauseUntil = *in.IPLimit, 0
+	}
+	if in.Inbounds != nil {
+		u.Inbounds = *in.Inbounds
+	}
+	if in.Groups != nil {
+		u.Groups = *in.Groups
+	}
+	if in.Reset != nil && *in.Reset != u.Reset {
+		if !slices.Contains([]string{"", "day", "week", "month"}, *in.Reset) {
+			return bad("unknown reset period")
+		}
+		u.Reset, u.ResetAt = *in.Reset, nextReset(*in.Reset, time.Now())
+	}
+	return nil
+}
+
+func (a *App) createUsers(r *http.Request) (any, error) {
+	var in userInput
+	if err := body(r, &in); err != nil {
+		return nil, err
+	}
+	n := max(in.Count, 1)
+	if n > 200 {
+		return nil, bad("create at most 200 users at a time")
+	}
+	l := []*User{}
+	for k := 1; k <= n; k++ {
+		u := &User{UUID: newUUID(), Token: randHex(16), Enabled: true, Inbounds: []int64{}, CreatedAt: time.Now().Unix()}
+		if err := in.apply(u); err != nil {
+			return nil, err
+		}
+		if n > 1 {
+			u.Name += "-" + fmt.Sprintf("%0*d", len(strconv.Itoa(n)), k)
+		}
+		l = append(l, u)
+	}
+	if err := a.known(in); err != nil {
+		return nil, err
+	}
+	if err := a.st.AddUsers(l); err != nil {
+		return nil, bad("%v", err)
+	}
+	return l, a.Sync()
+}
+
+// known refuses groups and connections that do not exist.
+func (a *App) known(in userInput) error {
+	if in.Groups != nil {
+		for _, x := range *in.Groups {
+			if !slices.ContainsFunc(a.st.Groups(), func(g *Group) bool { return g.ID == x }) {
+				return bad("one of the groups no longer exists")
+			}
+		}
+	}
+	if in.Inbounds != nil {
+		return a.knownInbounds(*in.Inbounds)
+	}
+	return nil
+}
+func (a *App) knownInbounds(l []int64) error {
+	for _, x := range l {
+		if _, err := a.st.Inbound(x); err != nil {
+			return bad("one of the connections no longer exists")
+		}
+	}
+	return nil
+}
+
+func (a *App) saveGroup(r *http.Request) (any, error) {
+	var g Group
+	if err := body(r, &g); err != nil {
+		return nil, err
+	}
+	if g.Name = strings.TrimSpace(g.Name); !nameRe.MatchString(g.Name) {
+		return nil, bad("give the group a name (letters, numbers and spaces, up to 48 characters)")
+	}
+	if !slices.Contains([]string{"blue", "green", "amber", "rose", "violet", "slate"}, g.Color) {
+		g.Color = "blue"
+	}
+	if err := a.knownInbounds(g.Inbounds); err != nil {
+		return nil, err
+	}
+	g.ID = id(r)
+	return M{"ok": true}, a.after(a.st.edit(func(d *Data) error {
+		at := -1
+		for n, o := range d.Groups {
+			if o.ID == g.ID {
+				at = n
+			} else if strings.EqualFold(o.Name, g.Name) {
+				return bad("a group named %q already exists", g.Name)
+			}
+		}
+		if g.ID == 0 {
+			d.NextID++
+			g.ID = d.NextID
+			d.Groups = append(d.Groups, &g)
+			return nil
+		}
+		if at < 0 {
+			return errNotFound
+		}
+		d.Groups[at] = &g
+		return nil
+	}))
+}
+
+func (a *App) patchUser(r *http.Request) (any, error) {
+	var in userInput
+	if err := body(r, &in); err != nil {
+		return nil, err
+	}
+	if err := a.known(in); err != nil {
+		return nil, err
+	}
+	err := a.st.EditUser(id(r), func(u *User) error {
+		if err := in.apply(u); err != nil {
+			return err
+		}
+		return act(u, in.Action, 0, 0)
+	})
+	if err != nil && !errors.Is(err, errNotFound) {
+		return nil, bad("%v", err)
+	}
+	return nil, a.after(err)
+}
+
+func act(u *User, action string, days, bytes int64) error {
+	switch action {
+	case "":
+	case "reset-usage":
+		u.Used = 0
+	case "new-link":
+		u.UUID, u.Token = newUUID(), randHex(16)
+	case "enable":
+		u.Enabled, u.PauseUntil = true, 0
+	case "disable":
+		u.Enabled = false
+	case "extend":
+		if days != 0 && u.ExpiresAt > 0 {
+			u.ExpiresAt = max(u.ExpiresAt, time.Now().Unix()) + days*86400
+		} else if days != 0 && u.StartDays > 0 {
+			u.StartDays += days
+		}
+		if u.Quota > 0 {
+			u.Quota += bytes
+		}
+	default:
+		return bad("unknown action")
+	}
+	return nil
+}
+
+func (a *App) bulk(r *http.Request) (any, error) {
+	var b struct {
+		IDs    []int64
+		Action string
+		Days   int64
+		Bytes  int64
+		Group  int64
+	}
+	if err := body(r, &b); err != nil {
+		return nil, err
+	}
+	if b.Action == "group" {
+		if err := a.known(userInput{Groups: &[]int64{b.Group}}); err != nil {
+			return nil, err
+		}
+	}
+	if b.Days < 0 || b.Bytes < 0 {
+		return nil, bad("limits cannot be negative")
+	}
+	return nil, a.after(a.st.edit(func(d *Data) error {
+		if b.Action == "delete" {
+			d.Users = slices.DeleteFunc(d.Users, func(u *User) bool { return slices.Contains(b.IDs, u.ID) })
+			return nil
+		}
+		for _, u := range d.Users {
+			if slices.Contains(b.IDs, u.ID) && b.Action == "group" {
+				u.Groups, u.Inbounds = []int64{b.Group}, nil
+			} else if slices.Contains(b.IDs, u.ID) {
+				if err := act(u, b.Action, b.Days, b.Bytes); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}))
+}
+
+func (a *App) share(r *http.Request) (any, error) {
+	u, err := a.st.User(id(r))
+	if err != nil {
+		return nil, err
+	}
+	s := a.st.Settings()
+	out := []M{}
+	for _, e := range a.endpoints(u) {
+		out = append(out, M{"name": e.Name, "link": e.Link(), "tunnel": e.In.Info().Tunnel, "connection": e.In.Name, "server": e.Srv})
+	}
+	days, day := []M{}, time.Now().Unix()/86400*86400
+	a.st.mu.RLock()
+	for t := day - 13*86400; t <= day; t += 86400 {
+		days = append(days, M{"at": t, "bytes": a.st.d.UserDays[t][u.ID]})
+	}
+	a.st.mu.RUnlock()
+	return M{"sub": a.subURL(u), "title": render(s.SubName, s, u, nil, ""), "links": out, "days": days}, nil
+}
+
+func portFree(p int) bool {
+	l, err := net.Listen("tcp", fmt.Sprintf("0.0.0.0:%d", p))
+	if err != nil {
+		return false
+	}
+	l.Close()
+	return true
+}
+func pickPort(prefer ...int) int {
+	for _, p := range prefer {
+		if portFree(p) {
+			return p
+		}
+	}
+	for {
+		n, _ := rand.Int(rand.Reader, big.NewInt(20000))
+		if p := 40000 + int(n.Int64()); portFree(p) {
+			return p
+		}
+	}
+}
+
+// checkTarget makes sure a REALITY target offers TLS 1.3 and HTTP/2, which the protocol relies on.
+func checkTarget(t string) (any, error) {
+	host, dest := splitTarget(strings.TrimSpace(t))
+	if !hostNameRe.MatchString(host) {
+		return nil, bad("enter a site name such as dl.google.com")
+	}
+	d := tls.Dialer{NetDialer: &net.Dialer{Timeout: 5 * time.Second}, Config: &tls.Config{ServerName: host, MinVersion: tls.VersionTLS13,
+		NextProtos: []string{"h2"}, CurvePreferences: []tls.CurveID{tls.X25519MLKEM768, tls.X25519}}}
+	ctx, c := context.WithTimeout(context.Background(), 8*time.Second)
+	defer c()
+	b := time.Now()
+	cn, err := d.DialContext(ctx, "tcp", dest)
+	if err != nil {
+		return nil, bad("%s does not work as a target: %v", host, err)
+	}
+	defer cn.Close()
+	if cn.(*tls.Conn).ConnectionState().NegotiatedProtocol != "h2" {
+		return nil, bad("%s does not support HTTP/2, so choose another site", host)
+	}
+	return M{"ms": time.Since(b).Milliseconds()}, nil
+}
+
+var hostNameRe = regexp.MustCompile(`^([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,63}$`)
+var pathRe = regexp.MustCompile(`^/[A-Za-z0-9_\-/]{3,64}$`)
+
+func (a *App) prepare(i *Inbound) error {
+	k, ok := kinds[i.Kind]
+	if !ok {
+		return bad("unknown connection type")
+	}
+	if i.Name = strings.TrimSpace(i.Name); i.Name == "" || len(i.Name) > 80 {
+		return bad("give the connection a name")
+	}
+	if i.Path == "" && k.Net != "raw" {
+		i.Path = "/" + randHex(6)
+	}
+	i.Path = strings.TrimRight(i.Path, "/")
+	s := a.st.Settings()
+	if k.Net != "raw" {
+		if !pathRe.MatchString(i.Path) {
+			return bad("the path must start with / and use at least 3 letters or numbers")
+		}
+		for _, p := range []string{"/s", "/" + s.BasePath} {
+			if k.Tunnel && (i.Path == p || strings.HasPrefix(i.Path, p+"/")) {
+				return bad("that path is reserved")
+			}
+		}
+	}
+	srv, err := a.st.Server(i.Server)
+	if err != nil {
+		return bad("that location no longer exists")
+	}
+	if !k.Tunnel {
+		if i.Port == 0 {
+			taken := map[int]bool{}
+			for _, o := range a.st.Inbounds() {
+				taken[o.Port] = taken[o.Port] || o.Server == i.Server
+			}
+			var free []int
+			for _, p := range []int{443, 2053, 2083, 2096, 8880} {
+				if !taken[p] && p != srv.Port {
+					free = append(free, p)
+				}
+			}
+			if i.Server != 0 && len(free) > 0 { // the agent reports it if the port is busy there
+				i.Port = free[0]
+			} else {
+				for i.Port = pickPort(free...); taken[i.Port]; {
+					i.Port = pickPort()
+				}
+			}
+		}
+		if i.Port < 1 || i.Port > 65535 {
+			return bad("the port must be between 1 and 65535")
+		}
+		if slices.Contains([]int{srv.Port, s.EdgePort, a.xr.apiPort, a.tun.metrics}, i.Port) || i.Port >= 31000 && i.Port < 33000 {
+			return bad("port %d is used by Traverse itself", i.Port)
+		}
+	} else {
+		i.Port = 0
+	}
+	if k.Reality {
+		if i.Target == "" {
+			i.Target = "dl.google.com"
+		}
+		if h, d := splitTarget(i.Target); !hostNameRe.MatchString(h) || num(d[strings.LastIndex(d, ":")+1:]) == 0 {
+			return bad("the camouflage site must be a name such as dl.google.com")
+		}
+		if i.Private == "" {
+			i.Private, i.Public = newRealityKeys()
+		}
+		if i.ShortID == "" {
+			i.ShortID = randHex(8)
+		}
+	}
+	if i.Kind == "ss2022" && i.ServerKey == "" {
+		i.ServerKey = b64(randBytes(16))
+	}
+	for _, o := range a.st.Inbounds() {
+		if o.ID == i.ID || o.Server != i.Server {
+			continue
+		}
+		if k.Tunnel && o.Info().Tunnel && (o.Path == i.Path || strings.HasPrefix(o.Path+"/", i.Path+"/") || strings.HasPrefix(i.Path+"/", o.Path+"/")) {
+			return bad("%q already uses this path", o.Name)
+		}
+		if !k.Tunnel && !o.Info().Tunnel && o.Port == i.Port {
+			return bad("%q already uses port %d", o.Name, i.Port)
+		}
+	}
+	return nil
+}
+
+func (a *App) saveInbound(r *http.Request) (any, error) {
+	var in Inbound
+	if err := body(r, &in); err != nil {
+		return nil, err
+	}
+	in.Private, in.Public, in.ServerKey = "", "", ""
+	var old *Inbound
+	if n := id(r); n != 0 {
+		o, err := a.st.Inbound(n)
+		if err != nil {
+			return nil, err
+		}
+		old = o
+		in.ID, in.Server, in.Kind, in.Private, in.Public, in.ServerKey = o.ID, o.Server, o.Kind, o.Private, o.Public, o.ServerKey
+	} else {
+		in.ID = 0
+	}
+	if err := a.prepare(&in); err != nil {
+		return nil, err
+	}
+	if in.Server == 0 && !in.Info().Tunnel && (old == nil || old.Port != in.Port) && !portFree(in.Port) {
+		return nil, bad("port %d is already used by another program on this server", in.Port)
+	}
+	if err := a.st.PutInbound(&in); err != nil {
+		return nil, err
+	}
+	err := a.Sync()
+	if err == nil && in.Server != 0 {
+		err = a.syncRemote(in.Server, false, false)
+	}
+	if err != nil { // put things back, so one bad entry cannot block every later change
+		if old != nil {
+			a.st.PutInbound(old)
+		} else {
+			a.st.DeleteInbound(in.ID)
+		}
+		a.Sync()
+		return nil, bad("%v", err)
+	}
+	return M{"id": in.ID, "port": in.Port}, nil
+}
+
+func (a *App) settingsView() M {
+	s := a.st.Settings()
+	b, _ := json.Marshal(s)
+	var m M
+	json.Unmarshal(b, &m)
+	delete(m, "tunnelToken")
+	delete(m, "tgToken")
+	ad := a.st.Admin()
+	m["hasTunnelToken"], m["hasTgToken"], m["admin"], m["has2fa"] = s.TunnelToken != "", s.TGToken != "", ad.Name, ad.TOTP != ""
+	return m
+}
+
+var baseRe = regexp.MustCompile(`^[A-Za-z0-9_-]{6,64}$`)
+var countryRe = regexp.MustCompile(`^[a-z]{2}$`)
+
+func validAddr(h string) bool { return net.ParseIP(h) != nil || hostNameRe.MatchString(h) }
+
+func (a *App) patchSettings(r *http.Request) (any, error) {
+	return a.changeSettings(func(n *Settings) error { return body(r, n) })
+}
+
+func (t *TunnelConf) check() error {
+	t.TunnelHost, t.TunnelToken = strings.ToLower(strings.TrimSpace(t.TunnelHost)), strings.TrimSpace(t.TunnelToken)
+	switch {
+	case !slices.Contains([]string{"off", "quick", "token"}, t.TunnelMode):
+		return bad("unknown tunnel mode")
+	case !slices.Contains([]string{"auto", "quic", "http2"}, t.TunnelProto):
+		return bad("unknown tunnel protocol")
+	case t.TunnelMode == "token" && (t.TunnelToken == "" || !hostNameRe.MatchString(t.TunnelHost)):
+		return bad("a permanent tunnel needs its token and its public hostname")
+	}
+	return nil
+}
+
+type serverInput struct {
+	Code    string  `json:"code"`
+	Name    *string `json:"name"`
+	Country *string `json:"country"`
+	Addr    *string `json:"addr"`
+	Enabled *bool   `json:"enabled"`
+
+	TunnelMode  *string `json:"tunnelMode"`
+	TunnelToken *string `json:"tunnelToken"`
+	TunnelHost  *string `json:"tunnelHost"`
+	TunnelProto *string `json:"tunnelProto"`
+}
+
+func (in serverInput) apply(v *Server) error {
+	for _, p := range []struct{ from, to *string }{{in.Name, &v.Name}, {in.Country, &v.Country}, {in.Addr, &v.Addr}, {in.TunnelMode, &v.TunnelMode},
+		{in.TunnelToken, &v.TunnelToken}, {in.TunnelHost, &v.TunnelHost}, {in.TunnelProto, &v.TunnelProto}} {
+		if p.from != nil {
+			*p.to = strings.TrimSpace(*p.from)
+		}
+	}
+	if in.Enabled != nil {
+		v.Enabled = *in.Enabled
+	}
+	v.Country = strings.ToUpper(v.Country)
+	switch {
+	case v.Name == "" || len(v.Name) > 60:
+		return bad("give the location a name")
+	case !countryRe.MatchString(strings.ToLower(v.Country)):
+		return bad("choose the country of this location")
+	case !validAddr(v.Addr):
+		return bad("the address must be an IP address or a host name")
+	}
+	return v.TunnelConf.check()
+}
+
+func (a *App) addServer(r *http.Request) (any, error) {
+	var in serverInput
+	if err := body(r, &in); err != nil {
+		return nil, err
+	}
+	j, err := parseJoin(in.Code)
+	if err != nil {
+		return nil, err
+	}
+	v := &Server{Host: j.Host, Addr: j.Host, Port: j.Port, Fingerprint: j.Print, Token: j.Token, Country: j.Country, Enabled: true, TunnelConf: TunnelConf{TunnelMode: "off", TunnelProto: "auto"}}
+	if in.Country != nil && *in.Country == "" {
+		in.Country = nil
+	}
+	if err := in.apply(v); err != nil {
+		return nil, err
+	}
+	for _, o := range a.st.Servers() {
+		if o.Fingerprint == v.Fingerprint {
+			return nil, bad("this server is already connected as %q", o.Name)
+		}
+	}
+	// Check that it answers before saving anything.
+	c := &remote{http: pinnedClient(v.Fingerprint)}
+	if _, err := c.call(v, syncReq{Hash: "hello"}); err != nil {
+		return nil, bad("the new server did not answer: %v. Check that port %d is open in its firewall.", err, v.Port)
+	}
+	if err := a.st.edit(func(d *Data) error {
+		d.NextID++
+		v.ID = d.NextID
+		n := *v
+		d.Servers = append(d.Servers, &n)
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	a.startRemote(v)
+	a.st.Event("location", "Connected "+v.Name)
+	return M{"id": v.ID}, nil
+}
+
+func (a *App) patchServer(r *http.Request) (any, error) {
+	var in serverInput
+	if err := body(r, &in); err != nil {
+		return nil, err
+	}
+	if id(r) == 0 {
+		in.Enabled = nil
+		_, err := a.changeSettings(func(n *Settings) error {
+			v := &Server{Name: n.LocationName, Country: n.Country, Addr: n.ServerAddr, TunnelConf: n.TunnelConf}
+			if err := in.apply(v); err != nil {
+				return err
+			}
+			n.LocationName, n.Country, n.ServerAddr, n.TunnelConf = v.Name, v.Country, v.Addr, v.TunnelConf
+			return nil
+		})
+		return nil, err
+	}
+	old, err := a.st.Server(id(r))
+	if err != nil {
+		return nil, err
+	}
+	if err := a.st.EditServer(old.ID, in.apply); err != nil {
+		return nil, err
+	}
+	if err := a.syncRemote(old.ID, false, false); err != nil && in.TunnelMode != nil {
+		a.st.EditServer(old.ID, func(v *Server) error { v.TunnelConf = old.TunnelConf; return nil })
+		return nil, bad("%v", err)
+	}
+	return nil, nil
+}
+
+func (a *App) deleteServer(r *http.Request) (any, error) {
+	v, err := a.st.Server(id(r))
+	if err != nil {
+		return nil, err
+	}
+	if v.ID == 0 {
+		return nil, bad("the main server cannot be removed")
+	}
+	a.st.EditServer(v.ID, func(x *Server) error { x.Enabled = false; return nil })
+	a.syncRemote(v.ID, false, false) // closes its connections if it can be reached
+	a.stopRemote(v.ID)
+	return nil, a.after(a.st.edit(func(d *Data) error {
+		d.Servers = slices.DeleteFunc(d.Servers, func(o *Server) bool { return o.ID == v.ID })
+		d.Inbounds = slices.DeleteFunc(d.Inbounds, func(i *Inbound) bool { return i.Server == v.ID })
+		d.prune()
+		return nil
+	}))
+}
+
+func (a *App) changeSettings(f func(n *Settings) error) (any, error) {
+	old := a.st.Settings()
+	n := old
+	// Decoding into a slice reuses its memory, so detach the lists first.
+	n.CDNAddrs, n.BlockCountries, n.DNS = slices.Clone(old.CDNAddrs), slices.Clone(old.BlockCountries), slices.Clone(old.DNS)
+	n.ExtraOutbounds, n.ExtraRules = slices.Clone(old.ExtraOutbounds), slices.Clone(old.ExtraRules)
+	if err := f(&n); err != nil {
+		return nil, err
+	}
+	if err := n.TunnelConf.check(); err != nil {
+		return nil, err
+	}
+	n.Country = strings.ToUpper(strings.TrimSpace(n.Country))
+	n.EdgePort, n.PanelPort, n.SetupDone = old.EdgePort, old.PanelPort, old.SetupDone
+	n.ServerName = strings.TrimSpace(n.ServerName)
+	switch {
+	case n.ServerName == "" || len(n.ServerName) > 60:
+		return nil, bad("give your service a name")
+	case !validAddr(n.ServerAddr):
+		return nil, bad("the server address must be an IP address or a host name")
+	case n.Country != "" && !countryRe.MatchString(strings.ToLower(n.Country)):
+		return nil, bad("%q is not a two-letter country code", n.Country)
+	case strings.TrimSpace(n.ConfigName) == "" || strings.TrimSpace(n.SubName) == "" || len(n.ConfigName)+len(n.SubName) > 400:
+		return nil, bad("the name patterns cannot be empty")
+	case !baseRe.MatchString(n.BasePath) || n.BasePath == "assets":
+		return nil, bad("the secret path needs at least 6 letters or numbers")
+	case n.SubHours < 1 || n.SubHours > 168:
+		return nil, bad("the update interval must be between 1 and 168 hours")
+	case len(n.DNS) == 0:
+		return nil, bad("add at least one DNS server")
+	}
+	for _, c := range n.CDNAddrs {
+		if !validAddr(c) {
+			return nil, bad("%q is not an IP address or host name", c)
+		}
+	}
+	for _, c := range n.BlockCountries {
+		if !countryRe.MatchString(c) {
+			return nil, bad("%q is not a two-letter country code", c)
+		}
+	}
+	for _, i := range a.st.Inbounds() {
+		if i.Info().Tunnel && (i.Path == "/"+n.BasePath || strings.HasPrefix(i.Path, "/"+n.BasePath+"/")) {
+			return nil, bad("the secret path is already used by a connection")
+		}
+	}
+	if err := a.st.SaveSettings(n); err != nil {
+		return nil, err
+	}
+	if err := a.Sync(); err != nil {
+		a.st.SaveSettings(old)
+		a.Sync()
+		return nil, bad("%v", err)
+	}
+	if err := a.tun.Apply(n, false); err != nil {
+		a.st.SaveSettings(old)
+		a.tun.Apply(old, false)
+		return nil, bad("%v", err)
+	}
+	if n.BasePath != old.BasePath {
+		a.buildPanel()
+	}
+	return a.settingsView(), nil
+}
+
+// setup creates a working server in one step.
+func (a *App) setup(r *http.Request) (any, error) {
+	var b struct {
+		Tunnel  bool
+		User    string
+		Service string
+		Country string
+	}
+	if err := body(r, &b); err != nil {
+		return nil, err
+	}
+	s := a.st.Settings()
+	if s.SetupDone {
+		return nil, bad("setup has already been completed")
+	}
+	if b.Service = strings.TrimSpace(b.Service); b.Service != "" && len(b.Service) <= 60 {
+		s.ServerName = b.Service
+	}
+	if !countryRe.MatchString(strings.ToLower(b.Country)) {
+		return nil, bad("choose the country this server is in")
+	}
+	s.Country = strings.ToUpper(b.Country)
+	u := &User{UUID: newUUID(), Token: randHex(16), Enabled: true, Inbounds: []int64{}, CreatedAt: time.Now().Unix()}
+	if err := (userInput{Name: &b.User}).apply(u); err != nil {
+		return nil, err
+	}
+	l := []*Inbound{{Name: "Direct", Kind: "reality", Enabled: true}}
+	if b.Tunnel {
+		l = append(l, &Inbound{Name: "Cloudflare", Kind: "vless-ws", Enabled: true})
+	}
+	have := a.st.Inbounds()
+	for _, i := range l {
+		if slices.ContainsFunc(have, func(o *Inbound) bool { return o.Kind == i.Kind && o.Server == 0 }) {
+			continue // an earlier attempt got this far
+		}
+		if err := a.prepare(i); err != nil {
+			return nil, err
+		}
+		if err := a.st.PutInbound(i); err != nil {
+			return nil, err
+		}
+	}
+	if err := a.Sync(); err != nil {
+		return nil, err
+	}
+	if b.Tunnel {
+		s.TunnelMode = "quick"
+		if err := a.tun.Apply(s, false); err != nil {
+			return nil, err
+		}
+	}
+	if err := a.st.AddUsers([]*User{u}); err != nil {
+		return nil, bad("%v", err)
+	}
+	s.SetupDone = true
+	if err := a.st.SaveSettings(s); err != nil {
+		return nil, err
+	}
+	return M{"user": u.ID}, a.Sync()
+}
+
+func (a *App) logs(r *http.Request) (any, error) {
+	b, _ := os.ReadFile(filepath.Join(a.st.dir, "tunnel.log"))
+	t := strings.Split(strings.TrimSpace(string(b)), "\n")
+	a.st.mu.RLock()
+	ev := append([]Event{}, a.st.d.Events[max(0, len(a.st.d.Events)-200):]...)
+	a.st.mu.RUnlock()
+	slices.Reverse(ev)
+	return M{"xray": a.xr.log.all(), "tunnel": t[max(0, len(t)-300):], "events": ev}, nil
+}
+
+func (a *App) changePassword(r *http.Request) (any, error) {
+	var b struct{ Current, Name, Password string }
+	if err := body(r, &b); err != nil {
+		return nil, err
+	}
+	if !checkPassword(b.Current, a.st.Admin().Hash) {
+		return nil, bad("the current password is wrong")
+	}
+	if len(b.Password) < 10 {
+		return nil, bad("use at least 10 characters")
+	}
+	if b.Name = strings.TrimSpace(b.Name); b.Name == "" {
+		return nil, bad("enter a username")
+	}
+	keep := ""
+	if c, err := r.Cookie(cookieName); err == nil {
+		keep = sha(c.Value)
+	}
+	return nil, a.st.edit(func(d *Data) error {
+		d.Admin.Name, d.Admin.Hash = b.Name, hashPassword(b.Password)
+		for k := range d.Sessions { // sign out everywhere else
+			if k != keep {
+				delete(d.Sessions, k)
+			}
+		}
+		return nil
+	})
+}
+
+func (a *App) totp(r *http.Request) (any, error) {
+	var b struct{ Action, Code, Password string }
+	if err := body(r, &b); err != nil {
+		return nil, err
+	}
+	a.loginM.Lock()
+	defer a.loginM.Unlock()
+	switch b.Action {
+	case "start":
+		a.totpNw = base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(randBytes(20))
+		n := a.st.Settings().ServerName
+		return M{"secret": a.totpNw, "url": "otpauth://totp/" + url.PathEscape(n+":"+a.st.Admin().Name) + "?secret=" + a.totpNw + "&issuer=" + url.PathEscape(n)}, nil
+	case "enable":
+		if a.totpNw == "" || matchTOTP(a.totpNw, b.Code, time.Now()) == 0 {
+			return nil, bad("that code is not right; check the time on your phone")
+		}
+		sec := a.totpNw
+		a.totpNw = ""
+		return nil, a.st.edit(func(d *Data) error { d.Admin.TOTP = sec; return nil })
+	case "disable":
+		if !checkPassword(b.Password, a.st.Admin().Hash) {
+			return nil, bad("the password is wrong")
+		}
+		return nil, a.st.edit(func(d *Data) error { d.Admin.TOTP = ""; return nil })
+	}
+	return nil, bad("unknown action")
+}
+
+// restore replaces users, connections and settings. This server keeps its own address, ports and administrator.
+func (a *App) restore(r *http.Request) (any, error) {
+	b, err := io.ReadAll(http.MaxBytesReader(nil, r.Body, 64<<20))
+	if err != nil {
+		return nil, bad("the file is too large")
+	}
+	n, err := parseData(b)
+	if err != nil {
+		return nil, bad("this is not a Traverse backup: %v", err)
+	}
+	for _, i := range n.Inbounds {
+		if _, ok := kinds[i.Kind]; !ok {
+			return nil, bad("the backup has an unknown connection type %q", i.Kind)
+		}
+	}
+	prev := a.st.Snapshot()
+	put := func(n Data) error {
+		return a.st.edit(func(d *Data) error {
+			n.Settings.ServerAddr, n.Settings.PanelPort, n.Settings.EdgePort, n.Settings.BasePath = d.Settings.ServerAddr, d.Settings.PanelPort, d.Settings.EdgePort, d.Settings.BasePath
+			n.Admin, n.Sessions, n.Tokens = d.Admin, d.Sessions, d.Tokens
+			*d = n
+			return nil
+		})
+	}
+	os.WriteFile(filepath.Join(a.st.dir, "before-restore.json"), prev, 0o600)
+	if err := put(n); err != nil {
+		return nil, err
+	}
+	if err := a.Sync(); err != nil {
+		if o, e := parseData(prev); e == nil {
+			put(o)
+			a.Sync()
+		}
+		return nil, bad("the backup was not restored: %v", err)
+	}
+	a.restartRemotes()
+	a.st.Event("backup", "Restored a backup")
+	return nil, a.tun.Apply(a.st.Settings(), false)
+}
+
+func (a *App) restartRemotes() {
+	a.remMu.Lock()
+	for id, r := range a.rem {
+		r.stop()
+		delete(a.rem, id)
+	}
+	a.remMu.Unlock()
+	for _, v := range a.st.Servers()[1:] {
+		a.startRemote(v)
+	}
+}

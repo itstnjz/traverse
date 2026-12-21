@@ -1,0 +1,61 @@
+#!/usr/bin/env python3
+"""Stand-in for the Xray binary used by the tests. It checks and tracks configs but moves no real proxy traffic."""
+import sys, json, os, time, signal, socket, threading, hashlib, base64
+D = os.environ.get("FAKE_DIR", "/tmp/fake-xray"); os.makedirs(D, exist_ok=True)
+a = sys.argv[1:]
+def note(s): open(D + "/calls", "a").write(s + "\n")
+def load(p):
+    c = json.load(open(p))
+    ports = [i["port"] for i in c["inbounds"]]
+    assert len(ports) == len(set(ports)), "duplicate port"
+    for i in c["inbounds"]:
+        s = i["streamSettings"]
+        if s["security"] == "reality":
+            r = s["realitySettings"]; assert r["target"] and r["serverNames"] and r["shortIds"], "reality incomplete"
+            assert len(base64.urlsafe_b64decode(r["privateKey"] + "=")) == 32, "bad private key"
+    for o in c["outbounds"]:
+        assert o.get("protocol") in ("freedom", "blackhole", "socks"), "unknown outbound protocol"
+    return c
+if a[0] == "version": print("Xray 26.10.31 (test stand-in)")
+elif a[0] == "run":
+    try: c = load(a[-1])
+    except Exception as e: print("Failed to start:", e); sys.exit(23)
+    if "-test" in a: print("Configuration OK."); sys.exit()
+    note("start"); json.dump({i["tag"]: [x["email"] for x in i["settings"]["clients"]] for i in c["inbounds"]}, open(D + "/users", "w"))
+    def ws(p):
+        l = socket.socket(); l.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); l.bind(("127.0.0.1", p)); l.listen()
+        def one(s):
+            h = b""
+            while b"\r\n\r\n" not in h: h += s.recv(4096)
+            k = [x.split(b": ")[1] for x in h.split(b"\r\n") if x.lower().startswith(b"sec-websocket-key")]
+            open(D + "/headers", "wb").write(h)
+            acc = base64.b64encode(hashlib.sha1(k[0] + b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest())
+            s.sendall(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " + acc + b"\r\n\r\n")
+            while True:
+                b = s.recv(4096)
+                if not b: return
+                s.sendall(b)
+        while True: threading.Thread(target=one, args=(l.accept()[0],), daemon=True).start()
+    for i in c["inbounds"]:
+        if i["listen"] == "127.0.0.1": threading.Thread(target=ws, args=(i["port"],), daemon=True).start()
+    signal.signal(signal.SIGTERM, lambda *_: os._exit(0))
+    print("[Warning] core: Xray 26.10.31 started", flush=True)
+    while True: time.sleep(1)
+elif a[0] == "api":
+    f = D + "/users"; u = json.load(open(f)) if os.path.exists(f) else {}
+    if a[1] == "statsquery":
+        p = D + "/stats"; s = open(p).read() if os.path.exists(p) else '{}'
+        if "-reset" in a and not os.path.exists(D + "/sticky") and os.path.exists(p): os.remove(p)
+        print(s)
+    elif a[1] == "adu":
+        n = 0
+        for i in json.load(open(a[-1]))["inbounds"]:
+            for c in i["settings"]["clients"]:
+                assert c["email"] not in u[i["tag"]]; u[i["tag"]].append(c["email"]); n += 1
+        json.dump(u, open(f, "w")); note("adu %d" % n); print("Added %d user(s) in total." % n)
+    elif a[1] == "rmu":
+        t = [x for x in a if x.startswith("-tag=")][0][5:]; e = a[a.index("-tag=" + t) + 1:]
+        for x in e: u[t].remove(x)
+        json.dump(u, open(f, "w")); note("rmu %d" % len(e)); print("Removed %d user(s) in total." % len(e))
+    elif a[1] == "statsonlineiplist":
+        p = D + "/ips"; print(open(p).read() if os.path.exists(p) else '{"name":"x","ips":{}}')

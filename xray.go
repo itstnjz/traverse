@@ -1,0 +1,513 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+)
+
+type M = map[string]any
+
+const ssMethod = "2022-blake3-aes-128-gcm"
+const vision = "xtls-rprx-vision"
+
+func ssUserKey(uuid string) string {
+	h := sha256.Sum256([]byte("kariz-ss:" + uuid))
+	return base64.StdEncoding.EncodeToString(h[:16])
+}
+
+func clientFor(i *Inbound, u *User) M {
+	c := M{"email": "u" + strconv.FormatInt(u.ID, 10), "level": 0}
+	switch i.Info().Proto {
+	case "trojan":
+		c["password"] = u.UUID
+	case "shadowsocks":
+		c["password"] = ssUserKey(u.UUID)
+	default:
+		c["id"] = u.UUID
+		if i.Kind == "reality" {
+			c["flow"] = vision
+		}
+	}
+	return c
+}
+
+func splitTarget(t string) (host, dest string) {
+	host, port, ok := strings.Cut(t, ":")
+	if !ok {
+		port = "443"
+	}
+	return host, host + ":" + port
+}
+
+func buildInbound(i *Inbound, clients []M) M {
+	k := i.Info()
+	stream := M{"network": k.Net, "security": "none"}
+	settings := M{"clients": clients}
+	switch k.Proto {
+	case "vless":
+		settings["decryption"] = "none"
+	case "shadowsocks":
+		settings["method"], settings["password"], settings["network"] = ssMethod, i.ServerKey, "tcp,udp"
+	}
+	switch k.Net {
+	case "ws":
+		stream["wsSettings"] = M{"path": i.Path}
+	case "httpupgrade":
+		stream["httpupgradeSettings"] = M{"path": i.Path}
+	case "xhttp":
+		stream["xhttpSettings"] = M{"path": i.Path, "mode": "auto"}
+	}
+	if k.Reality {
+		host, dest := splitTarget(i.Target)
+		stream["security"] = "reality"
+		stream["realitySettings"] = M{"target": dest, "xver": 0, "serverNames": []string{host}, "privateKey": i.Private, "shortIds": []string{i.ShortID}}
+	}
+	listen, port := "0.0.0.0", i.Port
+	if k.Tunnel {
+		listen, port = "127.0.0.1", i.LocalPort()
+		stream["sockopt"] = M{"trustedXForwardedFor": []string{"CF-Connecting-IP"}}
+	}
+	return M{"tag": i.Tag(), "listen": listen, "port": port, "protocol": k.Proto, "settings": settings, "streamSettings": stream,
+		"sniffing": M{"enabled": true, "destOverride": []string{"http", "tls", "quic"}, "routeOnly": true}}
+}
+
+var privateNets = []string{"0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12", "192.168.0.0/16", "::1/128", "fc00::/7", "fe80::/10"}
+
+// buildConfig turns the database into an Xray configuration.
+func buildConfig(s Settings, ins []*Inbound, users []*User, allow allowFunc, apiPort int, now int64) (M, error) {
+	inb := []M{}
+	for _, i := range ins {
+		if !i.Enabled {
+			continue
+		}
+		cl := []M{}
+		for _, u := range users {
+			if u.CanConnect(now) && allow(u, i.ID) {
+				cl = append(cl, clientFor(i, u))
+			}
+		}
+		// Without users Shadowsocks 2022 would fall back to a single shared key, so it stays closed.
+		if i.Kind == "ss2022" && len(cl) == 0 {
+			continue
+		}
+		inb = append(inb, buildInbound(i, cl))
+	}
+	outs := []any{M{"tag": "direct", "protocol": "freedom", "settings": M{}}, M{"tag": "block", "protocol": "blackhole", "settings": M{}}}
+	rules := []any{M{"type": "field", "ip": privateNets, "outboundTag": "block"}}
+	if s.BlockTorrent {
+		rules = append(rules, M{"type": "field", "protocol": []string{"bittorrent"}, "outboundTag": "block"})
+	}
+	if s.BlockAds {
+		rules = append(rules, M{"type": "field", "domain": []string{"geosite:category-ads-all"}, "outboundTag": "block"})
+	}
+	for _, c := range s.BlockCountries {
+		rules = append(rules, M{"type": "field", "ip": []string{"geoip:" + c}, "outboundTag": "block"})
+	}
+	for _, e := range []struct {
+		raw json.RawMessage
+		to  *[]any
+		n   string
+	}{{s.ExtraOutbounds, &outs, "extra outbounds"}, {s.ExtraRules, &rules, "extra routing rules"}} {
+		var x []any
+		if len(e.raw) > 0 {
+			if err := json.Unmarshal(e.raw, &x); err != nil {
+				return nil, fmt.Errorf("%s must be a JSON list: %w", e.n, err)
+			}
+		}
+		*e.to = append(*e.to, x...)
+	}
+	return M{
+		"log":   M{"loglevel": "warning", "access": "none"},
+		"stats": M{},
+		"api":   M{"tag": "api", "listen": fmt.Sprintf("127.0.0.1:%d", apiPort), "services": []string{"HandlerService", "StatsService"}},
+		"policy": M{"levels": M{"0": M{"statsUserUplink": true, "statsUserDownlink": true, "statsUserOnline": true}},
+			"system": M{"statsInboundUplink": true, "statsInboundDownlink": true}},
+		"dns":       M{"servers": s.DNS},
+		"inbounds":  inb,
+		"outbounds": outs,
+		"routing":   M{"domainStrategy": "IPIfNonMatch", "rules": rules},
+	}, nil
+}
+
+type ring struct {
+	mu sync.Mutex
+	l  []string
+}
+
+func (r *ring) add(s string) {
+	r.mu.Lock()
+	r.l = append(r.l, s)
+	if len(r.l) > 500 {
+		r.l = append([]string(nil), r.l[len(r.l)-400:]...)
+	}
+	r.mu.Unlock()
+}
+func (r *ring) all() []string { r.mu.Lock(); defer r.mu.Unlock(); return append([]string{}, r.l...) }
+
+// Xray supervises the core process and applies configuration changes.
+type Xray struct {
+	bin, dir string
+	apiPort  int
+	log      ring
+	onCrash  func()
+
+	mu      sync.Mutex // serializes Apply
+	pmu     sync.Mutex
+	current M
+	cancel  context.CancelFunc
+	done    chan struct{}
+	started time.Time
+	running bool
+	version string
+}
+
+func (x *Xray) Running() (bool, time.Time) {
+	x.pmu.Lock()
+	defer x.pmu.Unlock()
+	return x.running, x.started
+}
+
+func (x *Xray) run(args ...string) (string, error) {
+	ctx, c := context.WithTimeout(context.Background(), 20*time.Second)
+	defer c()
+	cmd := exec.CommandContext(ctx, x.bin, args...)
+	var so, se bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &so, &se
+	err := cmd.Run()
+	if err != nil {
+		m := strings.TrimSpace(so.String() + "\n" + se.String())
+		if m == "" {
+			m = err.Error()
+		}
+		return so.String(), errors.New(m)
+	}
+	return so.String(), nil
+}
+
+func (x *Xray) Version() string {
+	x.pmu.Lock()
+	v := x.version
+	x.pmu.Unlock()
+	if v != "" {
+		return v
+	}
+	o, err := x.run("version")
+	if f := strings.Fields(o); err == nil && len(f) > 1 {
+		v = f[1]
+		x.pmu.Lock()
+		x.version = v
+		x.pmu.Unlock()
+	}
+	return v
+}
+
+func normalize(m M) M {
+	b, _ := json.Marshal(m)
+	var o M
+	json.Unmarshal(b, &o)
+	return o
+}
+
+// splitClients separates the client lists from the rest, so user edits can be applied without a restart.
+func splitClients(cfg M) (M, map[string][]M, map[string]M) {
+	c := normalize(cfg)
+	cl, ib := map[string][]M{}, map[string]M{}
+	list, _ := c["inbounds"].([]any)
+	for _, v := range list {
+		in := v.(M)
+		tag := in["tag"].(string)
+		st := in["settings"].(M)
+		cl[tag] = []M{}
+		if a, ok := st["clients"].([]any); ok {
+			for _, e := range a {
+				cl[tag] = append(cl[tag], e.(M))
+			}
+		}
+		delete(st, "clients")
+		ib[tag] = in
+	}
+	return c, cl, ib
+}
+
+func diffClients(old, new []M) (del []string, add []M) {
+	o := map[string]M{}
+	for _, c := range old {
+		o[c["email"].(string)] = c
+	}
+	for _, c := range new {
+		e := c["email"].(string)
+		if p, ok := o[e]; !ok {
+			add = append(add, c)
+		} else if !reflect.DeepEqual(p, c) {
+			del = append(del, e)
+			add = append(add, c)
+		}
+		delete(o, e)
+	}
+	for e := range o {
+		del = append(del, e)
+	}
+	return
+}
+
+var countRe = regexp.MustCompile(`(?:Added|Removed) (\d+) user`)
+
+func countOK(out string, want int) bool {
+	m := countRe.FindStringSubmatch(out)
+	return m != nil && m[1] == strconv.Itoa(want)
+}
+
+// Apply makes cfg live. A bad config is rejected before the running core is touched.
+func (x *Xray) Apply(cfg M) error {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	n := normalize(cfg)
+	path := filepath.Join(x.dir, "xray.json")
+	if x.current != nil && reflect.DeepEqual(n, x.current) {
+		return nil
+	}
+	if on, _ := x.Running(); on && x.current != nil {
+		os_, oc, _ := splitClients(x.current)
+		ns, nc, ni := splitClients(n)
+		if reflect.DeepEqual(os_, ns) && x.live(oc, nc, ni) {
+			x.current = n
+			return writeJSON(path, n)
+		}
+	}
+	next := filepath.Join(x.dir, "xray.next.json")
+	if err := writeJSON(next, n); err != nil {
+		return err
+	}
+	if _, err := x.run("run", "-test", "-c", next); err != nil {
+		return fmt.Errorf("Xray rejected the configuration: %s", lastLine(err.Error()))
+	}
+	if err := os.Rename(next, path); err != nil {
+		return err
+	}
+	x.current = n
+	x.restart(path)
+	return nil
+}
+
+func lastLine(s string) string { l := strings.Split(strings.TrimSpace(s), "\n"); return l[len(l)-1] }
+
+func (x *Xray) server() string { return fmt.Sprintf("--server=127.0.0.1:%d", x.apiPort) }
+
+func (x *Xray) live(old, new map[string][]M, ins map[string]M) bool {
+	for tag, nc := range new {
+		del, add := diffClients(old[tag], nc)
+		if len(del) > 0 {
+			o, err := x.run(append([]string{"api", "rmu", x.server(), "-tag=" + tag}, del...)...)
+			if err != nil || !countOK(o, len(del)) {
+				return false
+			}
+		}
+		if len(add) > 0 {
+			in := normalize(ins[tag])
+			in["settings"].(M)["clients"] = add
+			f := filepath.Join(x.dir, "xray.add.json")
+			if writeJSON(f, M{"inbounds": []M{in}}) != nil {
+				return false
+			}
+			o, err := x.run("api", "adu", x.server(), f)
+			os.Remove(f)
+			if err != nil || !countOK(o, len(add)) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func writeJSON(p string, v any) error {
+	b, err := json.MarshalIndent(v, "", " ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(p, b, 0o600)
+}
+
+// Stop ends the core and waits for it.
+func (x *Xray) Stop() {
+	if x.cancel != nil {
+		x.cancel()
+		<-x.done
+		x.cancel = nil
+	}
+}
+func (x *Xray) Restart() {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	x.restart(filepath.Join(x.dir, "xray.json"))
+}
+
+func (x *Xray) restart(path string) {
+	x.Stop()
+	ctx, cancel := context.WithCancel(context.Background())
+	x.cancel, x.done = cancel, make(chan struct{})
+	go func(done chan struct{}) {
+		defer close(done)
+		wait := time.Second
+		for ctx.Err() == nil {
+			t := time.Now()
+			err := x.once(ctx, path)
+			x.pmu.Lock()
+			x.running = false
+			x.pmu.Unlock()
+			if ctx.Err() != nil {
+				return
+			}
+			x.log.add(time.Now().Format("2006/01/02 15:04:05") + " [Traverse] Xray stopped: " + fmt.Sprint(err))
+			if x.onCrash != nil && wait == time.Second {
+				go x.onCrash()
+			}
+			if time.Since(t) > time.Minute {
+				wait = time.Second
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(wait):
+			}
+			if wait < 30*time.Second {
+				wait *= 2
+			}
+		}
+	}(x.done)
+}
+
+func (x *Xray) once(ctx context.Context, path string) error {
+	cmd := exec.CommandContext(ctx, x.bin, "run", "-c", path)
+	cmd.Env = append(os.Environ(), "XRAY_LOCATION_ASSET="+filepath.Dir(x.bin))
+	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+	cmd.WaitDelay = 5 * time.Second
+	cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGTERM}
+	pr, pw := io.Pipe()
+	cmd.Stdout, cmd.Stderr = pw, pw
+	go func() {
+		sc := bufio.NewScanner(pr)
+		sc.Buffer(nil, 1<<20)
+		for sc.Scan() {
+			x.log.add(sc.Text())
+		}
+		io.Copy(io.Discard, pr)
+	}()
+	defer pw.Close()
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	x.pmu.Lock()
+	x.running, x.started = true, time.Now()
+	x.pmu.Unlock()
+	return cmd.Wait()
+}
+
+type traffic struct {
+	Up   int64 `json:"up"`
+	Down int64 `json:"down"`
+}
+
+func toInt(v any) int64 {
+	switch n := v.(type) {
+	case float64:
+		return int64(n)
+	case string:
+		i, _ := strconv.ParseInt(n, 10, 64)
+		return i
+	}
+	return 0
+}
+
+// parseStats reads `xray api statsquery` output; values may be numbers or strings depending on the version.
+func parseStats(out string) (users, inb map[string]*traffic) {
+	users, inb = map[string]*traffic{}, map[string]*traffic{}
+	var r struct {
+		Stat []struct {
+			Name  string `json:"name"`
+			Value any    `json:"value"`
+		} `json:"stat"`
+	}
+	json.Unmarshal([]byte(out), &r)
+	for _, s := range r.Stat {
+		p := strings.Split(s.Name, ">>>")
+		if len(p) != 4 || p[2] != "traffic" {
+			continue
+		}
+		m := users
+		if p[0] == "inbound" {
+			m = inb
+		} else if p[0] != "user" {
+			continue
+		}
+		t := m[p[1]]
+		if t == nil {
+			t = &traffic{}
+			m[p[1]] = t
+		}
+		if p[3] == "uplink" {
+			t.Up += toInt(s.Value)
+		} else {
+			t.Down += toInt(s.Value)
+		}
+	}
+	return
+}
+
+func (x *Xray) Stats() (users, inb map[string]*traffic, err error) {
+	o, err := x.run("api", "statsquery", x.server(), "-reset")
+	if err != nil {
+		return nil, nil, err
+	}
+	users, inb = parseStats(o)
+	return
+}
+
+// parseIPs accepts the ip list as a map or as a list of objects.
+func parseIPs(out string) []string {
+	var r struct {
+		IPs any `json:"ips"`
+	}
+	json.Unmarshal([]byte(out), &r)
+	l := []string{}
+	switch v := r.IPs.(type) {
+	case M:
+		for ip := range v {
+			l = append(l, ip)
+		}
+	case []any:
+		for _, e := range v {
+			if m, ok := e.(M); ok {
+				if ip, ok := m["ip"].(string); ok {
+					l = append(l, ip)
+				}
+			} else if ip, ok := e.(string); ok {
+				l = append(l, ip)
+			}
+		}
+	}
+	return l
+}
+func (x *Xray) IPs(email string) []string {
+	o, err := x.run("api", "statsonlineiplist", x.server(), "-email", email)
+	if err != nil {
+		return nil
+	}
+	return parseIPs(o)
+}

@@ -1,0 +1,12 @@
+#!/usr/bin/env python3
+"""Stand-in for cloudflared used by the tests."""
+import sys, json, random, signal, os
+from http.server import *
+signal.signal(signal.SIGTERM, lambda *_: os._exit(0))
+a = sys.argv; host = "olive-harbor-%04d-window.trycloudflare.com" % random.randrange(9999)
+class H(BaseHTTPRequestHandler):
+    def do_GET(s):
+        b = json.dumps({"hostname": host} if s.path == "/quicktunnel" else {"status": 200, "readyConnections": 4}).encode()
+        s.send_response(200); s.end_headers(); s.wfile.write(b)
+    def log_message(*_): pass
+h, p = a[a.index("--metrics") + 1].split(":"); HTTPServer((h, int(p)), H).serve_forever()
