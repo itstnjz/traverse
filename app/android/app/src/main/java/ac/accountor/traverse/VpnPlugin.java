@@ -89,7 +89,7 @@ public class VpnPlugin extends Plugin {
                 HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
                 c.setConnectTimeout(12000);
                 c.setReadTimeout(15000);
-                c.setRequestProperty("User-Agent", "Traverse/1.0 v2ray");
+                c.setRequestProperty("User-Agent", "Traverse/2.0 v2ray");
                 int status = c.getResponseCode();
                 JSObject h = new JSObject();
                 for (Map.Entry<String, List<String>> e : c.getHeaderFields().entrySet()) if (e.getKey() != null) h.put(e.getKey(), e.getValue().get(0));
@@ -105,7 +105,7 @@ public class VpnPlugin extends Plugin {
     @PluginMethod
     public void ping(PluginCall call) {
         pool.execute(() -> {
-            ExecutorService p = Executors.newFixedThreadPool(16);
+            ExecutorService p = Executors.newFixedThreadPool(48);
             try {
                 JSONArray in = new JSONArray(call.getString("list", "[]")), out = new JSONArray();
                 List<Future<Long>> l = new ArrayList<>();
@@ -113,15 +113,15 @@ public class VpnPlugin extends Plugin {
                     JSONObject o = in.getJSONObject(i);
                     String host = o.getString("host");
                     int port = o.getInt("port");
-                    boolean udp = o.optBoolean("udp");
+                    boolean udp = o.optBoolean("udp"), quick = o.optBoolean("quick");
                     l.add(p.submit(() -> {
                         if (udp) return 0L;
                         long best = -1;
                         try {
                             InetAddress a = InetAddress.getByName(host);
-                            for (int k = 0; k < 2; k++) {
+                            for (int k = 0; k < (quick ? 1 : 2); k++) {
                                 long t = System.nanoTime();
-                                try (Socket s = new Socket()) { s.connect(new InetSocketAddress(a, port), 2500); }
+                                try (Socket s = new Socket()) { s.connect(new InetSocketAddress(a, port), quick ? 1400 : 2500); }
                                 long ms = Math.max(1, (System.nanoTime() - t) / 1000000);
                                 best = best < 0 ? ms : Math.min(best, ms);
                             }

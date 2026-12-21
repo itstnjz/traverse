@@ -14,6 +14,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -54,7 +56,7 @@ func TestBestConnections(t *testing.T) {
 		t.Fatal("private key in a link")
 	}
 	h := buildInbound(&Inbound{ID: 6, Kind: "hysteria2", Port: 443, Cert: cert, CertKey: key}, nil)
-	c, _ := buildConfig(defaultSettings(), []*Inbound{{ID: 6, Kind: "hysteria2", Enabled: true, Cert: cert, CertKey: key}}, nil, allower(nil), 1, 0)
+	c, _ := buildConfig(defaultSettings(), []*Inbound{{ID: 6, Kind: "hysteria2", Enabled: true, Cert: cert, CertKey: key}}, nil, allower(nil), nil, 1, 0)
 	if h["protocol"] != "hysteria" || len(c["inbounds"].([]M)) != 0 {
 		t.Fatal("an inbound without users must stay closed")
 	}
@@ -64,7 +66,7 @@ func TestKeepsLastWorkingConfig(t *testing.T) {
 	td, _ := filepath.Abs("testdata")
 	t.Setenv("FAKE_DIR", t.TempDir())
 	dir := t.TempDir()
-	good, _ := buildConfig(defaultSettings(), nil, nil, allower(nil), 1, 0)
+	good, _ := buildConfig(defaultSettings(), nil, nil, allower(nil), nil, 1, 0)
 	x := &Xray{bin: td + "/xray", dir: dir, apiPort: 1}
 	if err := x.Apply(good); err != nil {
 		t.Fatal(err)
@@ -242,17 +244,27 @@ func TestEndToEnd(t *testing.T) {
 
 	// A WebSocket passes through the edge router, with the visitor's address.
 	path := ""
-	var direct M
 	for _, i := range c.do("GET", "/inbounds", nil, 200)["list"].([]any) {
 		m := i.(M)
 		if m["privateKey"] != nil || m["serverKey"] != nil || m["certKey"] != nil || m["cert"] != nil {
 			t.Fatal("secret leaked")
 		}
-		if m["kind"] == "vless-ws" {
+		if m["kind"] == "flux" {
 			path = m["path"].(string)
-		} else if m["kind"] == "reality" {
-			direct = m
 		}
+	}
+
+	// Traverse 2 gets one Flux link in place of its doors; other apps never see that scheme.
+	_, body, _ = get(edge+token, "Traverse/2.0 v2ray")
+	raw, _ = base64.StdEncoding.DecodeString(body)
+	if strings.Count(string(raw), "flux://") != 1 || !strings.Contains(string(raw), "host="+host) || strings.Contains(string(raw), "hysteria2://") {
+		t.Fatal(string(raw))
+	}
+	if _, body, _ = get(edge+token, "Traverse/1.0 v2ray"); func() bool {
+		b, _ := base64.StdEncoding.DecodeString(body)
+		return strings.Contains(string(b), "flux://")
+	}() {
+		t.Fatal("an old app got a link it cannot read")
 	}
 	cn, err := net.Dial("tcp", edge[7:])
 	if err != nil {
@@ -273,6 +285,10 @@ func TestEndToEnd(t *testing.T) {
 	if hd, _ := os.ReadFile(fake + "/headers"); !strings.Contains(string(hd), "X-Forwarded-For: 203.0.113.9\r\n") || !strings.Contains(string(hd), "Host: "+host) {
 		t.Fatal(string(hd))
 	}
+
+	direct := c.do("POST", "/inbounds", M{"name": "Direct", "kind": "reality", "enabled": true}, 200)
+
+	time.Sleep(time.Second) // let that restart finish
 
 	// User changes apply without restarting Xray.
 	starts := strings.Count(calls(), "start")
@@ -320,9 +336,13 @@ func TestEndToEnd(t *testing.T) {
 	c.do("POST", "/inbounds", M{"name": "x", "kind": "vless-ws", "path": path + "/sub", "enabled": true}, 400)
 	c.do("POST", "/inbounds", M{"name": "x", "kind": "reality", "port": direct["port"], "enabled": true}, 400)
 	for k := range kinds {
-		c.do("POST", "/inbounds", M{"name": k, "kind": k, "enabled": true}, 200)
+		want := 200
+		if k == "flux" { // one per location is enough, it already uses every suitable port
+			want = 400
+		}
+		c.do("POST", "/inbounds", M{"name": k, "kind": k, "enabled": true}, want)
 	}
-	if sh = c.do("GET", fmt.Sprintf("/users/%d/share", uid), nil, 200); len(sh["links"].([]any)) != 14 {
+	if sh = c.do("GET", fmt.Sprintf("/users/%d/share", uid), nil, 200); len(sh["links"].([]any)) != 15 {
 		t.Fatal(sh)
 	}
 
@@ -399,10 +419,10 @@ func TestEndToEnd(t *testing.T) {
 
 	// One click adds the missing recommended connections there, and the group gets them too.
 	made := c.do("POST", fmt.Sprintf("/servers/%d/best", sid), nil, 200)["list"].([]any)
-	if len(made) != 2 || made[1].(M)["net"] != "UDP" {
+	if len(made) != 2 || !strings.Contains(made[0].(M)["port"].(string), "TCP") {
 		t.Fatal(made)
 	}
-	if l := c.do("GET", fmt.Sprintf("/users/%d/share", uid), nil, 200)["links"].([]any); len(l) != 5 {
+	if l := c.do("GET", fmt.Sprintf("/users/%d/share", uid), nil, 200)["links"].([]any); len(l) != 7 {
 		t.Fatal(l)
 	}
 	if l := c.do("POST", fmt.Sprintf("/servers/%d/best", sid), nil, 200)["list"].([]any); len(l) != 0 {
@@ -475,4 +495,99 @@ func TestEndToEnd(t *testing.T) {
 		c.do("POST", "/login", M{"name": "admin", "password": "x"}, 401)
 	}
 	c.do("POST", "/login", M{"name": "admin", "password": pw}, 429)
+}
+
+func TestFlux(t *testing.T) {
+	cert, key, _ := selfSigned("www.example.com")
+	priv, pub := newRealityKeys()
+	i := &Inbound{ID: 5, Server: 0, Kind: "flux", Enabled: true, Port: 443, TCP: []int{443, 80}, UDP: []int{443, 53}, Target: "www.asus.com", Private: priv, Public: pub, ShortID: "ab", ServerKey: "obfs", SNI: "www.x.com", Cert: cert, CertKey: key, Path: "/abc"}
+	u := &User{ID: 1, UUID: newUUID(), Enabled: true}
+	c, err := buildConfig(defaultSettings(), []*Inbound{i}, []*User{u}, allower(nil), []int64{9}, 1, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := c["inbounds"].([]M)
+	if len(in) != 3 || in[0]["port"] != "443,80" || in[1]["port"] != "443,53" || in[1]["protocol"] != "hysteria" || in[2]["listen"] != "127.0.0.1" || in[1]["tag"] != "in-5-udp" {
+		t.Fatal(in)
+	}
+	for _, x := range in { // the user and the bridge can both enter by every door
+		if len(x["settings"].(M)["clients"].([]M)) != 2 {
+			t.Fatal(x)
+		}
+	}
+	if p := publicPorts(c); len(p) != 4 || !slices.Contains(p, portUse{53, true, true}) || !slices.Contains(p, portUse{80, false, true}) {
+		t.Fatal(p)
+	}
+	l := Endpoint{Name: "Accountor.ac | DE 🇩🇪", Addr: "1.2.3.4", Port: 443, In: i, User: u, FP: "firefox", Host: "a.trycloudflare.com"}.fluxLink([]string{"104.16.1.1"})
+	for _, w := range []string{"flux://" + u.UUID + "@1.2.3.4:443?", "tcp=443%2C80", "udp=443%2C53", "pin=" + certPin(cert), "host=a.trycloudflare.com", "edge=104.16.1.1", "path=%2Fabc"} {
+		if !strings.Contains(l, w) {
+			t.Fatal(w, l)
+		}
+	}
+	if strings.Contains(l, priv) || strings.Contains(l, "KEY") {
+		t.Fatal("private key in a link")
+	}
+	o := &Inbound{Kind: "reality", Port: 80}
+	if !o.clash(i) || (&Inbound{Kind: "hysteria2", Port: 80}).clash(i) {
+		t.Fatal("clash")
+	}
+	if a, b := relayID(i, 1), relayID(i, 2); a == b || len(a) != 36 {
+		t.Fatal(a, b)
+	}
+
+	// A door that another program holds stays closed; the rest open.
+	busy, _ := net.Listen("tcp", "0.0.0.0:0")
+	defer busy.Close()
+	b := busy.Addr().(*net.TCPAddr).Port
+	free := pickPort(false)
+	f := fitPorts(M{"inbounds": []M{{"tag": "a", "protocol": "vless", "listen": "0.0.0.0", "port": portList([]int{b, free})}, {"tag": "b", "protocol": "vless", "listen": "0.0.0.0", "port": strconv.Itoa(b)}, {"tag": "c", "port": 7}}})
+	if l := f["inbounds"].([]any); len(l) != 2 || l[0].(M)["port"] != strconv.Itoa(free) {
+		t.Fatal(f)
+	}
+}
+
+func TestBridge(t *testing.T) {
+	st, _ := openStore(t.TempDir())
+	a := newApp(st, t.TempDir())
+	cert, key, _ := selfSigned("www.example.com")
+	priv, pub := newRealityKeys()
+	st.edit(func(d *Data) error {
+		d.Settings.ServerAddr, d.Settings.Country = "9.9.9.9", "DE"
+		d.Servers = []*Server{{ID: 3, Name: "Tehran", Country: "IR", Addr: "5.5.5.5", Enabled: true, Bridge: true, Exit: 0}}
+		mk := func(id, srv int64) *Inbound {
+			return &Inbound{ID: id, Server: srv, Kind: "flux", Name: "Flux", Enabled: true, Port: 443, TCP: []int{443, 80}, UDP: []int{443}, Target: "www.asus.com", Private: priv, Public: pub, ShortID: "ab", ServerKey: "o", Cert: cert, CertKey: key, Path: fmt.Sprintf("/p%d", id)}
+		}
+		d.Inbounds, d.Users = []*Inbound{mk(5, 0), mk(6, 3)}, []*User{{ID: 1, UUID: newUUID(), Enabled: true, Name: "x"}}
+		return nil
+	})
+	b, err := a.configFor(3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	outs, rules := b["outbounds"].([]any), b["routing"].(M)["rules"].([]any)
+	if len(outs) != 5 || rules[len(rules)-1].(M)["balancerTag"] != "exit" || b["routing"].(M)["domainStrategy"] != "AsIs" {
+		t.Fatal(outs, rules)
+	}
+	id := outs[2].(M)["settings"].(M)["vnext"].([]M)[0]["users"].([]M)[0]["id"]
+	e, _ := a.configFor(0)
+	raw, _ := json.Marshal(e["inbounds"])
+	if !strings.Contains(string(raw), id.(string)) || !strings.Contains(string(raw), "bridge3") {
+		t.Fatal("the exit does not know the bridge")
+	}
+	u, _ := st.User(1)
+	l := a.endpoints(u, true)
+	if len(l) != 2 || !strings.Contains(l[1].Name, "DE") || !l[1].Bridge || !strings.Contains(l[1].fluxLink(nil), "bridge=1") || !strings.Contains(l[1].Link()+l[1].fluxLink(nil), "5.5.5.5") {
+		t.Fatal(l)
+	}
+	// Without an exit the bridge refuses traffic; it never leaves inside the country.
+	st.DeleteInbound(5)
+	b, _ = a.configFor(3)
+	rules = b["routing"].(M)["rules"].([]any)
+	if rules[len(rules)-1].(M)["outboundTag"] != "block" {
+		t.Fatal(rules)
+	}
+	v, _ := st.Server(3)
+	if a.checkExit(v, 0) == nil || a.checkExit(v, 3) == nil {
+		t.Fatal("a bridge needs a Flux exit")
+	}
 }

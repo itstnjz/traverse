@@ -9,8 +9,8 @@ app.on("second-instance", () => show());
 const show = () => { if (!win) return; win.show(); win.focus(); };
 
 function open() {
-  nativeTheme.themeSource = "dark";
-  win = new BrowserWindow({ width: 430, height: 830, minWidth: 370, minHeight: 600, backgroundColor: "#0a0c0c", autoHideMenuBar: true, title: "Traverse", icon: path.join(__dirname, "../www/icon.png"), webPreferences: { preload: path.join(__dirname, "preload.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: true } });
+  try { nativeTheme.themeSource = JSON.parse(fs.readFileSync(file("theme.json"), "utf8")); } catch { nativeTheme.themeSource = "system"; }
+  win = new BrowserWindow({ width: 430, height: 830, minWidth: 370, minHeight: 600, backgroundColor: nativeTheme.shouldUseDarkColors ? "#080d18" : "#f7fafd", autoHideMenuBar: true, title: "Traverse", icon: path.join(__dirname, "../www/icon.png"), webPreferences: { preload: path.join(__dirname, "preload.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: true } });
   win.loadFile(path.join(__dirname, "../www/index.html"));
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" })); win.webContents.on("will-navigate", (e) => e.preventDefault());
   win.on("close", (e) => { if (!quitting && core) { e.preventDefault(); win.hide(); } }); win.on("closed", () => (win = null));
@@ -37,13 +37,14 @@ async function start(cfg) {
   if (!process.env.TRAVERSE_NO_PROXY) await proxy.set(ports[0], saved());
   since = Date.now();
 }
-const probe = ({ host, port, udp }) => new Promise((ok) => { if (udp) return ok(0); const t = process.hrtime.bigint(), s = N.connect({ host, port }); s.setTimeout(2500); const end = (v) => { s.destroy(); ok(v); }; s.once("connect", () => end(Math.max(1, Number((process.hrtime.bigint() - t) / 1000000n)))); s.once("timeout", () => end(-1)); s.once("error", () => end(-1)); });
+const probe = ({ host, port, udp, quick }) => new Promise((ok) => { if (udp) return ok(0); const t = process.hrtime.bigint(), s = N.connect({ host, port }); s.setTimeout(quick ? 1400 : 2500); const end = (v) => { s.destroy(); ok(v); }; s.once("connect", () => end(Math.max(1, Number((process.hrtime.bigint() - t) / 1000000n)))); s.once("timeout", () => end(-1)); s.once("error", () => end(-1)); });
 
 const api = {
-  async fetchText(url) { if (!/^https?:\/\//.test(url)) throw new Error("address"); const r = await net.fetch(url, { headers: { "User-Agent": "Traverse/1.0 v2ray" }, signal: AbortSignal.timeout(20000) }); return { status: r.status, body: (await r.text()).slice(0, 8 << 20), headers: Object.fromEntries(r.headers) }; },
+  async fetchText(url) { if (!/^https?:\/\//.test(url)) throw new Error("address"); const r = await net.fetch(url, { headers: { "User-Agent": "Traverse/2.0 v2ray" }, signal: AbortSignal.timeout(20000) }); return { status: r.status, body: (await r.text()).slice(0, 8 << 20), headers: Object.fromEntries(r.headers) }; },
   ping: (l) => Promise.all(l.slice(0, 500).map(probe)), ports: async () => (ports = [await freePort(), await freePort()]),
   start, stop: halt, status: () => ({ running: !!core, since }), metrics: vars, clipboard: () => clipboard.readText(),
   async testRoute(on) { await session.defaultSession.setProxy(on && core ? { proxyRules: "http://127.0.0.1:" + ports[0] } : { mode: "direct" }); await session.defaultSession.closeAllConnections(); },
+  theme(dark, mode) { const m = { auto: "system", light: "light", dark: "dark" }[mode]; if (!m) return; nativeTheme.themeSource = m; fs.writeFileSync(file("theme.json"), JSON.stringify(m)); win?.setBackgroundColor(dark ? "#080d18" : "#f7fafd"); },
   openUrl(u) { if (/^https:\/\//.test(u)) shell.openExternal(u); },
 };
 for (const k in api) ipcMain.handle("t:" + k, (e, ...a) => { if (e.senderFrame?.url.startsWith("file:")) return api[k](...a); throw new Error("refused"); });

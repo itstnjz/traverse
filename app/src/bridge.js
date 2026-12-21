@@ -1,20 +1,21 @@
 // One interface to the native side of each app.
-import { registerPlugin, Capacitor } from "@capacitor/core";
+import { registerPlugin, Capacitor, SystemBars } from "@capacitor/core";
 export let bridge;
 const E = globalThis.traverse;
 if (E) bridge = { platform: E.platform, ...E };
 else if (Capacitor.getPlatform() === "android") {
   const P = registerPlugin("Vpn");
   bridge = {
-    platform: "android", fetchText: (url) => P.fetchText({ url }), ping: async (l) => JSON.parse((await P.ping({ list: JSON.stringify(l) })).result), ports: async () => (await P.ports()).ports,
+    platform: "android", theme: (dark) => SystemBars.setStyle({ style: dark ? "DARK" : "LIGHT" }).catch(() => {}), fetchText: (url) => P.fetchText({ url }), ping: async (l) => JSON.parse((await P.ping({ list: JSON.stringify(l) })).result), ports: async () => (await P.ports()).ports,
     start: (config, title) => P.start({ config: JSON.stringify(config), title }), stop: () => P.stop(), status: () => P.status(), metrics: async () => JSON.parse((await P.metrics()).result || "{}"),
     clipboard: async () => (await P.clipboard()).text || "", testRoute: (on) => P.testRoute({ on }), onChange: (f) => P.addListener("state", f), openUrl: (url) => P.openUrl({ url }), back: (f) => P.addListener("back", f), exit: () => P.exit(),
   };
 } else { // plain browser: a preview with invented servers, for design work only
   let on = false, t0 = 0, u = 0, d = 0; const cb = [];
   const names = ["DE 🇩🇪", "DE 🇩🇪", "NL 🇳🇱", "TR 🇹🇷", "US 🇺🇸", "US 🇺🇸", "FI 🇫🇮", "GB 🇬🇧", "AE 🇦🇪", "SG 🇸🇬"], kinds = ["type=tcp&flow=xtls-rprx-vision", "type=xhttp&path=%2Fa"];
-  const sub = btoa(names.map((n, i) => `vless://bbe44117-15ee-4d33-a6ff-31efc106ba0e@203.0.113.${i + 10}:443?security=reality&pbk=K&sid=a&sni=a.com&${kinds[i % 2]}#${encodeURIComponent("Accountor.ac | " + n + " (12.4/50GB)")}`).join("\n"));
-  const lag = [48, 61, 55, 39, 148, 171, 72, 83, 66, 190];
+  const flux = (h, c, n) => `flux://bbe44117-15ee-4d33-a6ff-31efc106ba0e@${h}:443?v=1&tcp=443,80&udp=443,53&sni=a.com&pbk=K&sid=a&name=x.com&obfs=o&pin=aa&host=${c}.trycloudflare.com&path=/p#${encodeURIComponent("Accountor.ac | " + n + " (12.4/50GB)")}`;
+  const sub = btoa([flux("203.0.113.20", "a", "SE 🇸🇪"), flux("203.0.113.21", "b", "DE 🇩🇪")].concat(names.map((n, i) => `vless://bbe44117-15ee-4d33-a6ff-31efc106ba0e@203.0.113.${i + 10}:443?security=reality&pbk=K&sid=a&sni=a.com&${kinds[i % 2]}#${encodeURIComponent("Accountor.ac | " + n + " (12.4/50GB)")}`)).join("\n"));
+  const lag = [48, 61, 55, 39, 148, 171, 72, 83, 66, 190, 41, 44];
   bridge = {
     platform: "preview", fetchText: async () => ({ status: 200, body: sub, headers: { "profile-title": "Accountor.ac (12.4/50GB)", "subscription-userinfo": `upload=0; download=${12.4 * 2 ** 30}; total=${50 * 2 ** 30}; expire=${Math.round(Date.now() / 1000) + 23 * 86400}` } }),
     ping: async (l) => { await new Promise((r) => setTimeout(r, 500)); return l.map((x) => lag[+x.host.split(".")[3] - 10] ?? 90); }, ports: async () => [1, 2],

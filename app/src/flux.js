@@ -1,0 +1,84 @@
+// Flux: finds a way through and keeps to the quickest one.
+//
+// A server has several doors: TCP ports, UDP ports, Cloudflare, or a bridge inside the country. An open port
+// proves little, because filters often accept a connection and then drop it. So doors are only sorted by how
+// fast they open, and Xray then sends a real request through the best of them. The first to answer wins.
+
+// Cloudflare's published address ranges. A tunnel's name can be reached through any of them, on these ports.
+const CF = ["104.16.0.0/13", "104.24.0.0/14", "172.64.0.0/13", "162.159.0.0/16", "188.114.96.0/20", "141.101.64.0/18", "108.162.192.0/18", "190.93.240.0/20", "198.41.128.0/17", "173.245.48.0/20"];
+const CF_PORTS = [443, 8443, 2053, 2083, 2087, 2096];
+
+export function edgeAddresses(n, rnd = Math.random) {
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const [ip, bits] = CF[i % CF.length].split("/"), base = ip.split(".").reduce((a, b) => a * 256 + +b, 0), a = base + 1 + Math.floor(rnd() * (2 ** (32 - bits) - 2));
+    out.push({ host: [24, 16, 8, 0].map((s) => Math.floor(a / 2 ** s) % 256).join("."), port: CF_PORTS[Math.floor(i / CF.length) % CF_PORTS.length] });
+  }
+  return out;
+}
+
+export const keyOf = (d) => `${d.udp ? "u" : "t"}/${d.host}/${d.port}/${d.via || ""}`;
+
+/** Points a door's outbound at another address without touching its keys or names. */
+function moved(d, host, port) {
+  const out = structuredClone(d.out), n = out.settings.vnext?.[0]; n.address = host; n.port = port;
+  return { ...d, host, port, out };
+}
+
+/** Every door of the chosen servers, with extra Cloudflare entrances to search. */
+export function doorsOf(servers, { edges = 0, rnd } = {}) {
+  const l = [];
+  servers.forEach((s, group) => {
+    const base = { country: s.country, group, bridge: !!s.bridge };
+    if (!s.doors) return l.push({ ...s, ...base, route: s.udp ? "udp" : "tcp" });
+    for (const d of s.doors) {
+      l.push({ ...base, ...d });
+      if (d.route === "cdn" && edges) for (const e of edgeAddresses(edges, rnd)) l.push({ ...base, ...moved(d, e.host, e.port), found: true });
+    }
+  });
+  const seen = new Set();
+  return l.filter((d) => { const k = keyOf(d); return !seen.has(k) && seen.add(k); });
+}
+
+/** Takes turns between servers and kinds of route, so one blocked server or protocol cannot fill a whole try. */
+export function mix(doors, max) {
+  const q = new Map(), out = [];
+  for (const d of doors) { const k = d.group + "/" + d.route; q.has(k) || q.set(k, []); q.get(k).push(d); }
+  const rows = [...q.values()];
+  while (out.length < max && rows.some((r) => r.length)) for (const r of rows) if (r.length && out.length < max) out.push(r.shift());
+  return out;
+}
+
+const WIDE = 16;
+/**
+ * Yields sets of doors to try. The first needs no testing: what worked here lately, then the usual ports.
+ * Meanwhile the search runs, and later sets use what it found.
+ */
+export async function* tries(servers, { ping, memory = {}, pings = {}, rnd, rounds = 3 }) {
+  const near = [...servers].sort((a, b) => (pings[a.country] > 0 ? pings[a.country] : 9e5) - (pings[b.country] > 0 ? pings[b.country] : 9e5));
+  const used = new Set(), take = (l) => { l.forEach((d) => used.add(keyOf(d))); return l; };
+  const plain = doorsOf(near), known = plain.concat(remembered(near, memory)).filter((d) => memory[keyOf(d)]).sort((a, b) => memory[keyOf(b)] - memory[keyOf(a)]);
+  const search = async (edges) => {
+    const l = doorsOf(near.slice(0, 8), { edges, rnd }).filter((d) => !used.has(keyOf(d))), tcp = l.filter((d) => !d.udp).slice(0, 160), udp = l.filter((d) => d.udp);
+    let ms = []; try { ms = await ping(tcp.map(({ host, port }) => ({ host, port, quick: true }))); } catch {}
+    return [...tcp.map((d, i) => ({ d, ms: ms[i] || -1 })).filter((x) => x.ms > 0).sort((a, b) => a.ms - b.ms).map((x) => x.d), ...udp];
+  };
+  const first = [...new Map([...known.slice(0, 6), ...mix(plain, WIDE)].map((d) => [keyOf(d), d])).values()].slice(0, WIDE);
+  take(first); let next = search(24); next.catch(() => {});
+  yield first;
+  for (let i = 1; i < rounds; i++) {
+    const l = take(mix(await next, WIDE)); next = search(36); next.catch(() => {});
+    if (l.length) yield l;
+  }
+}
+/** Rebuilds Cloudflare entrances that worked before; they are not part of the subscription. */
+function remembered(servers, memory) {
+  const l = [];
+  servers.forEach((s, group) => s.doors?.filter((d) => d.route === "cdn").forEach((d) => { for (const k in memory) { const [p, host, port, via] = k.split("/"); if (p === "t" && via && via === d.via && host !== d.host) l.push({ country: s.country, group, bridge: !!s.bridge, ...moved(d, host, +port), found: true }); } }));
+  return l;
+}
+/** Remembers doors that carried traffic, newest last, for two weeks. */
+export function learn(memory, doors, delays, now = Date.now()) {
+  const m = { ...memory }; doors.forEach((d, i) => { if (delays[i] > 0) m[keyOf(d)] = now; else if (delays[i] < 0) delete m[keyOf(d)]; });
+  return Object.fromEntries(Object.entries(m).filter(([, t]) => now - t < 12096e5).sort((a, b) => b[1] - a[1]).slice(0, 24));
+}

@@ -29,7 +29,7 @@ var distFS embed.FS
 //go:embed web/dist/qr.js
 var qrJS string
 
-var version = "2.1.0"
+var version = "2.2.0"
 
 type handler func(r *http.Request) (any, error)
 
@@ -663,7 +663,7 @@ func (a *App) share(r *http.Request) (any, error) {
 	}
 	s := a.st.Settings()
 	out := []M{}
-	for _, e := range a.endpoints(u) {
+	for _, e := range a.endpoints(u, false) {
 		out = append(out, M{"name": e.Name, "link": e.Link(), "tunnel": e.In.Info().Tunnel, "connection": e.In.Name, "server": e.Srv})
 	}
 	days, day := []M{}, time.Now().Unix()/86400*86400
@@ -726,7 +726,7 @@ func (a *App) prepare(i *Inbound) error {
 			return bad("the path must start with / and use at least 3 letters or numbers")
 		}
 		for _, p := range []string{"/s", "/" + s.BasePath} {
-			if k.Tunnel && (i.Path == p || strings.HasPrefix(i.Path, p+"/")) {
+			if (k.Tunnel || i.Kind == "flux") && (i.Path == p || strings.HasPrefix(i.Path, p+"/")) {
 				return bad("that path is reserved")
 			}
 		}
@@ -735,13 +735,37 @@ func (a *App) prepare(i *Inbound) error {
 	if err != nil {
 		return bad("that location no longer exists")
 	}
+	if i.Kind == "flux" {
+		if i.Server != 0 {
+			if r := a.remote(i.Server); r != nil {
+				r.smu.RLock()
+				old := !r.seen.IsZero() && r.last.App == ""
+				r.smu.RUnlock()
+				if old {
+					return bad("update Traverse on %s first: run \"sudo traverse update\" there", srv.Name)
+				}
+			}
+		}
+		if slices.ContainsFunc(a.st.Inbounds(), func(o *Inbound) bool { return o.ID != i.ID && o.Server == i.Server && o.Kind == "flux" }) {
+			return bad("%s already has a Flux connection; one is enough", srv.Name)
+		}
+		a.fluxPorts(i, srv)
+		if len(i.TCP)+len(i.UDP) == 0 {
+			return bad("none of the ports Flux uses is free on this server")
+		}
+	}
 	if !k.Tunnel {
 		if i.Port == 0 {
 			tcp, _ := i.uses()
 			taken := map[int]bool{}
 			for _, o := range a.st.Inbounds() {
-				if ot, ou := o.uses(); o.Server == i.Server && !o.Info().Tunnel && (tcp && ot || !tcp && ou) {
-					taken[o.Port] = true
+				if ot, ou := o.ports(); o.Server == i.Server {
+					if !tcp {
+						ot = ou
+					}
+					for _, p := range ot {
+						taken[p] = true
+					}
 				}
 			}
 			var free []int
@@ -787,7 +811,7 @@ func (a *App) prepare(i *Inbound) error {
 			i.ServerKey = b64(randBytes(16))
 		case "reality-enc":
 			i.ServerKey, i.Enc = newRealityKeys()
-		case "hysteria2":
+		case "hysteria2", "flux":
 			i.ServerKey, i.SNI = randHex(12), "www."+randHex(5)+".com"
 			if i.Cert, i.CertKey, err = selfSigned(i.SNI); err != nil {
 				return err
@@ -798,7 +822,7 @@ func (a *App) prepare(i *Inbound) error {
 		if o.ID == i.ID || o.Server != i.Server {
 			continue
 		}
-		if k.Tunnel && o.Info().Tunnel && (o.Path == i.Path || strings.HasPrefix(o.Path+"/", i.Path+"/") || strings.HasPrefix(i.Path+"/", o.Path+"/")) {
+		if (k.Tunnel || i.Kind == "flux") && (o.Info().Tunnel || o.Kind == "flux") && (o.Path == i.Path || strings.HasPrefix(o.Path+"/", i.Path+"/") || strings.HasPrefix(i.Path+"/", o.Path+"/")) {
 			return bad("%q already uses this path", o.Name)
 		}
 		if !k.Tunnel && !o.Info().Tunnel && i.clash(o) {
@@ -813,7 +837,7 @@ func (a *App) saveInbound(r *http.Request) (any, error) {
 	if err := body(r, &in); err != nil {
 		return nil, err
 	}
-	in.Private, in.Public, in.ServerKey, in.Enc, in.SNI, in.Cert, in.CertKey = "", "", "", "", "", "", ""
+	in.Private, in.Public, in.ServerKey, in.Enc, in.SNI, in.Cert, in.CertKey, in.TCP, in.UDP = "", "", "", "", "", "", "", nil, nil
 	var old *Inbound
 	if n := id(r); n != 0 {
 		o, err := a.st.Inbound(n)
@@ -823,6 +847,7 @@ func (a *App) saveInbound(r *http.Request) (any, error) {
 		old = o
 		in.ID, in.Server, in.Kind = o.ID, o.Server, o.Kind
 		in.Private, in.Public, in.ServerKey, in.Enc, in.SNI, in.Cert, in.CertKey = o.Private, o.Public, o.ServerKey, o.Enc, o.SNI, o.Cert, o.CertKey
+		in.TCP, in.UDP = o.TCP, o.UDP
 	} else {
 		in.ID = 0
 	}
@@ -841,6 +866,9 @@ func portInfo(i *Inbound) M {
 	if udp {
 		n = append(n, "UDP")
 	}
+	if i.Kind == "flux" {
+		return M{"id": i.ID, "port": strings.ReplaceAll(portList(i.TCP), ",", ", ") + " TCP, " + strings.ReplaceAll(portList(i.UDP), ",", ", "), "net": "UDP", "name": i.Name}
+	}
 	return M{"id": i.ID, "port": i.Port, "net": strings.Join(n, "/"), "name": i.Name}
 }
 
@@ -849,7 +877,7 @@ func (a *App) putInbound(in, old *Inbound) error {
 	if err := a.prepare(in); err != nil {
 		return err
 	}
-	if in.Server == 0 && !in.Info().Tunnel && (old == nil || old.Port != in.Port) {
+	if in.Server == 0 && !in.Info().Tunnel && in.Kind != "flux" && (old == nil || old.Port != in.Port) {
 		if tcp, udp := in.uses(); tcp && !portFree(in.Port, false) || udp && !portFree(in.Port, true) {
 			return bad("port %d is already used by another program on this server", in.Port)
 		}
@@ -873,9 +901,9 @@ func (a *App) putInbound(in, old *Inbound) error {
 	return nil
 }
 
-// bestKinds is the set that together covers most networks: plain REALITY for speed, XHTTP where single
-// streams are cut, and Hysteria2 where the line loses packets.
-var bestKinds = []struct{ kind, name string }{{"reality", "Direct"}, {"reality-xhttp", "XHTTP"}, {"hysteria2", "Hysteria2"}}
+// bestKinds is the set that together covers most networks: Flux holds REALITY for speed, Hysteria2 for lines
+// that lose packets and Cloudflare; XHTTP is for networks that cut single streams.
+var bestKinds = []struct{ kind, name string }{{"flux", "Flux"}, {"reality-xhttp", "XHTTP"}}
 
 // addBest creates the missing ones at a location and adds them to every group that already uses that location.
 func (a *App) addBest(server int64) ([]M, error) {
@@ -953,6 +981,8 @@ type serverInput struct {
 	Country *string `json:"country"`
 	Addr    *string `json:"addr"`
 	Enabled *bool   `json:"enabled"`
+	Bridge  *bool   `json:"bridge"`
+	Exit    *int64  `json:"exit"`
 
 	TunnelMode  *string `json:"tunnelMode"`
 	TunnelToken *string `json:"tunnelToken"`
@@ -969,6 +999,12 @@ func (in serverInput) apply(v *Server) error {
 	}
 	if in.Enabled != nil {
 		v.Enabled = *in.Enabled
+	}
+	if in.Bridge != nil {
+		v.Bridge = *in.Bridge
+	}
+	if in.Exit != nil {
+		v.Exit = *in.Exit
 	}
 	v.Country = strings.ToUpper(v.Country)
 	switch {
@@ -1043,14 +1079,43 @@ func (a *App) patchServer(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	if in.Bridge != nil && *in.Bridge {
+		if in.Exit == nil {
+			in.Exit = &old.Exit
+		}
+		if err := a.checkExit(old, *in.Exit); err != nil {
+			return nil, err
+		}
+	}
 	if err := a.st.EditServer(old.ID, in.apply); err != nil {
 		return nil, err
+	}
+	if in.Bridge != nil {
+		if err := a.Sync(); err != nil { // the exit has to know its bridges
+			return nil, bad("%v", err)
+		}
 	}
 	if err := a.syncRemote(old.ID, false, false); err != nil && in.TunnelMode != nil {
 		a.st.EditServer(old.ID, func(v *Server) error { v.TunnelConf = old.TunnelConf; return nil })
 		return nil, bad("%v", err)
 	}
 	return nil, nil
+}
+
+// checkExit makes sure a bridge ends somewhere that can take its traffic.
+func (a *App) checkExit(v *Server, exit int64) error {
+	x, err := a.st.Server(exit)
+	switch {
+	case err != nil || x.ID == v.ID:
+		return bad("choose another location for this bridge to send traffic to")
+	case x.Bridge:
+		return bad("%s is a bridge itself; choose a location outside the filtered country", x.Name)
+	case len(a.relaysInto(v.ID)) > 0:
+		return bad("another bridge already sends its traffic to %s", v.Name)
+	case !slices.ContainsFunc(a.st.Inbounds(), func(i *Inbound) bool { return i.Server == exit && i.Kind == "flux" && i.Enabled }):
+		return bad("add a Flux connection to %s first", x.Name)
+	}
+	return nil
 }
 
 func (a *App) deleteServer(r *http.Request) (any, error) {
@@ -1060,6 +1125,10 @@ func (a *App) deleteServer(r *http.Request) (any, error) {
 	}
 	if v.ID == 0 {
 		return nil, bad("the main server cannot be removed")
+	}
+	if b := a.relaysInto(v.ID); len(b) > 0 {
+		x, _ := a.st.Server(b[0])
+		return nil, bad("the bridge %s sends its traffic here; choose another exit for it first", x.Name)
 	}
 	a.st.EditServer(v.ID, func(x *Server) error { x.Enabled = false; return nil })
 	a.syncRemote(v.ID, false, false) // closes its connections if it can be reached
@@ -1116,7 +1185,7 @@ func (a *App) changeSettings(f func(n *Settings) error) (any, error) {
 		}
 	}
 	for _, i := range a.st.Inbounds() {
-		if i.Info().Tunnel && (i.Path == "/"+n.BasePath || strings.HasPrefix(i.Path, "/"+n.BasePath+"/")) {
+		if (i.Info().Tunnel || i.Kind == "flux") && (i.Path == "/"+n.BasePath || strings.HasPrefix(i.Path, "/"+n.BasePath+"/")) {
 			return nil, bad("the secret path is already used by a connection")
 		}
 	}
@@ -1167,11 +1236,6 @@ func (a *App) setup(r *http.Request) (any, error) {
 	}
 	if _, err := a.addBest(0); err != nil {
 		return nil, err
-	}
-	if b.Tunnel && !slices.ContainsFunc(a.st.Inbounds(), func(o *Inbound) bool { return o.Kind == "vless-ws" && o.Server == 0 }) {
-		if err := a.putInbound(&Inbound{Name: "Cloudflare", Kind: "vless-ws", Enabled: true}, nil); err != nil {
-			return nil, err
-		}
 	}
 	if b.Tunnel {
 		s.TunnelMode = "quick"

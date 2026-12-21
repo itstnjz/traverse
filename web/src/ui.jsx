@@ -13,6 +13,7 @@ const P = {
 };
 export const I = ({ n, c }) => <svg class={"i " + (c || "")} viewBox="0 0 24 24" aria-hidden="true"><path d={P[n]} stroke-width={n === "dots" || n === "grip" ? 3 : undefined} /></svg>;
 export const Mark = ({ c = "m" }) => <svg class={c} viewBox="0 0 32 32" aria-hidden="true"><path d="M1.500 5h9.400l-2.070 6.800H1.500zM14.200 5h7.200l-7 23H7.200zM24.700 5H31l-2.070 6.800h-6.300z" /></svg>;
+export const Word = () => <span class="word" dir="ltr">Traverse<small>by Accountor</small></span>;
 export const Flag = ({ c, l }) => (c ? <img class={"fl" + (l ? " l" : "")} src={`assets/flags/${c}.svg`} alt={c} /> : <span class={"fl" + (l ? " l" : "")} style="background:var(--soft2)" />);
 const COL = ["#e6ecff", "#e2f1ea", "#fbeedb", "#efe8fd", "#fce6ec", "#e9ecf0"], TXT = ["#2646c4", "#1b6447", "#8a5200", "#5b34c0", "#a82a4d", "#48535f"];
 export const Ava = ({ name }) => { const w = name.trim().split(/[\s._@-]+/), k = [...name].reduce((a, c) => a + c.codePointAt(0), 0) % 6; return <span class="ava" aria-hidden="true" style={{ background: COL[k], color: TXT[k] }}>{([...w[0]][0] + (w[1] ? [...w[1]][0] || "" : [...w[0]][1] || "")).toUpperCase()}</span>; };

@@ -105,6 +105,8 @@ type Server struct {
 	Fingerprint string `json:"fingerprint,omitempty"`
 	Token       string `json:"token,omitempty"`
 	Enabled     bool   `json:"enabled"`
+	Bridge      bool   `json:"bridge"` // stands inside a filtered country and forwards everything to Exit
+	Exit        int64  `json:"exit"`
 	TunnelConf
 	Seq      int64  `json:"seq"`
 	LastHost string `json:"lastHost"`
@@ -139,6 +141,9 @@ type Inbound struct {
 	Up        int64  `json:"up"`
 	Down      int64  `json:"down"`
 	Online    int    `json:"online"`
+	TCP       []int  `json:"tcp,omitempty"` // Flux: all public ports
+	UDP       []int  `json:"udp,omitempty"`
+	sub       string // which door of a Flux connection this copy stands for
 }
 
 type kindInfo struct {
@@ -158,19 +163,21 @@ var kinds = map[string]kindInfo{
 	"reality-enc":   {"vless", "xhttp", false, true},
 	"hysteria2":     {"hysteria", "hysteria", false, false},
 	"ss2022":        {"shadowsocks", "raw", false, false},
+	"flux":          {"flux", "flux", false, true},
 }
 
 // uses reports which transports the public port occupies, so TCP and UDP can share a number.
 func (i *Inbound) uses() (tcp, udp bool) {
-	return i.Kind != "hysteria2", i.Kind == "hysteria2" || i.Kind == "ss2022"
+	return i.Kind != "hysteria2", i.Kind == "hysteria2" || i.Kind == "ss2022" || i.Kind == "flux"
 }
 func (i *Inbound) clash(o *Inbound) bool {
-	t, u := i.uses()
-	ot, ou := o.uses()
-	return i.Port == o.Port && (t && ot || u && ou)
+	t, u := i.ports()
+	ot, ou := o.ports()
+	has := func(l []int) func(int) bool { return func(p int) bool { return slices.Contains(l, p) } }
+	return slices.ContainsFunc(t, has(ot)) || slices.ContainsFunc(u, has(ou))
 }
 func (i *Inbound) Info() kindInfo { return kinds[i.Kind] }
-func (i *Inbound) Tag() string    { return "in-" + strconv.FormatInt(i.ID, 10) }
+func (i *Inbound) Tag() string    { return "in-" + strconv.FormatInt(i.ID, 10) + i.sub }
 
 // LocalPort is the loopback port used by connections behind the tunnel.
 func (i *Inbound) LocalPort() int { return 31000 + int(i.ID%2000) }

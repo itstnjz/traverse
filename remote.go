@@ -54,6 +54,7 @@ type syncRes struct {
 	Running   bool                `json:"running"`
 	Uptime    int64               `json:"uptime"`
 	Version   string              `json:"version"`
+	App       string              `json:"app"` // Traverse version, empty before 2.2
 	Tunnel    TunnelStatus        `json:"tunnel"`
 	Sys       M                   `json:"sys"`
 }
@@ -200,7 +201,7 @@ func (a *App) syncRemote(id int64, renew, restart bool) error {
 			return err
 		}
 		st.Routes, st.Tunnel = a.routesFor(id), v.TunnelConf
-	} else if st.Config, err = buildConfig(a.st.Settings(), nil, nil, nil, a.xr.apiPort, 0); err != nil {
+	} else if st.Config, err = buildConfig(a.st.Settings(), nil, nil, nil, nil, a.xr.apiPort, 0); err != nil {
 		return err
 	}
 	b, _ := json.Marshal(st)
@@ -292,7 +293,7 @@ func (a *App) serversView() []M {
 	}
 	out := []M{}
 	for _, v := range a.st.Servers() {
-		m := M{"id": v.ID, "name": v.Name, "country": strings.ToUpper(v.Country), "addr": v.Addr, "enabled": v.Enabled, "connections": conns[v.ID],
+		m := M{"id": v.ID, "name": v.Name, "country": strings.ToUpper(v.Country), "addr": v.Addr, "enabled": v.Enabled, "bridge": v.Bridge, "exit": v.Exit, "connections": conns[v.ID],
 			"activeUsers": users[v.ID], "up": rate[v.ID].Up, "down": rate[v.ID].Down, "tunnel": a.tunnelStatus(v),
 			"tunnelMode": v.TunnelMode, "tunnelHost": v.TunnelHost, "tunnelProto": v.TunnelProto, "hasTunnelToken": v.TunnelToken != ""}
 		if v.ID == 0 {
@@ -387,7 +388,7 @@ func (g *Agent) tunnelSettings() Settings {
 func (g *Agent) adopt(n nodeState) error {
 	old := publicPorts(g.state.Config)
 	for _, p := range publicPorts(n.Config) {
-		if !slices.Contains(old, p) && !portFree(p.Port, p.UDP) {
+		if !p.Spare && !slices.Contains(old, p) && !portFree(p.Port, p.UDP) {
 			return fmt.Errorf("port %d is already used by another program on that server", p.Port)
 		}
 	}
@@ -459,7 +460,7 @@ func (g *Agent) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		up = int64(time.Since(since).Seconds())
 	}
 	reply(w, 200, syncRes{Error: g.errMsg, Seq: seq, Secs: max(int64(out.reads)*10, 1), Users: out.Users, Inbounds: out.Inbounds, IPs: g.ips,
-		Running: on, Uptime: up, Version: g.xr.Version(), Tunnel: g.tun.Status(g.tunnelSettings()), Sys: g.sys.view()})
+		Running: on, Uptime: up, Version: g.xr.Version(), App: version, Tunnel: g.tun.Status(g.tunnelSettings()), Sys: g.sys.view()})
 }
 
 func initAgent(dir, addr string, port int) (joinCode, error) {

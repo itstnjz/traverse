@@ -107,23 +107,43 @@ func buildInbound(i *Inbound, clients []M) M {
 var privateNets = []string{"0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12", "192.168.0.0/16", "::1/128", "fc00::/7", "fe80::/10"}
 
 // buildConfig turns the database into an Xray configuration.
-func buildConfig(s Settings, ins []*Inbound, users []*User, allow allowFunc, apiPort int, now int64) (M, error) {
+func buildConfig(s Settings, ins []*Inbound, users []*User, allow allowFunc, relays []int64, apiPort int, now int64) (M, error) {
 	inb := []M{}
 	for _, i := range ins {
 		if !i.Enabled {
 			continue
 		}
-		cl := []M{}
-		for _, u := range users {
-			if u.CanConnect(now) && allow(u, i.ID) {
-				cl = append(cl, clientFor(i, u))
+		for _, d := range i.doors() {
+			cl := []M{}
+			for _, u := range users {
+				if u.CanConnect(now) && allow(u, i.ID) {
+					cl = append(cl, clientFor(d, u))
+				}
 			}
+			if i.Kind == "flux" {
+				for _, b := range relays { // bridges sign in like users, under a name that is never billed
+					c := clientFor(d, &User{UUID: relayID(i, b)})
+					c["email"] = fmt.Sprintf("bridge%d", b)
+					cl = append(cl, c)
+				}
+			}
+			// These two could fall back to one shared key when they have no users, so they stay closed.
+			if (d.Kind == "ss2022" || d.Kind == "hysteria2") && len(cl) == 0 {
+				continue
+			}
+			in := buildInbound(d, cl)
+			if t, u := i.ports(); i.Kind == "flux" && !d.Info().Tunnel {
+				l := t
+				if d.Kind == "hysteria2" {
+					l = u
+				}
+				if len(l) == 0 {
+					continue
+				}
+				in["port"] = portList(l)
+			}
+			inb = append(inb, in)
 		}
-		// These two could fall back to one shared key when they have no users, so they stay closed.
-		if (i.Kind == "ss2022" || i.Kind == "hysteria2") && len(cl) == 0 {
-			continue
-		}
-		inb = append(inb, buildInbound(i, cl))
 	}
 	outs := []any{M{"tag": "direct", "protocol": "freedom", "settings": M{}}, M{"tag": "block", "protocol": "blackhole", "settings": M{}}}
 	rules := []any{M{"type": "field", "ip": privateNets, "outboundTag": "block"}}
@@ -234,6 +254,7 @@ func (x *Xray) Version() string {
 	return v
 }
 
+func fromJSON(b []byte) (m M, err error) { return m, json.Unmarshal(b, &m) }
 func normalize(m M) M {
 	b, _ := json.Marshal(m)
 	var o M
@@ -328,8 +349,9 @@ func (x *Xray) Apply(cfg M) error {
 }
 
 type portUse struct {
-	Port int
-	UDP  bool
+	Port  int
+	UDP   bool
+	Spare bool // one of several doors, so Xray can start without it
 }
 
 // publicPorts lists what a configuration opens to the internet.
@@ -344,12 +366,18 @@ func publicPorts(c M) []portUse {
 		if !ok || m["listen"] != "0.0.0.0" {
 			continue
 		}
-		p := int(toInt(m["port"]))
-		if m["protocol"] != "hysteria" {
-			out = append(out, portUse{p, false})
+		list, many := m["port"].(string)
+		if !many {
+			list = strconv.FormatInt(toInt(m["port"]), 10)
 		}
-		if m["protocol"] == "hysteria" || m["protocol"] == "shadowsocks" {
-			out = append(out, portUse{p, true})
+		for _, s := range strings.Split(list, ",") {
+			p := int(toInt(s))
+			if m["protocol"] != "hysteria" {
+				out = append(out, portUse{p, false, many})
+			}
+			if m["protocol"] == "hysteria" || m["protocol"] == "shadowsocks" {
+				out = append(out, portUse{p, true, many})
+			}
 		}
 	}
 	return out
@@ -426,6 +454,7 @@ func (x *Xray) Restart() {
 
 func (x *Xray) restart(path string) {
 	x.Stop()
+	path = fitFile(path)
 	ctx, cancel := context.WithCancel(context.Background())
 	x.cancel, x.done = cancel, make(chan struct{})
 	go func(done chan struct{}) {

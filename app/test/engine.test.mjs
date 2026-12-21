@@ -30,3 +30,27 @@ test("config", () => {
   assert.ok(c.inbounds.every((i) => i.protocol === "tun" || i.listen === "127.0.0.1"));
 });
 test("metrics", () => assert.deepEqual(readMetrics({ stats: { outbound: { "px-0": { uplink: 5, downlink: 7 }, direct: { uplink: 9, downlink: 9 } } }, observatory: { "px-0": { alive: true, delay: 90, outbound_tag: "px-0" }, "px-1": { alive: true, delay: 40, outbound_tag: "px-1" }, "px-2": { alive: false, delay: 99999999, outbound_tag: "px-2" } } }), { up: 5, down: 7, delays: { 0: 90, 1: 40, 2: -1 }, best: 1 }));
+
+import { doorsOf, tries, mix, learn, keyOf, edgeAddresses } from "../src/flux.js";
+const FL = (host, extra = "") => `flux://${id}@${host}:443?v=1&tcp=443%2C80&udp=443%2C53&sni=www.asus.com&pbk=K&sid=ab&fp=firefox&name=www.x.com&obfs=pw&pin=AABB&host=a.trycloudflare.com&path=%2Fp${extra}#${encodeURIComponent("Accountor.ac | DE 🇩🇪")}`;
+test("flux link", () => {
+  const f = parseLink(FL("1.2.3.4")), b = parseLink(FL("5.5.5.5", "&bridge=1&edge=104.16.1.1"));
+  assert.equal(f.country, "DE"); assert.deepEqual(f.doors.map((d) => d.route + d.port), ["tcp443", "tcp80", "udp443", "udp53", "cdn443"]); assert.ok(!f.bridge);
+  assert.equal(f.doors[1].out.settings.vnext[0].port, 80); assert.equal(f.doors[2].out.streamSettings.tlsSettings.pinnedPeerCertSha256, "aabb"); assert.equal(f.doors[4].out.streamSettings.wsSettings.path, "/p");
+  assert.ok(b.bridge); assert.equal(b.doors.at(-1).host, "104.16.1.1"); assert.equal(b.doors.at(-1).out.streamSettings.tlsSettings.serverName, "a.trycloudflare.com");
+  assert.equal(parseLink("flux://x@1.2.3.4:443?v=1#n"), null);
+});
+test("searching for an open door", async () => {
+  for (const e of edgeAddresses(40)) assert.match(e.host, /^(\d{1,3}\.){3}\d{1,3}$/);
+  const srv = [parseLink(FL("1.2.3.4")), parseLink(FL("5.5.5.5", "&bridge=1").replace("a.trycloudflare.com", "b.trycloudflare.com"))];
+  assert.equal(mix(doorsOf(srv), 6).filter((d) => d.bridge).length, 3); // every server and route gets a turn
+  // Everything is blocked except one Cloudflare address: the search finds it, and next time it comes first.
+  let good, asked = 0; const ping = async (l) => { asked += l.length; good ||= l.find((x) => /^\d/.test(x.host) && !["1.2.3.4", "5.5.5.5"].includes(x.host)); return l.map((x) => (x.host === good.host && x.port === good.port ? 40 : -1)); };
+  const sets = []; for await (const l of tries(srv, { ping })) sets.push(l);
+  assert.ok(sets[0].every((d) => !d.found)); const hit = sets[1].find((d) => d.host === good.host); assert.ok(hit); assert.ok(asked <= 320);
+  assert.equal(hit.out.settings.vnext[0].address, good.host); assert.equal(hit.out.streamSettings.wsSettings.host, hit.via);
+  const memory = learn({}, sets[1], sets[1].map((d) => (d === hit ? 90 : -1))); assert.deepEqual(Object.keys(memory), [keyOf(hit)]);
+  for await (const l of tries(srv, { ping, memory })) { assert.equal(l[0].host, good.host); break; }
+  const all = sets.flat().map(keyOf); assert.equal(new Set(all).size, all.length); // nothing is tried twice
+  assert.ok(sets.every((l) => l.length <= 16)); buildConfig(sets[0], { platform: "android", ports: [1, 2], ads: false, bypass: true });
+});

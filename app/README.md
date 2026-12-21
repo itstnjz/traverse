@@ -9,11 +9,11 @@ One interface, four apps. A person pastes their subscription link once and every
 | Mac | Yes | Browsers and apps that follow the system proxy |
 | iPhone, web | No VPN | Speed, upload, ping and jitter test only |
 
-**Fastest** loads every server at once. Xray measures them every 20 seconds and sends new connections to the quickest, so a slow or dead server is left without reconnecting. "Connected" appears only after a real request has gone through.
+**Finding a route.** `src/flux.js` tries sets of up to 16 doors. The first set needs no testing: doors that worked lately, then the usual ports. While Xray sends a real request through each, the app searches for other open doors for the next set. The first door to answer wins, and Xray keeps measuring all 16 every 15 seconds and moves new connections to the quickest. "Connected" appears only after a real request has gone through.
 
 ## Get the installers
 
-GitHub builds them on every change: open **Actions**, the newest **Build the apps** run, and download from **Artifacts** at the bottom (sign in first).
+GitHub builds them on every change and puts them on the [`apps` branch](https://github.com/itstnjz/traverse/tree/apps): [Traverse.apk](https://raw.githubusercontent.com/itstnjz/traverse/apps/Traverse.apk) and [Traverse-mac-arm64.dmg](https://raw.githubusercontent.com/itstnjz/traverse/apps/Traverse-mac-arm64.dmg). The Windows and Intel Mac installers are over GitHub's 100 MB file limit, so they are there in parts (`cat NAME.part-* > NAME`), and whole under **Actions**, newest run, **Artifacts** (sign in first).
 
 The apps are not signed with paid certificates. Windows shows a SmartScreen notice (**More info**, **Run anyway**). On a Mac, open it once, then allow it under **System Settings, Privacy & Security**.
 
@@ -36,4 +36,6 @@ npm run build            # then open www/index.html through any web server for a
 TRAVERSE_BIN=/folder/with/xray npm run desktop
 ```
 
-`src/engine.js` reads subscriptions and writes the Xray configuration. `src/beam.js` draws the light. `electron` is Windows and Mac; `android/.../TunnelService.java` is the Android VPN.
+`src/engine.js` reads subscriptions and writes the Xray configuration. `src/flux.js` finds an open route. `src/sky.js` and `src/dial.js` draw the sky and the speed gauge. Colours for both themes are at the top of `src/app.css`. `test/desktop.mjs` drives the real desktop app through a simulated blackout. `electron` is Windows and Mac; `android/.../TunnelService.java` is the Android VPN.
+
+The typefaces are Onest and Vazirmatn (SIL Open Font License), flags are from country-flag-icons (MIT), and country outlines are from Natural Earth (public domain).

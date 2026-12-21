@@ -1,0 +1,16 @@
+// xvfb-run node test/desktop.mjs   Drives the real desktop app with a stand-in Xray. Needs playwright-core.
+import { _electron } from "playwright-core"; import http from "node:http"; import net from "node:net"; import fs from "node:fs"; import os from "node:os"; import assert from "node:assert";
+const D = fs.mkdtempSync(os.tmpdir() + "/doors-"), U = fs.mkdtempSync(os.tmpdir() + "/user-"), wait = (ms) => new Promise((r) => setTimeout(r, ms)), log = () => fs.readFileSync(D + "/log", "utf8").trim().split("\n").map(JSON.parse);
+fs.writeFileSync(D + "/skip", "1");
+const open = []; for (let i = 0; i < 12; i++) { const s = net.createServer((c) => c.destroy()).listen(0, "127.0.0.1"); await new Promise((r) => s.once("listening", r)); open.push(s.address().port); }
+const link = (h, cc) => `flux://bbe44117-15ee-4d33-a6ff-31efc106ba0e@${h}:443?v=1&tcp=${open.join()}&udp=${open.join()}&sni=a.com&pbk=K&sid=a&name=x.com&obfs=o&pin=aa#${encodeURIComponent("Accountor.ac | " + cc + " (1/5GB)")}`;
+let ua = ""; const srv = http.createServer((q, r) => { ua = q.headers["user-agent"]; r.setHeader("profile-title", "Accountor.ac"); r.setHeader("subscription-userinfo", "upload=0; download=1073741824; total=5368709120"); r.end(Buffer.from([link("127.0.0.1", "DE 🇩🇪"), link("localhost", "NL 🇳🇱")].join("\n")).toString("base64")); }).listen(0); await new Promise((r) => srv.once("listening", r));
+const app = await _electron.launch({ executablePath: "node_modules/electron/dist/electron", args: [".", "--no-sandbox", "--user-data-dir=" + U], env: { ...process.env, TRAVERSE_BIN: process.cwd() + "/test/bin", TRAVERSE_NO_PROXY: "1", DOORS: D } }), p = await app.firstWindow(), errs = []; p.on("pageerror", (e) => errs.push(e.message));
+await p.waitForSelector(".slide"); await p.click(".slide"); await wait(800); await p.fill(".field input", `http://127.0.0.1:${srv.address().port}/s/x`); await p.click(".btn"); await p.waitForSelector(".power"); assert.match(ua, /^Traverse\/2/);
+await p.click(".power"); await p.waitForSelector(".power.on", { timeout: 40000 }); let l = log();
+assert.equal(l.length, 2, "the second set of doors connects"); assert.equal(l[0].length, 16); assert.ok(l[0].some((d) => d[0] === "hysteria") && l[0].some((d) => d[0] === "vless")); console.log("ok   first doors blocked, moved to others by itself");
+await wait(2500); console.log("     " + (await p.textContent(".rates")));
+fs.writeFileSync(D + "/shut", ""); await p.waitForSelector(".power.connecting", { timeout: 25000 }); console.log("ok   every door closed: noticed, searching again"); await wait(9000); fs.rmSync(D + "/shut"); await p.waitForSelector(".power.on", { timeout: 60000 }); console.log("ok   back online without a tap, after", log().length - 2, "more tries");
+await p.click(".t-gear"); await p.click("text=Dark"); await wait(500); assert.equal(await p.evaluate(() => document.documentElement.dataset.theme), "dark"); assert.equal(fs.readFileSync(U + "/theme.json", "utf8"), '"dark"');
+await p.click(".t-home"); await p.click(".power.on"); await p.waitForSelector(".power.off"); await wait(1200); assert.ok(!fs.existsSync(U + "/run.json")); assert.deepEqual(errs, []); console.log("ok   dark theme saved, disconnected cleanly, no errors");
+await app.close(); process.exit(0);

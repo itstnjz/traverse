@@ -94,7 +94,14 @@ func (a *App) Sync() error {
 
 func (a *App) configFor(server int64) (M, error) {
 	ins := slices.DeleteFunc(a.st.Inbounds(), func(i *Inbound) bool { return i.Server != server })
-	return buildConfig(a.st.Settings(), ins, a.st.Users(), allower(a.st.Groups()), a.xr.apiPort, time.Now().Unix())
+	c, err := buildConfig(a.st.Settings(), ins, a.st.Users(), allower(a.st.Groups()), a.relaysInto(server), a.xr.apiPort, time.Now().Unix())
+	if err != nil {
+		return nil, err
+	}
+	if v, e := a.st.Server(server); e == nil && v.Bridge {
+		a.addBridge(c, v)
+	}
+	return c, nil
 }
 
 func nextReset(kind string, from time.Time) int64 {
@@ -188,7 +195,8 @@ func (a *App) account(server int64, now time.Time, secs int64, us, is map[string
 	}
 	a.st.mu.Unlock()
 	for k, t := range is {
-		lv.ins[k] = traffic{t.Up / secs, t.Down / secs}
+		k = strings.TrimSuffix(strings.TrimSuffix(k, "-udp"), "-cf") // the doors of a Flux connection count as one
+		lv.ins[k] = traffic{lv.ins[k].Up + t.Up/secs, lv.ins[k].Down + t.Down/secs}
 	}
 	a.rmu.Lock()
 	a.live[server] = lv
@@ -375,7 +383,7 @@ type route struct {
 func (a *App) routesFor(server int64) []route {
 	l := []route{}
 	for _, i := range a.st.Inbounds() {
-		if i.Enabled && i.Server == server && i.Info().Tunnel {
+		if i.Enabled && i.Server == server && (i.Info().Tunnel || i.Kind == "flux") {
 			l = append(l, route{i.Path, i.LocalPort()})
 		}
 	}

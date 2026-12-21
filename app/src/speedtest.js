@@ -2,9 +2,9 @@
 const H = "https://speed.cloudflare.com/";
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 async function ping(sig) {
-  const l = [];
-  for (let i = 0; i < 9 && !sig.aborted; i++) { const t = performance.now(); await fetch(`${H}__down?bytes=0&r=${Math.random()}`, { cache: "no-store", signal: sig }); if (i > 1) l.push(performance.now() - t); }
-  l.sort((a, b) => a - b); return { ping: l[l.length >> 1] || 0, jitter: l.length ? l[Math.floor(l.length * 0.8)] - l[0] : 0 };
+  const l = []; let ip = "";
+  for (let i = 0; i < 9 && !sig.aborted; i++) { const t = performance.now(), r = await fetch(`${H}__down?bytes=0&r=${Math.random()}`, { cache: "no-store", signal: sig }); if (i > 1) l.push(performance.now() - t); ip ||= r.headers.get("cf-meta-ip") || ""; }
+  l.sort((a, b) => a - b); return { ping: l[l.length >> 1] || 0, jitter: l.length ? l[Math.floor(l.length * 0.8)] - l[0] : 0, ip };
 }
 /** Runs several streams for a fixed time and reports a smoothed rate; the slow start is not counted in the result. */
 async function flow(kind, ms, sig, on) {

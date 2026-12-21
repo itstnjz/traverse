@@ -44,19 +44,35 @@ Accountor.ac | US 🇺🇸 (12.4/50GB)
 
 `{traffic}` is data used and the limit, or only data used when there is no limit. Apps read names when they update the subscription, so the number is as fresh as the last update. Set the update interval to 1 hour under **Settings, Subscriptions** to keep it close; some apps ignore that suggestion and use their own interval. A second connection in the same country gets `#2`. Windows shows letters instead of flag pictures.
 
-## Speed and blocked networks
+## Flux and blocked networks
 
-**Add best connections** (Connections page, or a location's menu) adds what is missing from this set, after testing which camouflage site suits that server:
+**Add best connections** (Connections page, or a location's menu) adds Flux and an XHTTP connection.
 
-| Connection | Best for |
+**Flux** is Traverse's own protocol. One Flux connection opens several doors on a server:
+
+| Door | Ports |
 | --- | --- |
-| VLESS + REALITY, Vision (TCP 443) | Home internet. Fastest where it is not blocked |
-| VLESS + REALITY, XHTTP (TCP) | Networks that slow down or cut the first one |
-| Hysteria2 (UDP 443) | Weak mobile signal and lines that lose packets |
+| VLESS + REALITY, Vision | TCP 443, 80, 8443, 2083, 8880 |
+| Hysteria2 with obfuscation | UDP 443, 53, 8443, 2083, 3478 |
+| Cloudflare, when the tunnel is on | Any Cloudflare address |
 
-Clash and sing-box apps test these every 3 minutes and use the quickest. In v2rayNG and similar apps, users run the app's own test and pick one. **VLESS + REALITY, XHTTP encrypted** is an extra option for apps with a recent Xray core.
+The Traverse app (2.0 or later) gets one `flux://` link with all of them. It tries the doors side by side, sends a real request through each, keeps the quickest and remembers it for next time. If the usual doors are closed it searches Cloudflare's published addresses and ports for one that opens. If every door closes while connected, it looks for a new one by itself. Other apps get the same doors as ordinary links.
 
-No setup works on every network all the time, and filtering in Iran and Russia changes often. Keep all three, and prefer several small servers to one large one: a single address with many users is easier to notice and block.
+Flux is a way of finding and combining routes. The encryption is Xray's REALITY, Hysteria2 and TLS; Flux adds no cryptography of its own. It only looks for doors on your servers and on Cloudflare, never on other people's machines.
+
+A port that another program already uses is left out. Open the rest in your hosting provider's firewall. Locations need Traverse 2.2 too: run `sudo traverse update` on each.
+
+### A bridge for shutdowns
+
+When international traffic is cut but Iran's national network still works, phones can only reach servers inside Iran. A bridge is such a server: users enter there, and it forwards to one of your servers abroad.
+
+1. Rent a server inside Iran and add it as a location.
+2. Use **Add best connections** on it and on the server abroad.
+3. Edit the location, turn on **This server is a bridge inside Iran** and choose where to send traffic.
+
+The app tries bridges next to all other doors. A bridge helps only while its own data centre still has a route abroad. If the whole country is cut off, data centres included, no protocol can cross.
+
+No setup works on every network all the time, and filtering in Iran and Russia changes often. Prefer several small servers to one large one: a single address with many users is easier to notice and block.
 
 The installer also tunes the server's network (BBR, larger buffers, no slow restart). The settings are in `/etc/sysctl.d/99-traverse.conf`, and uninstalling removes them.
 

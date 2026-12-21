@@ -25,6 +25,23 @@ function stream(q, host) {
   return s;
 }
 
+/** A flux:// link describes every door of one server. */
+function parseFlux(u, q, id, name, host) {
+  const list = (s) => (s || "").split(",").map(Number).filter((p) => p > 0 && p < 65536), doors = [];
+  const vless = (address, port, ss, flow) => ({ protocol: "vless", settings: { vnext: [{ address, port, users: [{ id, encryption: "none", ...(flow ? { flow } : {}) }] }] }, streamSettings: ss });
+  for (const port of list(q.tcp)) doors.push({ route: "tcp", host, port, out: vless(host, port, stream({ type: "tcp", security: "reality", sni: q.sni, fp: q.fp, pbk: q.pbk, sid: q.sid }, host), "xtls-rprx-vision") });
+  for (const port of list(q.udp)) doors.push({ route: "udp", udp: true, host, port, out: hysteria(host, port, id, q.name, q.pin, q.obfs) });
+  if (q.host) for (const a of [q.host, ...(q.edge || "").split(",").filter(Boolean)]) doors.push({ route: "cdn", via: q.host, host: a, port: 443, out: vless(a, 443, stream({ type: "ws", security: "tls", sni: q.host, host: q.host, path: q.path, fp: q.fp, alpn: "http/1.1" }, q.host)) });
+  return doors.length && id ? { name: name || host, kind: "Flux", host, port: +(u.port || 443), bridge: q.bridge === "1", doors } : null;
+}
+function hysteria(address, port, auth, sni, pin, obfs) {
+  const tls = { serverName: sni || address, alpn: ["h3"] };
+  if (pin) tls.pinnedPeerCertSha256 = pin.replace(/:/g, "").toLowerCase();
+  const out = { protocol: "hysteria", settings: { version: 2, address, port }, streamSettings: { network: "hysteria", security: "tls", tlsSettings: tls, hysteriaSettings: { version: 2, auth }, finalmask: { quicParams: { congestion: "bbr" } } } };
+  if (obfs !== undefined) out.streamSettings.finalmask.udp = [{ type: "salamander", settings: { password: obfs } }];
+  return out;
+}
+
 /** Returns {name, kind, host, port, udp, country, out} or null when the link is not supported. */
 export function parseLink(link) {
   link = link.trim();
@@ -45,7 +62,8 @@ export function parseLink(link) {
       const host = u.hostname.replace(/^\[|\]$/g, ""), port = +(u.port || 443), id = dec(user);
       if (at < 0 || !host) return null;
       r = { name: name || host, host, port };
-      if (scheme === "vless") {
+      if (scheme === "flux") { r = parseFlux(u, q, id, name, host); if (!r) return null; }
+      else if (scheme === "vless") {
         const ss = stream(q, host); if (!ss) return null;
         const usr = { id, encryption: q.encryption || "none" }; if (q.flow) usr.flow = q.flow;
         r.kind = q.security === "reality" ? (ss.network === "xhttp" ? "XHTTP" : "REALITY") : "VLESS";
@@ -58,11 +76,8 @@ export function parseLink(link) {
         if (q.plugin) return null;
         r.kind = "Shadowsocks"; r.out = { protocol: "shadowsocks", settings: { servers: [{ address: host, port, method: up.slice(0, i), password: up.slice(i + 1) }] } };
       } else if (scheme === "hysteria2" || scheme === "hy2") {
-        const tls = { serverName: q.sni || host, alpn: ["h3"] };
-        if (q.pinSHA256) tls.pinnedPeerCertSha256 = q.pinSHA256.replace(/:/g, "").toLowerCase();
         r.kind = "Hysteria2"; r.udp = true;
-        r.out = { protocol: "hysteria", settings: { version: 2, address: host, port }, streamSettings: { network: "hysteria", security: "tls", tlsSettings: tls, hysteriaSettings: { version: 2, auth: id }, finalmask: { quicParams: { congestion: "bbr" } } } };
-        if (q.obfs === "salamander") r.out.streamSettings.finalmask.udp = [{ type: "salamander", settings: { password: q["obfs-password"] || "" } }];
+        r.out = hysteria(host, port, id, q.sni, q.pinSHA256, q.obfs === "salamander" ? q["obfs-password"] || "" : undefined);
       } else return null;
     }
   } catch { return null; }
@@ -112,7 +127,7 @@ export function buildConfig(servers, { platform, ports, ads, bypass, geo = true 
     metrics: { tag: "metrics", listen: "127.0.0.1:" + ports[1] }, inbounds,
     outbounds: [...out, { tag: "direct", protocol: "freedom" }, { tag: "block", protocol: "blackhole" }], routing: { domainStrategy: "AsIs", rules },
     // One probe even for a single server, because it also provides the ping on screen.
-    observatory: { subjectSelector: ["px-"], probeURL: PROBE, probeInterval: "20s", enableConcurrency: true },
+    observatory: { subjectSelector: ["px-"], probeURL: PROBE, probeInterval: "15s", enableConcurrency: true },
   };
   if (many) c.routing.balancers = [{ tag: "best", selector: ["px-"], strategy: { type: "leastPing" }, fallbackTag: "px-0" }];
   return c;

@@ -6,7 +6,7 @@ a = sys.argv[1:]
 def note(s): open(D + "/calls", "a").write(s + "\n")
 def load(p):
     c = json.load(open(p))
-    ports = [(i["port"], i["protocol"] == "hysteria") for i in c["inbounds"]]
+    ports = [(int(p), i["protocol"] == "hysteria") for i in c["inbounds"] for p in str(i["port"]).split(",")]
     assert len(ports) == len(set(ports)), "duplicate port"
     for i in c["inbounds"]:
         s = i["streamSettings"]
@@ -19,7 +19,9 @@ def load(p):
         if i["settings"].get("decryption", "none") != "none":
             p = i["settings"]["decryption"].split("."); assert p[:3] == ["mlkem768x25519plus", "native", "600s"] and len(base64.urlsafe_b64decode(p[3] + "=")) == 32
     for o in c["outbounds"]:
-        assert o.get("protocol") in ("freedom", "blackhole", "socks"), "unknown outbound protocol"
+        assert o.get("protocol") in ("freedom", "blackhole", "socks", "vless", "hysteria"), "unknown outbound protocol"
+    tags = [o["tag"] for o in c["outbounds"]]; assert len(tags) == len(set(tags)), "duplicate outbound"
+    for r in c["routing"]["rules"]: assert ("outboundTag" in r) != ("balancerTag" in r) and (r.get("outboundTag") in tags or r.get("balancerTag") in [b["tag"] for b in c["routing"].get("balancers", [])]), "rule leads nowhere"
     return c
 if a[0] == "version": print("Xray 26.10.31 (test stand-in)")
 elif a[0] == "run":

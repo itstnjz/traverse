@@ -17,14 +17,15 @@ import (
 
 // Endpoint is one server entry in a user's app.
 type Endpoint struct {
-	Name string
-	Addr string
-	Port int
-	In   *Inbound
-	Host string // tunnel hostname
-	User *User
-	Srv  int64
-	FP   string // browser fingerprint
+	Name   string
+	Addr   string
+	Port   int
+	In     *Inbound
+	Host   string // tunnel hostname
+	User   *User
+	Srv    int64
+	FP     string // browser fingerprint
+	Bridge bool
 }
 
 func flagEmoji(cc string) string {
@@ -78,28 +79,43 @@ func render(tpl string, s Settings, u *User, v *Server, conn string) string {
 }
 
 // endpoints lists what a user can connect to, in location order.
-func (a *App) endpoints(u *User) []Endpoint {
+func (a *App) endpoints(u *User, flux bool) []Endpoint {
 	s, ins, allow, out := a.st.Settings(), a.st.Inbounds(), allower(a.st.Groups()), []Endpoint{}
-	for _, v := range a.st.Servers() {
+	srvs := a.st.Servers()
+	for _, v := range srvs {
 		host := a.tunnelHost(v)
+		seen := v // a bridge is shown as the country its traffic comes out in
+		if v.Bridge {
+			for _, x := range srvs {
+				if x.ID == v.Exit {
+					seen = x
+				}
+			}
+		}
 		for _, i := range ins {
 			if i.Server != v.ID || !v.Enabled || !i.Enabled || !allow(u, i.ID) {
 				continue
 			}
-			name := render(s.ConfigName, s, u, v, i.Name)
-			if !i.Info().Tunnel {
-				out = append(out, Endpoint{name, v.Addr, i.Port, i, "", u, v.ID, s.Fingerprint})
+			name := render(s.ConfigName, s, u, seen, i.Name)
+			if i.Kind == "flux" && flux {
+				out = append(out, Endpoint{name, v.Addr, i.Port, i, host, u, v.ID, s.Fingerprint, v.Bridge})
 				continue
 			}
-			if host == "" {
-				continue
-			}
-			addrs := s.CDNAddrs
-			if len(addrs) == 0 {
-				addrs = []string{host}
-			}
-			for _, x := range addrs {
-				out = append(out, Endpoint{name, x, 443, i, host, u, v.ID, s.Fingerprint})
+			for _, i := range i.doors() {
+				if !i.Info().Tunnel {
+					out = append(out, Endpoint{name, v.Addr, i.Port, i, "", u, v.ID, s.Fingerprint, v.Bridge})
+					continue
+				}
+				if host == "" {
+					continue
+				}
+				addrs := s.CDNAddrs
+				if len(addrs) == 0 {
+					addrs = []string{host}
+				}
+				for _, x := range addrs {
+					out = append(out, Endpoint{name, x, 443, i, host, u, v.ID, s.Fingerprint, v.Bridge})
+				}
 			}
 		}
 	}
@@ -311,7 +327,7 @@ func (a *App) serveSub(w http.ResponseWriter, r *http.Request) {
 	s := a.st.Settings()
 	l := []Endpoint{}
 	if u.CanConnect(time.Now().Unix()) {
-		l = a.endpoints(u)
+		l = a.endpoints(u, false)
 	}
 	h, ua, f := w.Header(), strings.ToLower(r.UserAgent()), r.URL.Query().Get("f")
 	h.Set("Cache-Control", "no-store")
@@ -338,6 +354,9 @@ func (a *App) serveSub(w http.ResponseWriter, r *http.Request) {
 	h.Set("Subscription-Userinfo", info)
 	h.Set("Profile-Update-Interval", strconv.Itoa(s.SubHours))
 	h.Set("Profile-Title", "base64:"+base64.StdEncoding.EncodeToString([]byte(render(s.SubName, s, u, nil, ""))))
+	if strings.HasPrefix(ua, "traverse/2") && len(l) > 0 {
+		f, l = "traverse", a.endpoints(u, true)
+	}
 	switch f {
 	case "clash":
 		h.Set("Content-Type", "text/yaml; charset=utf-8")
@@ -348,7 +367,11 @@ func (a *App) serveSub(w http.ResponseWriter, r *http.Request) {
 	default:
 		links := []string{}
 		for _, e := range l {
-			links = append(links, e.Link())
+			if e.In.Kind == "flux" {
+				links = append(links, e.fluxLink(s.CDNAddrs))
+			} else {
+				links = append(links, e.Link())
+			}
 		}
 		h.Set("Content-Type", "text/plain; charset=utf-8")
 		fmt.Fprint(w, base64.StdEncoding.EncodeToString([]byte(strings.Join(links, "\n"))))
