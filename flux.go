@@ -27,6 +27,9 @@ func (i *Inbound) ports() (tcp, udp []int) {
 	if i.Kind == "flux" {
 		return i.TCP, i.UDP
 	}
+	if i.Kind == "ikev2" {
+		return nil, []int{500, 4500}
+	}
 	if t, u := i.uses(); !i.Info().Tunnel {
 		if t {
 			tcp = []int{i.Port}

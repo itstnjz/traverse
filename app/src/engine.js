@@ -105,37 +105,86 @@ export function groups(servers) {
 }
 
 const PROBE = "https://www.gstatic.com/generate_204";
+
+/** Name servers people can choose. Remote ones are reached through the VPN; local ones answer for Iranian sites. */
+export const DNS = {
+  cloudflare: { n: "Cloudflare", ip: "1.1.1.1", doh: "https://1.1.1.1/dns-query" },
+  google: { n: "Google", ip: "8.8.8.8", doh: "https://8.8.8.8/dns-query" },
+  quad9: { n: "Quad9", ip: "9.9.9.9", doh: "https://9.9.9.9/dns-query" },
+  adguard: { n: "AdGuard", ip: "94.140.14.14", doh: "https://94.140.14.14/dns-query", note: "Also blocks ads" },
+  cleanbrowsing: { n: "CleanBrowsing", ip: "185.228.168.9", doh: "https://doh.cleanbrowsing.org/doh/security-filter/", note: "Blocks harmful sites" },
+};
+export const LOCAL_DNS = { isp: { n: "Your internet provider", ip: "localhost" }, shecan: { n: "Shecan", ip: "178.22.122.100" }, electro: { n: "Electro", ip: "78.157.42.100" }, radar: { n: "Radar", ip: "10.202.10.10" }, begzar: { n: "Begzar", ip: "185.55.226.26" } };
+export const DEFAULTS = { ads: false, bypass: true, route: "auto", dns: "cloudflare", dnsVia: "doh", dnsCustom: "", local: "isp", localCustom: "", ip: "v4", quic: false, fragment: false, mux: false, lan: false, port: 0, sysProxy: true, appsMode: "off", apps: [] };
+const ipRe = /^(\d{1,3}\.){3}\d{1,3}$|^[0-9a-f:]+$/i;
+/** The address Xray uses for one name server, or "" if what was typed is not usable. */
+export function dnsAddress(o) {
+  if (o.dns === "custom") {
+    const c = (o.dnsCustom || "").trim();
+    if (/^https:\/\/[^\s/]+\/\S*$/.test(c)) return c;
+    if (!ipRe.test(c)) return "";
+    return o.dnsVia === "tcp" ? "tcp://" + c : c;
+  }
+  const d = DNS[o.dns] || DNS.cloudflare;
+  return o.dnsVia === "doh" ? d.doh : o.dnsVia === "tcp" ? "tcp://" + d.ip : d.ip;
+}
+const localAddress = (o) => (o.local === "custom" ? (ipRe.test((o.localCustom || "").trim()) ? o.localCustom.trim() : "localhost") : (LOCAL_DNS[o.local] || LOCAL_DNS.isp).ip);
+
 /**
  * All chosen servers are loaded at once. Xray measures them continuously and moves new
  * connections to the quickest one, so a server that slows down or dies is left without reconnecting.
  */
-export function buildConfig(servers, { platform, ports, ads, bypass, geo = true, backup = [] }) {
+export function buildConfig(servers, opts) {
+  const o = { ...DEFAULTS, ...opts }, { platform, ports, geo = true, backup = [] } = o, android = platform === "android";
   const out = servers.map((s, i) => ({ ...structuredClone(s.out), tag: "px-" + i })), spare = backup.map((s, i) => ({ ...structuredClone(s.out), tag: "bk-" + i }));
-  const many = out.length > 1 || spare.length > 0, to = many ? { balancerTag: "best" } : { outboundTag: "px-0" };
+  const many = out.length > 1 || spare.length > 0, to = many ? { balancerTag: "best" } : { outboundTag: "px-0" }, extra = [];
+  for (const x of [...out, ...spare]) {
+    const ss = x.streamSettings;
+    // Splitting the TLS greeting hides the site name from filters that read it. REALITY and QUIC do not need it.
+    if (o.fragment && ss?.security === "tls" && ss.network !== "hysteria") ss.sockopt = { ...ss.sockopt, dialerProxy: "frag" };
+    // Several requests share one connection: fewer handshakes through Cloudflare. Vision cannot be shared.
+    if (o.mux && ["ws", "httpupgrade", "grpc"].includes(ss?.network) && ["vless", "vmess", "trojan"].includes(x.protocol)) x.mux = { enabled: true, concurrency: 8, xudpConcurrency: 16, xudpProxyUDP443: "reject" };
+  }
+  if (o.fragment) extra.push({ tag: "frag", protocol: "freedom", settings: { fragment: { packets: "tlshello", length: "100-200", interval: "10-20" } } });
   const sniffing = { enabled: true, destOverride: ["http", "tls", "quic"], routeOnly: true };
-  const inbounds = [{ tag: "local", listen: "127.0.0.1", port: ports[0], protocol: "mixed", settings: { auth: "noauth", udp: true }, sniffing }];
+  const inbounds = [{ tag: "local", listen: o.lan && !android ? "0.0.0.0" : "127.0.0.1", port: ports[0], protocol: "mixed", settings: { auth: "noauth", udp: true }, sniffing }];
   // A large MTU lets the phone hand Xray bigger pieces, which costs far less work per megabyte.
-  if (platform === "android") inbounds.push({ tag: "tun", port: 0, protocol: "tun", settings: { name: "xray0", mtu: 9000 }, sniffing });
-  const rules = [];
-  // Answer the phone's name lookups from Xray's cache, and only with IPv4, which is all the tunnel carries.
-  if (platform === "android") rules.push({ type: "field", inboundTag: ["tun"], port: "53", outboundTag: "dns-out" });
+  if (android) inbounds.push({ tag: "tun", port: 0, protocol: "tun", settings: { name: "xray0", mtu: 9000 }, sniffing });
+  const rules = [], remote = dnsAddress(o) || DNS.cloudflare.doh, local = localAddress(o), irDomains = ["regexp:\\.ir$", ...(geo ? ["geosite:category-ir"] : [])];
+  // Answer the phone's name lookups from Xray's cache, through the chosen name servers.
+  if (android) rules.push({ type: "field", inboundTag: ["tun"], port: "53", outboundTag: "dns-out" });
   rules.push({ type: "field", ip: ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8", "169.254.0.0/16", "fc00::/7", "fe80::/10"], outboundTag: "direct" });
-  if (ads && geo) rules.push({ type: "field", domain: ["geosite:category-ads-all"], outboundTag: "block" });
-  if (bypass) {
-    rules.push({ type: "field", domain: ["regexp:\\.ir$", ...(geo ? ["geosite:category-ir"] : [])], outboundTag: "direct" });
+  if (o.bypass && local !== "localhost") rules.push({ type: "field", ip: [local], port: "53", outboundTag: "direct" });
+  if (o.ads && geo) rules.push({ type: "field", domain: ["geosite:category-ads-all"], outboundTag: "block" });
+  if (o.bypass) {
+    rules.push({ type: "field", domain: irDomains, outboundTag: "direct" });
     if (geo) rules.push({ type: "field", ip: ["geoip:ir"], outboundTag: "direct" });
   }
+  // Without QUIC, apps fall back to TCP at once, which is often faster where UDP is slowed down.
+  if (o.quic) rules.push({ type: "field", network: "udp", port: "443", outboundTag: "block" });
   rules.push({ type: "field", network: "tcp,udp", ...to });
+  const dns = { servers: [remote], queryStrategy: o.ip === "both" ? "UseIP" : o.ip === "prefer4" ? "UseIP" : "UseIPv4", disableFallbackIfMatch: true, tag: "dns" };
+  if (o.bypass) dns.servers.push({ address: local, domains: irDomains, skipFallback: true });
   const c = {
     log: { loglevel: "warning", access: "none" }, stats: {}, policy: { system: { statsOutboundUplink: true, statsOutboundDownlink: true } },
-    metrics: { tag: "metrics", listen: "127.0.0.1:" + ports[1] }, inbounds,
-    outbounds: [...out, ...spare, { tag: "direct", protocol: "freedom" }, { tag: "block", protocol: "blackhole" }, ...(platform === "android" ? [{ tag: "dns-out", protocol: "dns", settings: { nonIPQuery: "skip" } }] : [])], routing: { domainStrategy: "AsIs", rules },
+    metrics: { tag: "metrics", listen: "127.0.0.1:" + ports[1] }, inbounds, dns,
+    outbounds: [...out, ...spare, { tag: "direct", protocol: "freedom", settings: { domainStrategy: o.ip === "v4" ? "UseIPv4" : o.ip === "prefer4" ? "UseIPv4v6" : "AsIs" } }, { tag: "block", protocol: "blackhole" }, ...extra, ...(android ? [{ tag: "dns-out", protocol: "dns", settings: { nonIPQuery: "skip" } }] : [])],
+    routing: { domainStrategy: "AsIs", rules },
     // One probe even for a single server, because it also provides the ping on screen.
     observatory: { subjectSelector: ["px-", "bk-"], probeURL: PROBE, probeInterval: backup.length ? "1m" : "15s", enableConcurrency: true },
   };
-  if (platform === "android") c.dns = { servers: ["1.1.1.1", "8.8.8.8"], queryStrategy: "UseIPv4", disableFallback: true, tag: "dns" };
   if (many) c.routing.balancers = [{ tag: "best", selector: ["px-"], strategy: { type: "leastPing" }, fallbackTag: spare.length ? "bk-0" : "px-0" }];
   return c;
+}
+
+/** Keeps the kind of route a person chose, where a server has it. */
+export function preferRoute(servers, route) {
+  if (!route || route === "auto") return servers;
+  return servers.map((s) => {
+    if (!s.doors) return s;
+    const d = s.doors.filter((x) => x.route === route);
+    return d.length ? { ...s, doors: d } : s;
+  });
 }
 
 /** Reads totals and the current best server from Xray's metrics. */

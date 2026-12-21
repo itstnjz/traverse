@@ -12,5 +12,7 @@ assert.equal(l.length, 3, "the second set connects, then is narrowed"); assert.e
 await wait(2500); console.log("     " + (await p.textContent(".rates")));
 fs.writeFileSync(D + "/shut", ""); await p.waitForSelector(".power.connecting", { timeout: 25000 }); console.log("ok   every door closed: noticed, searching again"); await wait(9000); fs.rmSync(D + "/shut"); await p.waitForSelector(".power.on", { timeout: 60000 }); console.log("ok   back online without a tap, after", log().length - 3, "more starts");
 await p.click(".t-gear"); await p.click("text=Dark"); await wait(500); assert.equal(await p.evaluate(() => document.documentElement.dataset.theme), "dark"); assert.equal(fs.readFileSync(U + "/theme.json", "utf8"), '"dark"');
+await p.click(".row >> text=DNS"); await p.click(".rad >> text=Google"); await p.click(".sheet.on .seg >> text=UDP"); await p.keyboard.press("Escape"); await wait(400); await p.waitForSelector(".power.on", { timeout: 40000, state: "attached" }); await wait(500);
+const run = JSON.parse(fs.readFileSync(U + "/run.json", "utf8")); assert.equal(run.dns.servers[0], "8.8.8.8"); console.log("ok   DNS changed to Google over UDP and the connection was rebuilt by itself");
 await p.click(".t-home"); await p.click(".power.on"); await p.waitForSelector(".power.off"); await wait(1200); assert.ok(!fs.existsSync(U + "/run.json")); assert.deepEqual(errs, []); console.log("ok   dark theme saved, disconnected cleanly, no errors");
 await app.close(); process.exit(0);

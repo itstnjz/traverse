@@ -66,5 +66,20 @@ test("keeping to the fastest kind of route", () => {
   assert.equal(c.inbounds[1].settings.mtu, 9000); assert.equal(c.dns.queryStrategy, "UseIPv4"); assert.equal(c.routing.rules[0].outboundTag, "dns-out");
   // When only UDP answers, UDP carries traffic.
   assert.equal(settle(d, d.map((x) => (x.route === "udp" ? 300 : -1))).main[0].route, "udp");
-  assert.equal(buildConfig(s.main, { platform: "win32", ports: [1, 2] }).dns, undefined);
+  assert.ok(!buildConfig(s.main, { platform: "win32", ports: [1, 2] }).outbounds.some((x) => x.tag === "dns-out"));
+});
+import { dnsAddress, preferRoute } from "../src/engine.js";
+test("DNS and connection options", () => {
+  assert.equal(dnsAddress({ dns: "google", dnsVia: "doh" }), "https://8.8.8.8/dns-query"); assert.equal(dnsAddress({ dns: "quad9", dnsVia: "tcp" }), "tcp://9.9.9.9");
+  assert.equal(dnsAddress({ dns: "custom", dnsCustom: "1.2.3.4", dnsVia: "udp" }), "1.2.3.4"); assert.equal(dnsAddress({ dns: "custom", dnsCustom: "nonsense" }), "");
+  const srv = parseLink(FL("1.2.3.4")), o = { platform: "android", ports: [1, 2], bypass: true, local: "shecan", quic: true, fragment: true, mux: true, dns: "adguard", dnsVia: "udp" };
+  const c = buildConfig(doorsOf([srv]), o), r = c.routing.rules, cdn = c.outbounds.find((x) => x.streamSettings?.network === "ws");
+  assert.equal(c.dns.servers[0], "94.140.14.14"); assert.equal(c.dns.servers[1].address, "178.22.122.100");
+  assert.ok(r.some((x) => x.ip?.[0] === "178.22.122.100" && x.outboundTag === "direct")); assert.ok(r.some((x) => x.port === "443" && x.network === "udp" && x.outboundTag === "block"));
+  assert.equal(cdn.streamSettings.sockopt.dialerProxy, "frag"); assert.equal(cdn.mux.enabled, true); assert.ok(c.outbounds.some((x) => x.tag === "frag"));
+  const reality = c.outbounds.find((x) => x.streamSettings?.security === "reality"); assert.equal(reality.mux, undefined); assert.equal(reality.streamSettings.sockopt, undefined);
+  assert.equal(r.at(-1).balancerTag, "best"); // the catch-all stays last
+  assert.equal(buildConfig([srv.doors[0]], { platform: "win32", ports: [1, 2], lan: true }).inbounds[0].listen, "0.0.0.0");
+  assert.equal(buildConfig([srv.doors[0]], { platform: "android", ports: [1, 2], lan: true }).inbounds[0].listen, "127.0.0.1");
+  assert.deepEqual(preferRoute([srv], "udp")[0].doors.map((d) => d.route), ["udp", "udp"]); assert.equal(preferRoute([srv], "auto")[0], srv);
 });

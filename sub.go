@@ -93,6 +93,9 @@ func (a *App) endpoints(u *User, flux bool) []Endpoint {
 			}
 		}
 		for _, i := range ins {
+			if i.system() {
+				continue
+			}
 			if i.Server != v.ID || !v.Enabled || !i.Enabled || !allow(u, i.ID) {
 				continue
 			}
@@ -142,6 +145,9 @@ func (e Endpoint) Link() string {
 	q := url.Values{"fp": {e.FP}}
 	if k.Net == "raw" {
 		q.Set("type", "tcp")
+	} else if k.Net == "grpc" {
+		q.Set("type", "grpc")
+		q.Set("serviceName", strings.TrimPrefix(i.Path, "/"))
 	} else {
 		q.Set("type", k.Net)
 		q.Set("path", i.Path)
@@ -183,7 +189,7 @@ func (e Endpoint) Link() string {
 func (e Endpoint) Clash() M {
 	k, i := e.In.Info(), e.In
 	p := M{"name": e.Name, "server": e.Addr, "port": e.Port, "udp": true}
-	if k.Net == "xhttp" {
+	if k.Net == "xhttp" || k.Reality && k.Proto == "trojan" {
 		return nil
 	}
 	switch k.Proto {
@@ -206,6 +212,10 @@ func (e Endpoint) Clash() M {
 		h, _ := splitTarget(i.Target)
 		p["servername"], p["network"], p["flow"] = h, "tcp", vision
 		p["reality-opts"] = M{"public-key": i.Public, "short-id": i.ShortID}
+		if k.Net == "grpc" {
+			p["network"], p["grpc-opts"] = "grpc", M{"grpc-service-name": strings.TrimPrefix(i.Path, "/")}
+			delete(p, "flow")
+		}
 		return p
 	}
 	o := M{"path": i.Path, "headers": M{"Host": e.Host}}
@@ -219,7 +229,7 @@ func (e Endpoint) Clash() M {
 // SingBox returns a sing-box outbound, or nil where it has no matching transport.
 func (e Endpoint) SingBox() M {
 	k, i := e.In.Info(), e.In
-	if k.Net == "xhttp" {
+	if k.Net == "xhttp" || k.Net == "grpc" || k.Reality && k.Proto == "trojan" {
 		return nil
 	}
 	p := M{"type": k.Proto, "tag": e.Name, "server": e.Addr, "server_port": e.Port}
@@ -319,9 +329,22 @@ func (a *App) subURL(u *User) string {
 }
 
 func (a *App) serveSub(w http.ResponseWriter, r *http.Request) {
-	u, err := a.st.UserByToken(strings.TrimPrefix(r.URL.Path, "/s/"))
+	token, file, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/s/"), "/")
+	u, err := a.st.UserByToken(token)
 	if err != nil {
 		notFound(w)
+		return
+	}
+	if file != "" { // IKEv2 and OpenVPN profiles
+		name, ct, b, ok := a.vpnFile(u, file)
+		if !ok {
+			notFound(w)
+			return
+		}
+		w.Header().Set("Content-Type", ct)
+		w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
+		w.Header().Set("Cache-Control", "no-store")
+		w.Write(b)
 		return
 	}
 	s := a.st.Settings()
@@ -392,5 +415,5 @@ func (a *App) subPage(w http.ResponseWriter, u *User, l []Endpoint) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src data:; script-src 'nonce-"+nonce+"'; frame-ancestors 'none'")
 	userTpl.Execute(w, M{"Server": a.st.Settings().ServerName, "Nonce": nonce, "QR": template.JS(qrJS), "Data": M{
-		"server": a.st.Settings().ServerName, "name": u.Name, "status": u.Status, "used": u.Used, "quota": u.Quota, "expires": u.ExpiresAt, "days": u.StartDays, "sub": a.subURL(u), "items": items}})
+		"server": a.st.Settings().ServerName, "name": u.Name, "status": u.Status, "used": u.Used, "quota": u.Quota, "expires": u.ExpiresAt, "days": u.StartDays, "sub": a.subURL(u), "items": items, "vpn": a.vpnFiles(u), "login": vpnLogins(a.st.Users())[u.ID], "pass": vpnPass(u)}})
 }

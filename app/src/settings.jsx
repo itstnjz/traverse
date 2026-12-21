@@ -1,0 +1,71 @@
+import { h, Fragment } from "preact";
+import { useState, useEffect } from "preact/hooks";
+import { t, N } from "./i18n.js";
+import { I, Seg, Sheet } from "./ui.jsx";
+import { DNS, LOCAL_DNS, dnsAddress, parseLink, countryOf } from "./engine.js";
+import { bridge } from "./bridge.js";
+
+export const Toggle = ({ v, set, a, b }) => <button class="sw" role="switch" aria-checked={!!v} onClick={() => set(!v)}><span class="grow"><span class="b">{a}</span>{b && <><br /><span class="mute small">{b}</span></>}</span><span class="k" /></button>;
+const Radios = ({ list, on, set }) => <div class="radios">{list.map(([v, n, note]) => <button key={v} class="rad" aria-pressed={on === v} onClick={() => set(v)}><i /><span class="grow"><span class="b">{n}</span>{note && <><br /><span class="mute small">{note}</span></>}</span></button>)}</div>;
+const Group = ({ title, hint, children }) => <section class="grp"><h3>{title}</h3>{children}{hint && <p class="mute small hint">{hint}</p>}</section>;
+export const Row = ({ i, a, b, go }) => <button class="row" onClick={go}><span class="ri"><I n={i} /></span><span class="grow"><span class="b">{a}</span><br /><span class="mute small one">{b}</span></span><I n="next" c="chev" /></button>;
+const desktop = () => ["win32", "darwin", "linux"].includes(bridge.platform), phone = () => bridge.platform === "android";
+
+export const ROUTES = () => [["auto", t("Fastest"), t("Traverse chooses, and prefers direct REALITY")], ["tcp", t("Direct"), "VLESS + REALITY"], ["udp", "UDP", "Hysteria2"], ["cdn", "Cloudflare", t("Slower, but hard to block")]];
+export const summary = {
+  conn: (o) => [ROUTES().find((r) => r[0] === o.route)?.[1], o.quic && t("No QUIC"), o.fragment && t("Split greeting"), o.mux && "Mux"].filter(Boolean).join(", "),
+  dns: (o) => (o.dns === "custom" ? o.dnsCustom || t("Custom") : DNS[o.dns]?.n) + " · " + { doh: "DoH", udp: "UDP", tcp: "TCP" }[o.dnsVia],
+  apps: (o) => (o.appsMode === "off" || !o.apps.length ? t("Every app uses the VPN") : o.appsMode === "skip" ? t("{0} apps skip the VPN", N(o.apps.length)) : t("Only {0} apps use the VPN", N(o.apps.length))),
+};
+
+/** Connection options. */
+export function ConnSheet({ open, close, o, set }) {
+  return <Sheet open={open} close={close} title={t("Connection")}>
+    <Group title={t("Preferred route")} hint={t("For Flux servers. If the chosen route is closed, Traverse still uses another.")}><Radios list={ROUTES()} on={o.route} set={set("route")} /></Group>
+    <Group title={t("Traffic")}><div class="card list"><Toggle v={o.bypass} set={set("bypass")} a={t("Open Iranian sites directly")} b={t("Banks and local services keep working")} /><Toggle v={o.ads} set={set("ads")} a={t("Block ads and trackers")} b={t("Works in every app")} /><Toggle v={o.quic} set={set("quic")} a={t("Use TCP instead of QUIC")} b={t("Often faster where UDP is slowed down")} /></div></Group>
+    <Group title={t("Getting through filters")}><div class="card list"><Toggle v={o.fragment} set={set("fragment")} a={t("Split the TLS greeting")} b={t("Hides the site name from filters on Cloudflare routes")} /><Toggle v={o.mux} set={set("mux")} a={t("Share connections")} b={t("Fewer handshakes on Cloudflare routes (Mux)")} /></div></Group>
+    {desktop() && <Group title={t("This computer")} hint={o.lan ? t("Other devices can use 'this computer's address' and port {0} as an HTTP or SOCKS proxy.", N(o.port || 0) === N(0) ? t("shown after connecting") : String(o.port)) : ""}><div class="card list"><Toggle v={o.sysProxy} set={set("sysProxy")} a={t("Set as system proxy")} b={t("Turn off to use the proxy only in apps you set up yourself")} /><Toggle v={o.lan} set={set("lan")} a={t("Allow devices on this network")} b={t("Share this connection with your phone or TV over Wi-Fi")} /><label class="inp"><span class="b">{t("Proxy port")}</span><input type="number" inputMode="numeric" min="1024" max="65535" placeholder={t("Automatic")} value={o.port || ""} onChange={(e) => set("port")(Math.min(65535, Math.max(0, +e.target.value || 0)))} /></label></div></Group>}
+    {phone() && <Group title={t("Always on")} hint={t("Android can start the VPN when the phone starts, and block the internet when it is off.")}><button class="btn soft" onClick={() => bridge.vpnSettings()}>{t("Open Android VPN settings")}</button></Group>}
+  </Sheet>;
+}
+
+/** Name server options. */
+export function DnsSheet({ open, close, o, set }) {
+  const bad = o.dns === "custom" && !dnsAddress(o);
+  return <Sheet open={open} close={close} title={t("DNS")}>
+    <Group title={t("Name server")} hint={t("Looks up website addresses through the VPN, so your provider cannot see or change them.")}><Radios list={[...Object.entries(DNS).map(([k, d]) => [k, d.n, d.note && t(d.note)]), ["custom", t("Custom")]]} on={o.dns} set={set("dns")} />
+      {o.dns === "custom" && <label class="inp wide"><input class="ltr" placeholder="1.1.1.1 / https://…/dns-query" value={o.dnsCustom} onInput={(e) => set("dnsCustom")(e.target.value.trim())} />{bad && <span class="err">{t("Enter an IP address or an https:// address")}</span>}</label>}</Group>
+    <Group title={t("Lookups travel as")} hint={t("DoH is encrypted and hardest to tamper with. UDP is the quickest.")}><Seg label={t("Lookups travel as")} list={[["doh", "DoH"], ["udp", "UDP"], ["tcp", "TCP"]]} on={o.dnsVia} set={set("dnsVia")} /></Group>
+    {o.bypass && <Group title={t("For Iranian sites")} hint={t("Used only for sites that open directly, without the VPN.")}><Radios list={[...Object.entries(LOCAL_DNS).map(([k, d]) => [k, t(d.n), d.ip === "localhost" ? "" : d.ip]), ["custom", t("Custom")]]} on={o.local} set={set("local")} />
+      {o.local === "custom" && <label class="inp wide"><input class="ltr" placeholder="178.22.122.100" value={o.localCustom} onInput={(e) => set("localCustom")(e.target.value.trim())} /></label>}</Group>}
+    <Group title={t("Internet addresses")} hint={t("IPv6 only helps if your server has it. IPv4 alone is the most reliable.")}><Seg label={t("Internet addresses")} list={[["v4", "IPv4"], ["prefer4", t("Prefer IPv4")], ["both", "IPv4 + IPv6"]]} on={o.ip} set={set("ip")} /></Group>
+  </Sheet>;
+}
+
+/** Which apps use the VPN, on Android. */
+export function AppsSheet({ open, close, o, set }) {
+  const [list, setList] = useState(null), [q, setQ] = useState("");
+  useEffect(() => { if (open && !list) bridge.apps().then((l) => setList(l.sort((a, b) => a.name.localeCompare(b.name)))).catch(() => setList([])); }, [open]);
+  const pick = new Set(o.apps), w = q.trim().toLowerCase(), shown = (list || []).filter((a) => (a.name + a.id).toLowerCase().includes(w));
+  const flip = (id) => { const s = new Set(pick); s.has(id) ? s.delete(id) : s.add(id); set("apps")([...s]); };
+  return <Sheet open={open} close={close} title={t("Apps")}>
+    <Seg label={t("Apps")} list={[["off", t("All apps")], ["skip", t("Skip chosen")], ["only", t("Only chosen")]]} on={o.appsMode} set={set("appsMode")} />
+    <p class="mute small hint">{o.appsMode === "skip" ? t("Chosen apps connect without the VPN, for example banking apps.") : o.appsMode === "only" ? t("Only chosen apps use the VPN. Everything else connects normally.") : t("Every app uses the VPN.")}</p>
+    {o.appsMode !== "off" && <><label class="search"><I n="find" /><input type="search" placeholder={t("Search apps")} value={q} onInput={(e) => setQ(e.target.value)} /></label>
+      <div class="apps">{list === null ? <p class="mute">{t("Loading")}</p> : shown.map((a) => <button key={a.id} class="app" aria-pressed={pick.has(a.id)} onClick={() => flip(a.id)}><span class="grow"><span class="b one">{a.name}</span><br /><span class="mute small one ltr">{a.id}</span></span><i /></button>)}</div></>}
+  </Sheet>;
+}
+
+/** Configs a person adds by hand, next to or instead of a subscription. */
+export function Mine({ list, set, toast }) {
+  const [open, setOpen] = useState(false), [text, setText] = useState(""), [err, setErr] = useState("");
+  const add = () => {
+    const l = text.split(/\s+/).map((x) => x.trim()).filter(Boolean), ok = l.filter((x) => parseLink(x));
+    if (!ok.length) return setErr(t("No supported config found. Paste vless://, vmess://, trojan://, ss://, hysteria2:// or flux:// links."));
+    set([...list, ...ok.filter((x) => !list.includes(x))]); setOpen(false); setText(""); toast(ok.length === 1 ? t("Config added") : t("{0} configs added", N(ok.length)));
+  };
+  return <><div class="card mine"><div class="pair"><span class="grow b">{t("Your own configs")}</span><button class="mini" onClick={() => { setErr(""); setOpen(true); }}>{t("Add")}</button></div>
+    {list.length ? list.map((x) => { const s = parseLink(x); return <div class="cfg" key={x}><span class="grow"><span class="b one">{s?.name || x.slice(0, 30)}</span><br /><span class="mute small">{s?.kind}{s?.country ? "" : " · " + t("Other")}</span></span><button class="ib sm" aria-label={t("Remove")} onClick={() => set(list.filter((y) => y !== x))}><I n="x" /></button></div>; }) : <p class="mute small">{t("Paste config links from any provider. They appear among the locations.")}</p>}</div>
+    <Sheet open={open} close={() => setOpen(false)} title={t("Add configs")}><textarea class="ltr paste" rows="5" placeholder="vless://…" value={text} onInput={(e) => { setText(e.target.value); setErr(""); }} /><p class="err">{err}</p><div class="duo"><button class="btn soft" onClick={async () => { try { setText(((text ? text + "\n" : "") + (await bridge.clipboard())).trim()); } catch {} }}>{t("Paste")}</button><button class="btn" onClick={add}>{t("Add")}</button></div></Sheet></>;
+}
+export { countryOf };

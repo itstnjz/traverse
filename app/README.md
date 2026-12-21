@@ -11,6 +11,18 @@ One interface, four apps. A person pastes their subscription link once and every
 
 **Finding a route.** `src/flux.js` tries sets of up to 16 doors. The first set needs no testing: doors that worked lately, then the usual ports. While Xray sends a real request through each, the app searches for other open doors for the next set. The first door to answer wins, and Xray keeps measuring all 16 every 15 seconds and moves new connections to the quickest. "Connected" appears only after a real request has gone through.
 
+## Settings
+
+**Connection**: preferred route (fastest, direct REALITY, UDP or Cloudflare), opening Iranian sites directly, blocking ads, TCP instead of QUIC, splitting the TLS greeting and sharing connections (Mux) on Cloudflare routes. On computers: system proxy on or off, sharing with other devices on the network, and a fixed proxy port. On Android: a shortcut to Always-on VPN.
+
+**DNS**: Cloudflare, Google, Quad9, AdGuard, CleanBrowsing or your own, over DoH, UDP or TCP; a separate server for Iranian sites (your provider, Shecan, Electro, Radar, Begzar or your own); IPv4, IPv4 first, or IPv4 and IPv6.
+
+**Apps** (Android): every app, every app except chosen ones, or only chosen ones.
+
+**Your own configs**: paste vless, vmess, trojan, ss, hysteria2 or flux links, with or without a subscription. They join the locations by their flag.
+
+Changes made while connected reconnect at once.
+
 ## Get the installers
 
 GitHub builds them on every change and puts them on the [`apps` branch](https://github.com/itstnjz/traverse/tree/apps): [Traverse.apk](https://raw.githubusercontent.com/itstnjz/traverse/apps/Traverse.apk) and [Traverse-mac-arm64.dmg](https://raw.githubusercontent.com/itstnjz/traverse/apps/Traverse-mac-arm64.dmg). The Windows and Intel Mac installers are over GitHub's 100 MB file limit, so they are there in parts (`cat NAME.part-* > NAME`), and whole under **Actions**, newest run, **Artifacts** (sign in first).

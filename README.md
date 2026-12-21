@@ -62,6 +62,20 @@ Flux is a way of finding and combining routes. The encryption is Xray's REALITY,
 
 A port that another program already uses is left out. Open the rest in your hosting provider's firewall. Locations need Traverse 2.2 too: run `sudo traverse update` on each.
 
+### More protocols
+
+Under **Add connection → Direct** there are also **Trojan + REALITY** and **VLESS + REALITY gRPC**, next to VLESS REALITY, XHTTP, Hysteria2 and Shadowsocks 2022. **Through Cloudflare** has VLESS, VMess and Trojan over WebSocket, HTTPUpgrade and XHTTP.
+
+### IKEv2 and OpenVPN
+
+**Add connection → Classic VPN** adds IKEv2, OpenVPN UDP or OpenVPN TCP to any location. Traverse installs strongSwan or OpenVPN on that server the first time, signs a certificate for it, and keeps their users in step with the panel: the same groups, data limits and end dates, with traffic counted in the same totals. Someone whose plan ends is signed out at once.
+
+Each user's subscription page then lists their user name, password and files: a profile for iPhone, iPad and Mac, a strongSwan profile for Android, a setup script for Windows' own VPN settings, and `.ovpn` files for the OpenVPN apps.
+
+Open UDP 500 and 4500 for IKEv2, and the port shown for OpenVPN (1194 unless taken) in your provider's firewall.
+
+These two are well known and easy to recognise, so in Iran and Russia they are usually blocked quickly. They suit customers elsewhere, and devices that cannot run a v2ray app.
+
 ### A bridge for shutdowns
 
 When international traffic is cut but Iran's national network still works, phones can only reach servers inside Iran. A bridge is such a server: users enter there, and it forwards to one of your servers abroad.

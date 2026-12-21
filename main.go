@@ -63,6 +63,9 @@ func main() {
 	if len(os.Args) > 1 {
 		cmd, args = os.Args[1], os.Args[2:]
 	}
+	if cmd == "vpn-auth" && len(args) == 2 { // OpenVPN asks this for every sign-in
+		os.Exit(vpnAuth(args[0], args[1]))
+	}
 	f := flag.NewFlagSet(cmd, flag.ExitOnError)
 	dir := f.String("data", "/var/lib/traverse", "data folder")
 	bin := f.String("bin", "/opt/traverse/bin", "folder with xray and cloudflared")

@@ -24,7 +24,7 @@ async function halt() {
   if (c && c.exitCode === null) { c.kill(); await Promise.race([new Promise((r) => c.once("exit", r)), sleep(2500)]); }
   fs.rmSync(file("run.json"), { force: true });
 }
-async function start(cfg) {
+async function start(cfg, title, o = {}) {
   await halt();
   fs.writeFileSync(file("run.json"), JSON.stringify(cfg), { mode: 0o600 });
   // Once the person has allowed Traverse, macOS should not stop its own Xray as a separate download.
@@ -36,14 +36,14 @@ async function start(cfg) {
   c.once("exit", async () => { dead = true; if (core === c) { core = null; await proxy.restore(saved()).catch(() => {}); win?.webContents.send("t:state", { running: false, error: "core" }); } });
   for (let i = 0; i < 60; i++) { if (dead) { await halt(); throw new Error(out.trim().split("\n").pop() || "Xray did not start"); } try { await vars(); break; } catch { await sleep(120); } if (i === 59) { await halt(); throw new Error("Xray did not start"); } }
   if (core !== c) throw new Error("stopped");
-  if (!process.env.TRAVERSE_NO_PROXY) await proxy.set(ports[0], saved());
+  if (!process.env.TRAVERSE_NO_PROXY && o.sysProxy !== false) await proxy.set(ports[0], saved());
   since = Date.now();
 }
 const probe = ({ host, port, udp, quick }) => new Promise((ok) => { if (udp) return ok(0); const t = process.hrtime.bigint(), s = N.connect({ host, port }); s.setTimeout(quick ? 1400 : 2500); const end = (v) => { s.destroy(); ok(v); }; s.once("connect", () => end(Math.max(1, Number((process.hrtime.bigint() - t) / 1000000n)))); s.once("timeout", () => end(-1)); s.once("error", () => end(-1)); });
 
 const api = {
   async fetchText(url) { if (!/^https?:\/\//.test(url)) throw new Error("address"); const r = await net.fetch(url, { headers: { "User-Agent": "Traverse/2.0 v2ray" }, signal: AbortSignal.timeout(20000) }); return { status: r.status, body: (await r.text()).slice(0, 8 << 20), headers: Object.fromEntries(r.headers) }; },
-  ping: (l) => Promise.all(l.slice(0, 500).map(probe)), ports: async () => (ports = [await freePort(), await freePort()]),
+  ping: (l) => Promise.all(l.slice(0, 500).map(probe)), ports: async (fixed) => (ports = [fixed > 1023 && fixed < 65536 ? fixed : await freePort(), await freePort()]),
   start, stop: halt, status: () => ({ running: !!core, since }), metrics: vars, clipboard: () => clipboard.readText(),
   async testRoute(on) { await session.defaultSession.setProxy(on && core ? { proxyRules: "http://127.0.0.1:" + ports[0] } : { mode: "direct" }); await session.defaultSession.closeAllConnections(); },
   theme(dark, mode) { const m = { auto: "system", light: "light", dark: "dark" }[mode]; if (!m) return; nativeTheme.themeSource = m; fs.writeFileSync(file("theme.json"), JSON.stringify(m)); win?.setBackgroundColor(dark ? "#080d18" : "#f7fafd"); },

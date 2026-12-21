@@ -153,22 +153,28 @@ type kindInfo struct {
 }
 
 var kinds = map[string]kindInfo{
-	"vless-ws":      {"vless", "ws", true, false},
-	"vless-hu":      {"vless", "httpupgrade", true, false},
-	"vless-xhttp":   {"vless", "xhttp", true, false},
-	"vmess-ws":      {"vmess", "ws", true, false},
-	"trojan-ws":     {"trojan", "ws", true, false},
-	"reality":       {"vless", "raw", false, true},
-	"reality-xhttp": {"vless", "xhttp", false, true},
-	"reality-enc":   {"vless", "xhttp", false, true},
-	"hysteria2":     {"hysteria", "hysteria", false, false},
-	"ss2022":        {"shadowsocks", "raw", false, false},
-	"flux":          {"flux", "flux", false, true},
+	"vless-ws":       {"vless", "ws", true, false},
+	"vless-hu":       {"vless", "httpupgrade", true, false},
+	"vless-xhttp":    {"vless", "xhttp", true, false},
+	"vmess-ws":       {"vmess", "ws", true, false},
+	"trojan-ws":      {"trojan", "ws", true, false},
+	"reality":        {"vless", "raw", false, true},
+	"reality-xhttp":  {"vless", "xhttp", false, true},
+	"reality-enc":    {"vless", "xhttp", false, true},
+	"hysteria2":      {"hysteria", "hysteria", false, false},
+	"ss2022":         {"shadowsocks", "raw", false, false},
+	"flux":           {"flux", "flux", false, true},
+	"trojan-reality": {"trojan", "raw", false, true},
+	"reality-grpc":   {"vless", "grpc", false, true},
+	"openvpn-udp":    {"system", "raw", false, false},
+	"openvpn-tcp":    {"system", "raw", false, false},
+	"ikev2":          {"system", "raw", false, false},
 }
 
 // uses reports which transports the public port occupies, so TCP and UDP can share a number.
 func (i *Inbound) uses() (tcp, udp bool) {
-	return i.Kind != "hysteria2", i.Kind == "hysteria2" || i.Kind == "ss2022" || i.Kind == "flux"
+	udpOnly := i.Kind == "hysteria2" || i.Kind == "openvpn-udp" || i.Kind == "ikev2"
+	return !udpOnly, udpOnly || i.Kind == "ss2022" || i.Kind == "flux"
 }
 func (i *Inbound) clash(o *Inbound) bool {
 	t, u := i.ports()
@@ -195,6 +201,8 @@ type Settings struct {
 	BasePath     string `json:"basePath"`
 	TunnelConf
 	CDNAddrs       []string        `json:"cdnAddrs"`
+	VPNCA          string          `json:"vpnCA,omitempty"` // signs the IKEv2 and OpenVPN server certificates
+	VPNCAKey       string          `json:"vpnCAKey,omitempty"`
 	PanelViaTunnel bool            `json:"panelViaTunnel"`
 	DirectSub      bool            `json:"directSub"`
 	SubHours       int             `json:"subHours"`

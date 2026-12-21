@@ -29,7 +29,7 @@ var distFS embed.FS
 //go:embed web/dist/qr.js
 var qrJS string
 
-var version = "2.2.0"
+var version = "2.3.0"
 
 type handler func(r *http.Request) (any, error)
 
@@ -754,6 +754,46 @@ func (a *App) prepare(i *Inbound) error {
 			return bad("none of the ports Flux uses is free on this server")
 		}
 	}
+	if i.system() {
+		if slices.ContainsFunc(a.st.Inbounds(), func(o *Inbound) bool { return o.ID != i.ID && o.Server == i.Server && o.Kind == i.Kind }) {
+			return bad("%s already has this kind of connection; one is enough", srv.Name)
+		}
+		if i.Kind == "ikev2" {
+			i.Port = 500 // the built-in VPN settings of phones and computers use these two ports only
+		} else if i.Port == 0 {
+			i.Port = 1194
+			for _, o := range a.st.Inbounds() {
+				if o.Server == i.Server && o.clash(i) {
+					i.Port = 0
+				}
+			}
+			if i.Server == 0 && i.Port != 0 && !portFree(i.Port, i.Kind == "openvpn-udp") {
+				i.Port = 0
+			}
+		}
+		if s.VPNCA == "" {
+			cert, key, err := newVPNCA(s.ServerName)
+			if err != nil {
+				return err
+			}
+			if err := a.st.edit(func(d *Data) error {
+				if d.Settings.VPNCA == "" {
+					d.Settings.VPNCA, d.Settings.VPNCAKey = cert, key
+				}
+				return nil
+			}); err != nil {
+				return err
+			}
+		}
+		if i.CertKey == "" {
+			if i.CertKey, err = newRSA(); err != nil {
+				return err
+			}
+		}
+		if i.ServerKey == "" && i.Kind != "ikev2" {
+			i.ServerKey = tlsCryptKey()
+		}
+	}
 	if !k.Tunnel {
 		if i.Port == 0 {
 			tcp, _ := i.uses()
@@ -837,7 +877,7 @@ func (a *App) saveInbound(r *http.Request) (any, error) {
 	if err := body(r, &in); err != nil {
 		return nil, err
 	}
-	in.Private, in.Public, in.ServerKey, in.Enc, in.SNI, in.Cert, in.CertKey, in.TCP, in.UDP = "", "", "", "", "", "", "", nil, nil
+	in.Private, in.Public, in.ServerKey, in.Enc, in.SNI, in.Cert, in.CertKey, in.TCP, in.UDP = "", "", "", "", "", "", "", nil, nil // never taken from the request
 	var old *Inbound
 	if n := id(r); n != 0 {
 		o, err := a.st.Inbound(n)
@@ -865,6 +905,9 @@ func portInfo(i *Inbound) M {
 	}
 	if udp {
 		n = append(n, "UDP")
+	}
+	if i.Kind == "ikev2" {
+		return M{"id": i.ID, "port": "500, 4500", "net": "UDP", "name": i.Name}
 	}
 	if i.Kind == "flux" {
 		return M{"id": i.ID, "port": strings.ReplaceAll(portList(i.TCP), ",", ", ") + " TCP, " + strings.ReplaceAll(portList(i.UDP), ",", ", "), "net": "UDP", "name": i.Name}
@@ -949,6 +992,8 @@ func (a *App) settingsView() M {
 	delete(m, "tunnelToken")
 	delete(m, "tgToken")
 	ad := a.st.Admin()
+	delete(m, "vpnCAKey")
+	delete(m, "vpnCA")
 	m["hasTunnelToken"], m["hasTgToken"], m["admin"], m["has2fa"] = s.TunnelToken != "", s.TGToken != "", ad.Name, ad.TOTP != ""
 	return m
 }

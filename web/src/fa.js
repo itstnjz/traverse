@@ -42,4 +42,10 @@ export default {
   "Open ports": "پورت‌های باز", ports: "پورت", "This server is a bridge inside Iran": "این سرور پلی داخل ایران است",
   "Users reach it over the national network, and it passes their traffic to a server abroad. During a shutdown it helps only while this server can still reach the outside.": "کاربران از طریق شبکهٔ ملی به آن می‌رسند و ترافیک را به سروری در خارج می‌فرستد. هنگام قطعی فقط تا وقتی کمک می‌کند که خودِ این سرور به خارج دسترسی داشته باشد.",
   "Send traffic to": "ارسال ترافیک به", "Both servers need a Flux connection. Users see this country in the name.": "هر دو سرور به اتصال Flux نیاز دارند. کاربران نام این کشور را می‌بینند.", "Bridge to {0}": "پل به {0}",
+  "For apps and users that prefer Trojan. Looks like ordinary web traffic.": "برای برنامه‌ها و کاربرانی که Trojan را ترجیح می‌دهند. شبیه ترافیک عادی وب است.",
+  "Many short streams in one connection. Try it where Vision is slowed down.": "چند جریان کوتاه در یک اتصال. جایی که Vision کند است امتحانش کنید.",
+  "Works in the OpenVPN apps on every device. Easily recognised: usually blocked in Iran and Russia.": "در برنامه‌های OpenVPN روی همهٔ دستگاه‌ها کار می‌کند. به‌راحتی شناسایی می‌شود و معمولاً در ایران و روسیه مسدود است.",
+  "Slower than UDP, but gets through networks that drop UDP. Usually blocked in Iran and Russia.": "کندتر از UDP است، اما از شبکه‌هایی که UDP را می‌بندند عبور می‌کند. معمولاً در ایران و روسیه مسدود است.",
+  "Built into iPhone, Mac, Windows and Android settings, so no app is needed. Uses UDP ports 500 and 4500. Usually blocked in Iran and Russia.": "در تنظیمات آیفون، مک، ویندوز و اندروید وجود دارد و برنامه لازم ندارد. از پورت‌های UDP ‏500 و 4500 استفاده می‌کند. معمولاً در ایران و روسیه مسدود است.",
+  "Classic VPN": "VPN کلاسیک", "Users find the files for their devices, with their user name and password, on their subscription page.": "کاربران فایل دستگاه خود را همراه با نام کاربری و رمز در صفحهٔ اشتراکشان پیدا می‌کنند.",
 }

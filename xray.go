@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -80,6 +81,8 @@ func buildInbound(i *Inbound, clients []M) M {
 		settings["method"], settings["password"], settings["network"] = ssMethod, i.ServerKey, "tcp,udp"
 	}
 	switch k.Net {
+	case "grpc":
+		stream["grpcSettings"] = M{"serviceName": strings.TrimPrefix(i.Path, "/")}
 	case "ws":
 		stream["wsSettings"] = M{"path": i.Path}
 	case "httpupgrade":
@@ -110,7 +113,7 @@ var privateNets = []string{"0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.
 func buildConfig(s Settings, ins []*Inbound, users []*User, allow allowFunc, relays []int64, apiPort int, now int64) (M, error) {
 	inb := []M{}
 	for _, i := range ins {
-		if !i.Enabled {
+		if !i.Enabled || i.system() {
 			continue
 		}
 		for _, d := range i.doors() {
@@ -212,6 +215,14 @@ type Xray struct {
 	started time.Time
 	running bool
 	version string
+	vpn     *vpnMgr
+}
+
+func (x *Xray) vpnMgr() *vpnMgr {
+	if x.vpn == nil {
+		x.vpn = &vpnMgr{dir: x.dir, log: x.log.add}
+	}
+	return x.vpn
 }
 
 func (x *Xray) Running() (bool, time.Time) {
@@ -315,6 +326,11 @@ func countOK(out string, want int) bool {
 func (x *Xray) Apply(cfg M) error {
 	x.mu.Lock()
 	defer x.mu.Unlock()
+	if _, ok := cfg["_vpn"]; ok || x.vpn != nil {
+		x.vpnMgr().apply(vpnOf(cfg))
+		cfg = maps.Clone(cfg)
+		delete(cfg, "_vpn")
+	}
 	n := normalize(cfg)
 	path := filepath.Join(x.dir, "xray.json")
 	if x.current != nil && reflect.DeepEqual(n, x.current) {
@@ -360,6 +376,7 @@ func publicPorts(c M) []portUse {
 	if c == nil {
 		return out
 	}
+	out = append(out, vpnOf(c).ports()...)
 	l, _ := normalize(c)["inbounds"].([]any)
 	for _, v := range l {
 		m, ok := v.(M)
@@ -571,6 +588,9 @@ func (x *Xray) Stats() (users, inb map[string]*traffic, err error) {
 		return nil, nil, err
 	}
 	users, inb = parseStats(o)
+	if x.vpn != nil {
+		x.vpn.stats(users, inb)
+	}
 	return
 }
 

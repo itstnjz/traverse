@@ -1,10 +1,14 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
+	"encoding/xml"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -336,13 +340,16 @@ func TestEndToEnd(t *testing.T) {
 	c.do("POST", "/inbounds", M{"name": "x", "kind": "vless-ws", "path": path + "/sub", "enabled": true}, 400)
 	c.do("POST", "/inbounds", M{"name": "x", "kind": "reality", "port": direct["port"], "enabled": true}, 400)
 	for k := range kinds {
+		if _, ok := vpnKinds[k]; ok { // these install system programs; TestVPN covers them
+			continue
+		}
 		want := 200
 		if k == "flux" { // one per location is enough, it already uses every suitable port
 			want = 400
 		}
 		c.do("POST", "/inbounds", M{"name": k, "kind": k, "enabled": true}, want)
 	}
-	if sh = c.do("GET", fmt.Sprintf("/users/%d/share", uid), nil, 200); len(sh["links"].([]any)) != 15 {
+	if sh = c.do("GET", fmt.Sprintf("/users/%d/share", uid), nil, 200); len(sh["links"].([]any)) != 17 {
 		t.Fatal(sh)
 	}
 
@@ -589,5 +596,204 @@ func TestBridge(t *testing.T) {
 	v, _ := st.Server(3)
 	if a.checkExit(v, 0) == nil || a.checkExit(v, 3) == nil {
 		t.Fatal("a bridge needs a Flux exit")
+	}
+}
+
+func TestVPN(t *testing.T) {
+	st, _ := openStore(t.TempDir())
+	a := newApp(st, t.TempDir())
+	st.edit(func(d *Data) error {
+		d.Settings.ServerAddr, d.Settings.Country, d.Settings.ServerName = "9.9.9.9", "DE", "Accountor.ac"
+		d.Users = []*User{{ID: 1, UUID: newUUID(), Enabled: true, Name: "Sara M"}, {ID: 2, UUID: newUUID(), Enabled: true, Name: "sara-m"}, {ID: 3, UUID: newUUID(), Enabled: false, Name: "Off"}}
+		return nil
+	})
+	if l := vpnLogins(st.Users()); l[1] != "sara-m" || l[2] != "sara-m-2" {
+		t.Fatal(l)
+	}
+	for _, k := range []string{"ikev2", "openvpn-udp", "openvpn-tcp"} {
+		in := &Inbound{Kind: k, Name: k, Enabled: true}
+		if err := a.prepare(in); err != nil {
+			t.Fatal(k, err)
+		}
+		st.PutInbound(in)
+	}
+	if err := a.prepare(&Inbound{Kind: "ikev2", Name: "again", Enabled: true}); err == nil {
+		t.Fatal("two IKEv2 on one server")
+	}
+	ins := st.Inbounds()
+	if ins[0].Port != 500 || ins[1].Port == 0 || ins[2].Port == 0 || !strings.Contains(ins[1].ServerKey, "OpenVPN Static key") {
+		t.Fatal(ins[0].Port, ins[1].Port, ins[2].Port)
+	}
+
+	// The certificate is the same every time, chains to the authority, and names the address.
+	s := st.Settings()
+	c1, err := vpnCert(s.VPNCA, s.VPNCAKey, ins[0].CertKey, "9.9.9.9")
+	c2, _ := vpnCert(s.VPNCA, s.VPNCAKey, ins[0].CertKey, "9.9.9.9")
+	if err != nil || c1 != c2 {
+		t.Fatal("certificate changes", err)
+	}
+	ca, _ := readCert(s.VPNCA)
+	crt, _ := readCert(c1)
+	pool := x509.NewCertPool()
+	pool.AddCert(ca)
+	if _, err := crt.Verify(x509.VerifyOptions{Roots: pool, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}); err != nil || crt.VerifyHostname("9.9.9.9") != nil {
+		t.Fatal(err)
+	}
+	if b, _ := json.Marshal(a.settingsView()); strings.Contains(string(b), "PRIVATE") {
+		t.Fatal("the authority's key reaches the browser")
+	}
+
+	c, err := a.configFor(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if raw, _ := json.Marshal(c["inbounds"]); strings.Contains(string(raw), "system") {
+		t.Fatal("VPN entries reached Xray")
+	}
+	v := vpnOf(c)
+	if v == nil || len(v.Svcs) != 3 || len(v.Users) != 2 || !slices.Contains(publicPorts(c), portUse{4500, true, false}) {
+		t.Fatal(v)
+	}
+	u, _ := st.User(1)
+	if l := a.endpoints(u, false); len(l) != 0 {
+		t.Fatal("VPN entries in the subscription", l)
+	}
+
+	// The system side, with commands recorded instead of run.
+	root, ran := t.TempDir(), []string{}
+	vpnRoot, sysHas = root, func(string) bool { return true }
+	sysRun = func(n string, a ...string) (string, error) {
+		ran = append(ran, n+" "+strings.Join(a, " "))
+		if slices.Contains(a, "-C") {
+			return "", errors.New("no such rule")
+		}
+		return "", nil
+	}
+	defer func() { vpnRoot, sysRun, sysHas = "/", nil, nil }()
+	m := &vpnMgr{dir: t.TempDir(), log: func(string) {}}
+	m.apply(v)
+	ov, _ := os.ReadFile(root + "/etc/openvpn/server/traverse-udp.conf")
+	sw, _ := os.ReadFile(root + "/etc/swanctl/conf.d/traverse.conf")
+	if !strings.Contains(string(ov), "vpn-auth "+m.dir) || !strings.Contains(string(ov), "<tls-crypt>") || !strings.Contains(string(sw), "id = sara-m-2") || !strings.Contains(string(sw), "id = 9.9.9.9") {
+		t.Fatal(string(ov), string(sw))
+	}
+	want := []string{"systemctl enable --now openvpn-server@traverse-udp", "systemctl enable --now openvpn-server@traverse-tcp", "swanctl --load-all --noprompt", "iptables -t nat -I POSTROUTING"}
+	for _, w := range want {
+		if !slices.ContainsFunc(ran, func(r string) bool { return strings.HasPrefix(r, w) }) {
+			t.Fatal(w, ran)
+		}
+	}
+	ran = nil
+	m.apply(v) // nothing changed: nothing restarts
+	if slices.ContainsFunc(ran, func(r string) bool { return strings.Contains(r, "restart") || strings.Contains(r, "load-all") }) {
+		t.Fatal(ran)
+	}
+	pw := filepath.Join(t.TempDir(), "p")
+	os.WriteFile(pw, []byte("sara-m\n"+vpnPass(u)+"\n"), 0o600)
+	bad := filepath.Join(t.TempDir(), "b")
+	os.WriteFile(bad, []byte("sara-m\nwrong\n"), 0o600)
+	off, _ := st.User(3)
+	os.WriteFile(filepath.Join(t.TempDir(), "o"), []byte("off\n"+vpnPass(off)+"\n"), 0o600)
+	if vpnAuth(m.dir, pw) != 0 || vpnAuth(m.dir, bad) != 1 {
+		t.Fatal("sign-in check")
+	}
+
+	// Traffic: OpenVPN's management port and strongSwan's list both count, as differences.
+	l, _ := net.Listen("tcp", "127.0.0.1:0")
+	defer l.Close()
+	vpnMgmt["openvpn-udp"], vpnMgmt["openvpn-tcp"] = l.Addr().(*net.TCPAddr).Port, 1
+	defer func() { vpnMgmt["openvpn-udp"], vpnMgmt["openvpn-tcp"] = 30191, 30192 }()
+	bytesNow := 1000
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			r := bufio.NewReader(c)
+			cmd, _ := r.ReadString('\n')
+			if strings.HasPrefix(cmd, "status") {
+				fmt.Fprintf(c, "TITLE\tx\nCLIENT_LIST\tsara-m\t1.2.3.4:5\t10.66.0.2\t\t%d\t%d\tx\t0\tsara-m\t7\t0\tAES\nEND\n", bytesNow, bytesNow*10)
+			}
+			c.Close()
+		}
+	}()
+	sysRun = func(n string, a ...string) (string, error) {
+		if n == "swanctl" && a[0] == "--list-sas" {
+			return "list-sa event {traverse {uniqueid=4 version=2 remote-eap-id=sara-m-2 child-sas {net-1 {bytes-in=300 packets-in=2 bytes-out=900 packets-out=3}}}}\n", nil
+		}
+		ran = append(ran, n+" "+strings.Join(a, " "))
+		return "", nil
+	}
+	us, ib := map[string]*traffic{}, map[string]*traffic{}
+	m.stats(us, ib)
+	bytesNow = 1500
+	us2 := map[string]*traffic{}
+	m.stats(us2, map[string]*traffic{})
+	if us["u1"].Up != 1000 || us["u1"].Down != 10000 || us["u2"].Up != 300 || us2["u1"].Up != 500 || us2["u2"] != nil && us2["u2"].Up != 0 || ib["in-"+strconv.FormatInt(ins[0].ID, 10)].Down != 900 {
+		t.Fatal(us["u1"], us["u2"], us2["u1"], ib)
+	}
+	// Someone whose plan ends is signed out at once.
+	v.Users = slices.DeleteFunc(v.Users, func(x vpnUser) bool { return x.Login == "sara-m-2" })
+	ran = nil
+	m.apply(v)
+	if !slices.Contains(ran, "swanctl --terminate --ike-id 4 --force") {
+		t.Fatal(ran)
+	}
+	// Turning IKEv2 off removes it.
+	nv := *v
+	nv.Svcs = slices.DeleteFunc(slices.Clone(v.Svcs), func(x vpnSvc) bool { return x.Kind == "ikev2" })
+	m.apply(&nv)
+	if _, err := os.Stat(root + "/etc/swanctl/conf.d/traverse.conf"); err == nil {
+		t.Fatal("IKEv2 still configured")
+	}
+
+	// Files for people's devices.
+	files := a.vpnFiles(u)
+	if len(files) != 3 {
+		t.Fatal(files)
+	}
+	for _, f := range files {
+		for _, x := range f["files"].([]M) {
+			name, _, b, ok := a.vpnFile(u, x["file"].(string))
+			if !ok || len(b) < 200 {
+				t.Fatal(x)
+			}
+			switch filepath.Ext(name) {
+			case ".mobileconfig":
+				if err := xml.Unmarshal(b, new(any)); err != nil || !strings.Contains(string(b), "<string>sara-m</string>") {
+					t.Fatal(err)
+				}
+			case ".ovpn":
+				if !strings.Contains(string(b), "remote 9.9.9.9 ") || !strings.Contains(string(b), "auth-user-pass") || strings.Contains(string(b), "PRIVATE") {
+					t.Fatal(string(b))
+				}
+			case ".sswan":
+				var j M
+				if json.Unmarshal(b, &j) != nil || j["type"] != "ikev2-eap" {
+					t.Fatal(string(b))
+				}
+			}
+		}
+	}
+	if _, _, _, ok := a.vpnFile(off, "0-1.ovpn"); ok {
+		t.Fatal("a turned-off user downloads a profile")
+	}
+
+	// The two new Xray protocols.
+	for _, k := range []string{"trojan-reality", "reality-grpc"} {
+		in := &Inbound{Kind: k, Name: k, Enabled: true}
+		if err := a.prepare(in); err != nil {
+			t.Fatal(err)
+		}
+		e := Endpoint{Name: "n", Addr: "9.9.9.9", Port: in.Port, In: in, User: u, FP: "firefox"}
+		l := e.Link()
+		if k == "trojan-reality" && !strings.HasPrefix(l, "trojan://") || k == "reality-grpc" && !strings.Contains(l, "type=grpc") || !strings.Contains(l, "security=reality") {
+			t.Fatal(l)
+		}
+		b := buildInbound(in, []M{clientFor(in, u)})
+		if k == "reality-grpc" && b["streamSettings"].(M)["grpcSettings"] == nil {
+			t.Fatal(b)
+		}
 	}
 }

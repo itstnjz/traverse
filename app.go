@@ -101,6 +101,12 @@ func (a *App) configFor(server int64) (M, error) {
 	if v, e := a.st.Server(server); e == nil && v.Bridge {
 		a.addBridge(c, v)
 	}
+	if v := a.vpnFor(server, ins, time.Now().Unix()); v != nil {
+		b, _ := json.Marshal(v)
+		var m M
+		json.Unmarshal(b, &m)
+		c["_vpn"] = m
+	}
 	return c, nil
 }
 

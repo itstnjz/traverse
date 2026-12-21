@@ -28,7 +28,8 @@ public class TunnelService extends VpnService {
     static final String START = "start", STOP = "stop";
     static volatile boolean running;
     static volatile long since;
-    static volatile String config, title = "";
+    static volatile String config, title = "", appsMode = "off", apps = "[]";
+    static volatile boolean ipv6;
     static volatile Listener listener;
     private static boolean ready;
 
@@ -81,11 +82,18 @@ public class TunnelService extends VpnService {
             }
             // Only IPv4 is configured. Android then blocks IPv6 while the VPN is on, so nothing leaks around it.
             Builder b = new Builder().setSession("Traverse").setMtu(9000).addAddress("172.19.0.1", 30).addRoute("0.0.0.0", 0).addDnsServer("1.1.1.1").addDnsServer("8.8.8.8");
+            if (ipv6) b.addAddress("fdfe:dcba:9876::1", 126).addRoute("::", 0);
             if (Build.VERSION.SDK_INT >= 29) b.setMetered(false);
-            try {
-                b.addDisallowedApplication(getPackageName()); // Xray's own connections must not loop back in
-            } catch (PackageManager.NameNotFoundException e) {
-                throw new IllegalStateException(e);
+            org.json.JSONArray list = new org.json.JSONArray(apps);
+            if ("only".equals(appsMode) && list.length() > 0) { // only the chosen apps use the VPN; Traverse itself is never among them
+                for (int i = 0; i < list.length(); i++) try { b.addAllowedApplication(list.getString(i)); } catch (PackageManager.NameNotFoundException ignored) { }
+            } else {
+                try {
+                    b.addDisallowedApplication(getPackageName()); // Xray's own connections must not loop back in
+                } catch (PackageManager.NameNotFoundException e) {
+                    throw new IllegalStateException(e);
+                }
+                if ("skip".equals(appsMode)) for (int i = 0; i < list.length(); i++) try { b.addDisallowedApplication(list.getString(i)); } catch (PackageManager.NameNotFoundException ignored) { }
             }
             tun = b.establish();
             if (tun == null) throw new IllegalStateException("The VPN permission was withdrawn");

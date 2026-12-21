@@ -169,10 +169,41 @@ public class VpnPlugin extends Plugin {
     private void launch(PluginCall call) {
         TunnelService.config = call.getString("config");
         TunnelService.title = call.getString("title", "");
+        TunnelService.appsMode = call.getString("appsMode", "off");
+        TunnelService.apps = call.getString("apps", "[]");
+        TunnelService.ipv6 = Boolean.TRUE.equals(call.getBoolean("ipv6", false));
         PluginCall old;
         synchronized (this) { old = starting; starting = call; }
         if (old != null) old.reject("replaced", "CORE");
         ContextCompat.startForegroundService(getContext(), new Intent(getContext(), TunnelService.class).setAction(TunnelService.START));
+    }
+
+    /** Apps that can be opened, for choosing which ones use the VPN. */
+    @PluginMethod
+    public void apps(PluginCall call) {
+        pool.execute(() -> {
+            android.content.pm.PackageManager pm = getContext().getPackageManager();
+            Intent main = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+            JSONArray out = new JSONArray();
+            java.util.Set<String> seen = new java.util.HashSet<>();
+            for (android.content.pm.ResolveInfo r : pm.queryIntentActivities(main, 0)) {
+                String id = r.activityInfo.packageName;
+                if (id.equals(getContext().getPackageName()) || !seen.add(id)) continue;
+                try { out.put(new JSONObject().put("id", id).put("name", String.valueOf(r.loadLabel(pm)))); } catch (Exception ignored) { }
+            }
+            call.resolve(new JSObject().put("result", out.toString()));
+        });
+    }
+
+    /** Android's own VPN settings, where "Always-on VPN" and "Block connections without VPN" live. */
+    @PluginMethod
+    public void vpnSettings(PluginCall call) {
+        try {
+            getActivity().startActivity(new Intent(android.provider.Settings.ACTION_VPN_SETTINGS));
+            call.resolve();
+        } catch (Exception e) {
+            call.reject(e.toString());
+        }
     }
 
     @PluginMethod

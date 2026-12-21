@@ -7,7 +7,7 @@ else if (Capacitor.getPlatform() === "android") {
   const P = registerPlugin("Vpn");
   bridge = {
     platform: "android", theme: (dark) => SystemBars.setStyle({ style: dark ? "DARK" : "LIGHT" }).catch(() => {}), fetchText: (url) => P.fetchText({ url }), ping: async (l) => JSON.parse((await P.ping({ list: JSON.stringify(l) })).result), ports: async () => (await P.ports()).ports,
-    start: (config, title) => P.start({ config: JSON.stringify(config), title }), stop: () => P.stop(), status: () => P.status(), metrics: async () => JSON.parse((await P.metrics()).result || "{}"),
+    start: (config, title, o = {}) => P.start({ config: JSON.stringify(config), title, appsMode: o.appsMode || "off", apps: JSON.stringify(o.apps || []), ipv6: o.ip === "both" }), apps: async () => JSON.parse((await P.apps()).result), vpnSettings: () => P.vpnSettings(), stop: () => P.stop(), status: () => P.status(), metrics: async () => JSON.parse((await P.metrics()).result || "{}"),
     clipboard: async () => (await P.clipboard()).text || "", testRoute: (on) => P.testRoute({ on }), onChange: (f) => P.addListener("state", f), openUrl: (url) => P.openUrl({ url }), back: (f) => P.addListener("back", f), exit: () => P.exit(),
   };
 } else { // plain browser: a preview with invented servers, for design work only
@@ -21,6 +21,7 @@ else if (Capacitor.getPlatform() === "android") {
     ping: async (l) => { await new Promise((r) => setTimeout(r, 500)); return l.map((x) => lag[+x.host.split(".")[3] - 10] ?? 90); }, ports: async () => [1, 2],
     start: async () => { await new Promise((r) => setTimeout(r, globalThis.__fast ? 60 : 1900)); on = true; t0 = Date.now(); }, stop: async () => { on = false; u = d = 0; }, status: async () => ({ running: on, since: t0 }),
     metrics: async () => { const k = 0.7 + 0.3 * Math.sin(Date.now() / 1700); u += 1.4e6 * k; d += 8.6e6 * k; return { stats: { outbound: { "px-0": { uplink: u, downlink: d } } }, observatory: { "px-0": { alive: true, delay: 48 }, "px-1": { alive: true, delay: 61 } } }; },
+    apps: async () => [{ id: "org.telegram.messenger", name: "Telegram" }, { id: "com.instagram.android", name: "Instagram" }, { id: "ir.mci.ecareapp", name: "Hamrah Aval" }, { id: "com.whatsapp", name: "WhatsApp" }], vpnSettings() {},
     clipboard: async () => "https://example.com/s/demo", testRoute: async () => {}, onChange: (f) => cb.push(f), openUrl: (x) => open(x), back() {}, exit() {},
   };
 }
