@@ -13,7 +13,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: 21 }
+        with: { distribution: temurin, java-version: 21, cache: gradle }
       - run: npm ci && npm test && npm run build
         env: { ELECTRON_SKIP_BINARY_DOWNLOAD: 1 }
       - name: Add Xray
@@ -29,7 +29,9 @@ jobs:
         run: |
           if [ -n "$K" ]; then echo "$K" | base64 -d > $RUNNER_TEMP/k.jks; else P=temporary; keytool -genkeypair -keystore $RUNNER_TEMP/k.jks -storepass $P -keypass $P -alias traverse -keyalg RSA -keysize 2048 -validity 10000 -dname CN=Traverse; echo "::warning::No ANDROID_KEYSTORE secret, so this APK uses a one-time key and cannot update an earlier install."; fi
           echo "::add-mask::$P"; echo "KEYSTORE=$RUNNER_TEMP/k.jks" >> $GITHUB_ENV; echo "KEYSTORE_PASSWORD=$P" >> $GITHUB_ENV
-      - run: cd android && chmod +x gradlew && ./gradlew assembleRelease --no-daemon --console=plain
+      - run: |
+          cd android && chmod +x gradlew
+          for n in 1 2 3; do ./gradlew assembleRelease --no-daemon --console=plain && break; [ $n = 3 ] && exit 1; sleep $((n * 60)); done
       - run: cp android/app/build/outputs/apk/release/app-release.apk Traverse.apk && ls -la Traverse.apk && unzip -l Traverse.apk | grep -E "libgojni|geo|index.html"
       - uses: actions/upload-artifact@v4
         with: { name: Traverse-Android, path: app/Traverse.apk, if-no-files-found: error }
