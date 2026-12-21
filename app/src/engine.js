@@ -1,0 +1,130 @@
+// Turns a subscription into servers, and servers into an Xray configuration.
+const b64 = (s) => { s = s.trim().replace(/\s/g, "").replace(/-/g, "+").replace(/_/g, "/"); return new TextDecoder().decode(Uint8Array.from(atob(s + "=".repeat((4 - (s.length % 4)) % 4)), (c) => c.charCodeAt(0))); };
+const dec = (s) => { try { return decodeURIComponent(s); } catch { return s; } };
+
+export function countryOf(name) {
+  const m = name.match(/[\u{1F1E6}-\u{1F1FF}]{2}/u);
+  if (m) return [...m[0]].map((c) => String.fromCharCode(c.codePointAt(0) - 0x1f1a5)).join("");
+  return "";
+}
+
+function stream(q, host) {
+  const net = { tcp: "raw", raw: "raw", ws: "ws", httpupgrade: "httpupgrade", xhttp: "xhttp", splithttp: "xhttp", grpc: "grpc" }[q.type || "tcp"];
+  if (!net) return null;
+  const s = { network: net, security: q.security || "none" }, sni = q.sni || q.host || host, path = q.path || "/";
+  if (net === "ws") s.wsSettings = { path, host: q.host || sni };
+  if (net === "httpupgrade") s.httpupgradeSettings = { path, host: q.host || sni };
+  if (net === "grpc") s.grpcSettings = { serviceName: q.serviceName || "" };
+  if (net === "xhttp") {
+    s.xhttpSettings = { path, mode: q.mode || "auto" };
+    if (q.host) s.xhttpSettings.host = q.host;
+    if (q.extra) try { s.xhttpSettings.extra = JSON.parse(q.extra); } catch {}
+  }
+  if (s.security === "tls") { s.tlsSettings = { serverName: sni, fingerprint: q.fp || "firefox" }; if (q.alpn) s.tlsSettings.alpn = q.alpn.split(","); if (q.pcs) s.tlsSettings.pinnedPeerCertSha256 = q.pcs; }
+  if (s.security === "reality") s.realitySettings = { serverName: sni, fingerprint: q.fp || "firefox", publicKey: q.pbk || "", shortId: q.sid || "", spiderX: q.spx || "/" };
+  return s;
+}
+
+/** Returns {name, kind, host, port, udp, country, out} or null when the link is not supported. */
+export function parseLink(link) {
+  link = link.trim();
+  const scheme = link.split("://")[0].toLowerCase();
+  let r;
+  try {
+    if (scheme === "vmess") {
+      const j = JSON.parse(b64(link.slice(8))), q = { type: j.net, security: j.tls === "tls" ? "tls" : "none", host: j.host, path: j.path, sni: j.sni, fp: j.fp, alpn: j.alpn };
+      const ss = stream(q, j.add);
+      if (!ss) return null;
+      r = { name: j.ps || j.add, kind: "VMess", host: j.add, port: +j.port, out: { protocol: "vmess", settings: { vnext: [{ address: j.add, port: +j.port, users: [{ id: j.id, security: j.scy || "auto" }] }] }, streamSettings: ss } };
+    } else {
+      // The browser parser rejects unknown schemes' ports, so read them as https.
+      const hash = link.indexOf("#"), name = hash < 0 ? "" : dec(link.slice(hash + 1)), body = hash < 0 ? link : link.slice(0, hash);
+      let rest = body.slice(scheme.length + 3);
+      if (scheme === "ss" && !rest.includes("@")) rest = b64(rest.split("?")[0]);
+      const at = rest.lastIndexOf("@"), user = rest.slice(0, at), u = new URL("https://" + rest.slice(at + 1)), q = Object.fromEntries(u.searchParams);
+      const host = u.hostname.replace(/^\[|\]$/g, ""), port = +(u.port || 443), id = dec(user);
+      if (at < 0 || !host) return null;
+      r = { name: name || host, host, port };
+      if (scheme === "vless") {
+        const ss = stream(q, host); if (!ss) return null;
+        const usr = { id, encryption: q.encryption || "none" }; if (q.flow) usr.flow = q.flow;
+        r.kind = q.security === "reality" ? (ss.network === "xhttp" ? "XHTTP" : "REALITY") : "VLESS";
+        r.out = { protocol: "vless", settings: { vnext: [{ address: host, port, users: [usr] }] }, streamSettings: ss };
+      } else if (scheme === "trojan") {
+        const ss = stream({ security: "tls", ...q }, host); if (!ss) return null;
+        r.kind = "Trojan"; r.out = { protocol: "trojan", settings: { servers: [{ address: host, port, password: id }] }, streamSettings: ss };
+      } else if (scheme === "ss") {
+        const up = id.includes(":") ? id : b64(user), i = up.indexOf(":");
+        if (q.plugin) return null;
+        r.kind = "Shadowsocks"; r.out = { protocol: "shadowsocks", settings: { servers: [{ address: host, port, method: up.slice(0, i), password: up.slice(i + 1) }] } };
+      } else if (scheme === "hysteria2" || scheme === "hy2") {
+        const tls = { serverName: q.sni || host, alpn: ["h3"] };
+        if (q.pinSHA256) tls.pinnedPeerCertSha256 = q.pinSHA256.replace(/:/g, "").toLowerCase();
+        r.kind = "Hysteria2"; r.udp = true;
+        r.out = { protocol: "hysteria", settings: { version: 2, address: host, port }, streamSettings: { network: "hysteria", security: "tls", tlsSettings: tls, hysteriaSettings: { version: 2, auth: id }, finalmask: { quicParams: { congestion: "bbr" } } } };
+        if (q.obfs === "salamander") r.out.streamSettings.finalmask.udp = [{ type: "salamander", settings: { password: q["obfs-password"] || "" } }];
+      } else return null;
+    }
+  } catch { return null; }
+  if (!(r.port > 0 && r.port < 65536)) return null;
+  r.country = countryOf(r.name);
+  return r;
+}
+
+export function parseSubscription(text, headers = {}) {
+  let t = text.trim();
+  if (!/^[a-z0-9]+:\/\//i.test(t)) try { t = b64(t); } catch {}
+  const servers = t.split(/\r?\n/).map((l) => l.trim() && parseLink(l)).filter(Boolean), h = {};
+  for (const k in headers) h[k.toLowerCase()] = headers[k];
+  let title = h["profile-title"] || "";
+  if (title.startsWith("base64:")) try { title = b64(title.slice(7)); } catch {}
+  const i = Object.fromEntries((h["subscription-userinfo"] || "").split(";").map((x) => x.trim().split("=")).filter((x) => x[1]).map(([k, v]) => [k, +v]));
+  return { servers, title: title.replace(/\s*\([^)]*\)\s*$/, ""), used: (i.upload || 0) + (i.download || 0), total: i.total || 0, expire: i.expire || 0, hours: Math.max(1, +h["profile-update-interval"] || 6) };
+}
+
+/** Countries in the order they appear, each with its servers. */
+export function groups(servers) {
+  const m = new Map();
+  servers.forEach((s) => { const k = s.country || "??"; m.has(k) || m.set(k, []); m.get(k).push(s); });
+  return [...m].map(([code, list]) => ({ code, list }));
+}
+
+const PROBE = "https://www.gstatic.com/generate_204";
+/**
+ * All chosen servers are loaded at once. Xray measures them continuously and moves new
+ * connections to the quickest one, so a server that slows down or dies is left without reconnecting.
+ */
+export function buildConfig(servers, { platform, ports, ads, bypass, geo = true }) {
+  const out = servers.map((s, i) => ({ ...structuredClone(s.out), tag: "px-" + i })), many = out.length > 1, to = many ? { balancerTag: "best" } : { outboundTag: "px-0" };
+  const sniffing = { enabled: true, destOverride: ["http", "tls", "quic"], routeOnly: true };
+  const inbounds = [{ tag: "local", listen: "127.0.0.1", port: ports[0], protocol: "mixed", settings: { auth: "noauth", udp: true }, sniffing }];
+  if (platform === "android") inbounds.push({ tag: "tun", port: 0, protocol: "tun", settings: { name: "xray0", mtu: 1500 }, sniffing });
+  const rules = [];
+  rules.push({ type: "field", ip: ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8", "169.254.0.0/16", "fc00::/7", "fe80::/10"], outboundTag: "direct" });
+  if (ads && geo) rules.push({ type: "field", domain: ["geosite:category-ads-all"], outboundTag: "block" });
+  if (bypass) {
+    rules.push({ type: "field", domain: ["regexp:\\.ir$", ...(geo ? ["geosite:category-ir"] : [])], outboundTag: "direct" });
+    if (geo) rules.push({ type: "field", ip: ["geoip:ir"], outboundTag: "direct" });
+  }
+  rules.push({ type: "field", network: "tcp,udp", ...to });
+  const c = {
+    log: { loglevel: "warning", access: "none" }, stats: {}, policy: { system: { statsOutboundUplink: true, statsOutboundDownlink: true } },
+    metrics: { tag: "metrics", listen: "127.0.0.1:" + ports[1] }, inbounds,
+    outbounds: [...out, { tag: "direct", protocol: "freedom" }, { tag: "block", protocol: "blackhole" }], routing: { domainStrategy: "AsIs", rules },
+    // One probe even for a single server, because it also provides the ping on screen.
+    observatory: { subjectSelector: ["px-"], probeURL: PROBE, probeInterval: "20s", enableConcurrency: true },
+  };
+  if (many) c.routing.balancers = [{ tag: "best", selector: ["px-"], strategy: { type: "leastPing" }, fallbackTag: "px-0" }];
+  return c;
+}
+
+/** Reads totals and the current best server from Xray's metrics. */
+export function readMetrics(m) {
+  const o = m?.stats?.outbound || {}, ob = m?.observatory || {}, d = {};
+  let up = 0, down = 0;
+  for (const k in o) if (k.startsWith("px-")) { up += o[k].uplink || 0; down += o[k].downlink || 0; }
+  for (const k in ob) { const v = ob[k], tag = v.outbound_tag || k; if (tag.startsWith("px-")) d[+tag.slice(3)] = v.alive ? v.delay || 0 : -1; }
+  let best = -1;
+  for (const k in d) if (d[k] > 0 && (best < 0 || d[k] < d[best])) best = +k;
+  return { up, down, delays: d, best };
+}

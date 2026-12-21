@@ -1,0 +1,22 @@
+const fa = {
+  Connect: "اتصال", Connecting: "در حال اتصال", Connected: "متصل", "Not connected": "قطع", "Tap to connect": "برای اتصال بزنید", "Finding the fastest server": "در حال یافتن سریع‌ترین سرور", "Could not connect": "اتصال برقرار نشد", "Try another location, or check your internet.": "لوکیشن دیگری را امتحان کنید یا اینترنت خود را بررسی کنید.",
+  Fastest: "سریع‌ترین", "Fastest location": "سریع‌ترین لوکیشن", "Always moves to the quickest server": "همیشه به سریع‌ترین سرور می‌رود", Download: "دانلود", Upload: "آپلود", Ping: "پینگ", Jitter: "نوسان", ms: "ms", Mbps: "Mbps",
+  Home: "خانه", Locations: "لوکیشن‌ها", Speed: "سرعت", Settings: "تنظیمات", "Speed test": "تست سرعت", "Start test": "شروع تست", "Test again": "تست دوباره", Stop: "توقف", "Through Traverse": "از مسیر Traverse", "Without VPN": "بدون VPN", "Your connection": "اتصال شما", "The test could not finish. Check your internet and try again.": "تست کامل نشد. اینترنت را بررسی و دوباره امتحان کنید.", "Earlier tests": "تست‌های قبلی", "Measuring ping": "اندازه‌گیری پینگ", "Measuring download": "اندازه‌گیری دانلود", "Measuring upload": "اندازه‌گیری آپلود", Clear: "پاک کردن",
+  "Lowest ping": "کمترین پینگ", "Search countries": "جست‌وجوی کشور", "{0} servers": "{0} سرور", "1 server": "۱ سرور", Other: "سایر", "Test pings": "تست پینگ", "No match": "پیدا نشد", "Unavailable": "در دسترس نیست",
+  "Add your subscription": "اشتراک خود را اضافه کنید", "Paste the link you were given. It adds every location at once.": "لینکی را که دریافت کرده‌اید جای‌گذاری کنید؛ همهٔ لوکیشن‌ها یک‌جا اضافه می‌شوند.", "Subscription link": "لینک اشتراک", Paste: "جای‌گذاری", Add: "افزودن", Adding: "در حال افزودن",
+  "That is not a subscription link": "این لینک اشتراک نیست", "The link did not answer. Check your internet, or ask for a new link.": "لینک پاسخ نداد. اینترنت را بررسی کنید یا لینک جدید بگیرید.", "This link has no usable servers. The subscription may have ended.": "این لینک سرور قابل استفاده ندارد. شاید اشتراک تمام شده باشد.",
+  "{0} of {1}": "{0} از {1}", "{0} used": "{0} مصرف‌شده", "{0} days left": "{0} روز مانده", "Ends today": "امروز تمام می‌شود", Ended: "تمام شده", "No end date": "بدون تاریخ پایان", Subscription: "اشتراک", "Update now": "به‌روزرسانی", Updated: "به‌روز شد", "Updated {0}": "به‌روزرسانی {0}", "Replace link": "تغییر لینک", Remove: "حذف", "Remove this subscription?": "این اشتراک حذف شود؟", Cancel: "انصراف",
+  "Block ads and trackers": "مسدود کردن تبلیغات", "Works in every app": "در همهٔ برنامه‌ها کار می‌کند", "Open Iranian sites directly": "باز کردن مستقیم سایت‌های ایرانی", "Banks and local services keep working": "بانک‌ها و خدمات داخلی کار می‌کنند", "Changes apply the next time you connect": "تغییرات از اتصال بعدی اعمال می‌شود", Language: "زبان", "Some lists could not be loaded, so ads and Iranian sites are handled normally.": "بعضی فهرست‌ها بارگذاری نشد؛ تبلیغات و سایت‌های ایرانی عادی رفتار می‌شوند.",
+  "On this computer Traverse covers browsers and apps that follow the system proxy.": "در این رایانه، Traverse مرورگرها و برنامه‌هایی را پوشش می‌دهد که از پراکسی سیستم پیروی می‌کنند.", Preview: "پیش‌نمایش", Reconnecting: "اتصال دوباره", "Reconnect to apply": "برای اعمال دوباره وصل شوید",
+};
+const ls = { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} } };
+export const load = (k, d) => { const v = ls.get("tv-" + k); try { return v === null ? d : JSON.parse(v); } catch { return d; } }, save = (k, v) => ls.set("tv-" + k, v === null ? null : JSON.stringify(v));
+export let lang = load("lang", navigator.language.startsWith("fa") ? "fa" : "en");
+export const setLang = (l) => { lang = l; save("lang", l); };
+export const loc = () => (lang === "fa" ? "fa-IR" : "en-GB");
+export const t = (s, ...a) => ((lang === "fa" && fa[s]) || s).replace(/\{(\d)\}/g, (_, i) => a[i]);
+export const N = (n, d = 0) => Number(n).toLocaleString(loc(), { minimumFractionDigits: d, maximumFractionDigits: d });
+let rn; export const country = (c) => { if (c === "??") return t("Other"); rn = rn?.l === lang ? rn : { l: lang, f: new Intl.DisplayNames([loc()], { type: "region" }) }; try { return rn.f.of(c); } catch { return c; } };
+export const size = (b) => { const g = b / 2 ** 30; return "\u2066" + (g >= 1 || !b ? N(g, g < 100 && g % 1 > 0.04 ? 1 : 0) + " GB" : N(b / 2 ** 20) + " MB") + "\u2069"; };
+export const mbps = (v) => N(v, v < 10 ? 2 : v < 100 ? 1 : 0);
+export const phrases = fa;

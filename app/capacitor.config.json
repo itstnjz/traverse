@@ -1,0 +1,8 @@
+{
+ "appId": "ac.accountor.traverse",
+ "appName": "Traverse",
+ "webDir": "www",
+ "backgroundColor": "#0a0c0c",
+ "zoomEnabled": false,
+ "loggingBehavior": "debug"
+}

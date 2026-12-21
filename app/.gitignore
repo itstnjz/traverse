@@ -1,0 +1,8 @@
+node_modules/
+www/
+www-test/
+dist/
+bin/
+android/app/libs/*.aar
+android/app/src/main/assets/
+ios/App/App/public/

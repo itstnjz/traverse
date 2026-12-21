@@ -1,0 +1,230 @@
+package ac.accountor.traverse;
+
+import android.Manifest;
+import android.app.Activity;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.content.Intent;
+import android.net.Uri;
+import android.net.VpnService;
+import android.os.Build;
+import androidx.activity.result.ActivityResult;
+import androidx.core.content.ContextCompat;
+import androidx.webkit.ProxyConfig;
+import androidx.webkit.ProxyController;
+import androidx.webkit.WebViewFeature;
+import com.getcapacitor.JSArray;
+import com.getcapacitor.JSObject;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.ActivityCallback;
+import com.getcapacitor.annotation.CapacitorPlugin;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.net.URL;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+@CapacitorPlugin(name = "Vpn")
+public class VpnPlugin extends Plugin {
+    private static VpnPlugin self;
+    private static int proxyPort, metricsPort;
+    private final ExecutorService pool = Executors.newCachedThreadPool();
+    private PluginCall starting;
+
+    @Override
+    public void load() {
+        self = this;
+        TunnelService.listener = (on, error) -> {
+            PluginCall c;
+            synchronized (this) { c = starting; starting = null; }
+            if (c != null) {
+                if (on) c.resolve();
+                else c.reject(error == null ? "stopped" : error, "CORE");
+            } else notifyListeners("state", new JSObject().put("running", on).put("error", error));
+        };
+    }
+
+    static void back() {
+        if (self != null) self.notifyListeners("back", new JSObject());
+    }
+
+    @PluginMethod
+    public void exit(PluginCall call) {
+        getActivity().moveTaskToBack(true);
+        call.resolve();
+    }
+
+    private static String read(InputStream in, int max) throws Exception {
+        try (InputStream i = in) {
+            ByteArrayOutputStream o = new ByteArrayOutputStream();
+            byte[] b = new byte[16384];
+            for (int n; (n = i.read(b)) > 0; ) {
+                o.write(b, 0, n);
+                if (o.size() > max) throw new IllegalStateException("too large");
+            }
+            return o.toString("UTF-8");
+        }
+    }
+
+    @PluginMethod
+    public void fetchText(PluginCall call) {
+        String url = call.getString("url", "");
+        if (!url.startsWith("https://") && !url.startsWith("http://")) { call.reject("address"); return; }
+        pool.execute(() -> {
+            try {
+                HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+                c.setConnectTimeout(12000);
+                c.setReadTimeout(15000);
+                c.setRequestProperty("User-Agent", "Traverse/1.0 v2ray");
+                int status = c.getResponseCode();
+                JSObject h = new JSObject();
+                for (Map.Entry<String, List<String>> e : c.getHeaderFields().entrySet()) if (e.getKey() != null) h.put(e.getKey(), e.getValue().get(0));
+                String body = status < 400 ? read(c.getInputStream(), 8 << 20) : "";
+                call.resolve(new JSObject().put("status", status).put("body", body).put("headers", h));
+            } catch (Exception e) {
+                call.reject(e.toString());
+            }
+        });
+    }
+
+    /** Time to open a TCP connection to each server. UDP-only servers cannot be measured this way and return 0. */
+    @PluginMethod
+    public void ping(PluginCall call) {
+        pool.execute(() -> {
+            ExecutorService p = Executors.newFixedThreadPool(16);
+            try {
+                JSONArray in = new JSONArray(call.getString("list", "[]")), out = new JSONArray();
+                List<Future<Long>> l = new ArrayList<>();
+                for (int i = 0; i < in.length(); i++) {
+                    JSONObject o = in.getJSONObject(i);
+                    String host = o.getString("host");
+                    int port = o.getInt("port");
+                    boolean udp = o.optBoolean("udp");
+                    l.add(p.submit(() -> {
+                        if (udp) return 0L;
+                        long best = -1;
+                        try {
+                            InetAddress a = InetAddress.getByName(host);
+                            for (int k = 0; k < 2; k++) {
+                                long t = System.nanoTime();
+                                try (Socket s = new Socket()) { s.connect(new InetSocketAddress(a, port), 2500); }
+                                long ms = Math.max(1, (System.nanoTime() - t) / 1000000);
+                                best = best < 0 ? ms : Math.min(best, ms);
+                            }
+                        } catch (Exception ignored) { }
+                        return best;
+                    }));
+                }
+                for (Future<Long> f : l) out.put(f.get());
+                call.resolve(new JSObject().put("result", out.toString()));
+            } catch (Exception e) {
+                call.reject(e.toString());
+            } finally {
+                p.shutdownNow();
+            }
+        });
+    }
+
+    @PluginMethod
+    public void ports(PluginCall call) {
+        try (ServerSocket a = new ServerSocket(0, 1, InetAddress.getLoopbackAddress()); ServerSocket b = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
+            proxyPort = a.getLocalPort();
+            metricsPort = b.getLocalPort();
+            call.resolve(new JSObject().put("ports", new JSArray().put(proxyPort).put(metricsPort)));
+        } catch (Exception e) {
+            call.reject(e.toString());
+        }
+    }
+
+    @PluginMethod
+    public void start(PluginCall call) {
+        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(getContext(), Manifest.permission.POST_NOTIFICATIONS) != 0)
+            getActivity().requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS}, 7);
+        Intent ask = VpnService.prepare(getContext());
+        if (ask != null) startActivityForResult(call, ask, "allowed");
+        else launch(call);
+    }
+
+    @ActivityCallback
+    private void allowed(PluginCall call, ActivityResult r) {
+        if (call == null) return;
+        if (r.getResultCode() == Activity.RESULT_OK) launch(call);
+        else call.reject("Allow the VPN request to connect", "DENIED");
+    }
+
+    private void launch(PluginCall call) {
+        TunnelService.config = call.getString("config");
+        TunnelService.title = call.getString("title", "");
+        PluginCall old;
+        synchronized (this) { old = starting; starting = call; }
+        if (old != null) old.reject("replaced", "CORE");
+        ContextCompat.startForegroundService(getContext(), new Intent(getContext(), TunnelService.class).setAction(TunnelService.START));
+    }
+
+    @PluginMethod
+    public void stop(PluginCall call) {
+        if (TunnelService.running || starting != null) getContext().startService(new Intent(getContext(), TunnelService.class).setAction(TunnelService.STOP));
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void status(PluginCall call) {
+        call.resolve(new JSObject().put("running", TunnelService.running).put("since", TunnelService.since));
+    }
+
+    @PluginMethod
+    public void metrics(PluginCall call) {
+        pool.execute(() -> {
+            try {
+                HttpURLConnection c = (HttpURLConnection) new URL("http://127.0.0.1:" + metricsPort + "/debug/vars").openConnection();
+                c.setConnectTimeout(1500);
+                c.setReadTimeout(1500);
+                call.resolve(new JSObject().put("result", read(c.getInputStream(), 1 << 20)));
+            } catch (Exception e) {
+                call.reject("not ready");
+            }
+        });
+    }
+
+    @PluginMethod
+    public void clipboard(PluginCall call) {
+        getActivity().runOnUiThread(() -> {
+            ClipData d = ((ClipboardManager) getContext().getSystemService(Context.CLIPBOARD_SERVICE)).getPrimaryClip();
+            call.resolve(new JSObject().put("text", d == null || d.getItemCount() == 0 ? "" : String.valueOf(d.getItemAt(0).coerceToText(getContext()))));
+        });
+    }
+
+    /** This app itself is outside the VPN, so the speed test is sent through Xray's local port instead. */
+    @PluginMethod
+    public void testRoute(PluginCall call) {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
+            if (Boolean.TRUE.equals(call.getBoolean("on"))) call.reject("unsupported"); else call.resolve();
+            return;
+        }
+        ProxyController c = ProxyController.getInstance();
+        if (Boolean.TRUE.equals(call.getBoolean("on")) && TunnelService.running)
+            c.setProxyOverride(new ProxyConfig.Builder().addProxyRule("127.0.0.1:" + proxyPort).addBypassRule("localhost").build(), pool, call::resolve);
+        else c.clearProxyOverride(pool, call::resolve);
+    }
+
+    @PluginMethod
+    public void openUrl(PluginCall call) {
+        String u = call.getString("url", "");
+        if (u.startsWith("https://")) getActivity().startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(u)));
+        call.resolve();
+    }
+}

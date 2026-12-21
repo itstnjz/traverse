@@ -1,0 +1,77 @@
+{
+  "name": "traverse-app",
+  "productName": "Traverse",
+  "version": "1.0.0",
+  "private": true, "type": "module",
+  "description": "Traverse client",
+  "author": "Accountor.ac",
+  "main": "electron/main.cjs",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test test/engine.test.mjs",
+    "desktop": "npm run build && electron ."
+  },
+  "build": {
+    "appId": "ac.accountor.traverse",
+    "artifactName": "Traverse-${os}-${arch}.${ext}",
+    "files": [
+      "electron/**",
+      "www/**",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "bin/${os}-${arch}",
+        "to": "bin"
+      }
+    ],
+    "directories": {
+      "buildResources": "assets",
+      "output": "dist"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "assets/icon.png"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ],
+      "icon": "assets/icon.png",
+      "identity": "-", "hardenedRuntime": false,
+      "category": "public.app-category.utilities"
+    }
+  },
+  "dependencies": {
+    "@capacitor/android": "^9.2.0",
+    "@capacitor/core": "^9.2.0",
+    "@capacitor/ios": "^9.2.0",
+    "@fontsource-variable/sora": "^5.3.1",
+    "@fontsource-variable/vazirmatn": "^5.3.1",
+    "country-flag-icons": "^1.6.20",
+    "preact": "^11.3.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^8.7.1",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2"
+  }
+}

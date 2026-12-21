@@ -122,3 +122,7 @@ sh web/build.sh && go test ./... && CGO_ENABLED=0 go build -trimpath -ldflags "-
 ```
 
 The tests use stand-ins for Xray and cloudflared from `testdata`. The typefaces are Geist and Vazirmatn (SIL Open Font License); flags are from country-flag-icons (MIT).
+
+## Apps
+
+The `app` folder holds the client for Android, Windows and Mac, and a speed test for iPhone that contains no VPN. See `app/README.md`.

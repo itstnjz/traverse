@@ -1,0 +1,60 @@
+name: Build the apps
+on:
+  push: { paths: ["app/**", ".github/workflows/app.yml"], branches: [main] }
+  workflow_dispatch:
+permissions: { contents: read }
+env: { XRAY: v26.10.31 }
+defaults: { run: { working-directory: app, shell: bash } }
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - run: npm ci && npm test && npm run build
+        env: { ELECTRON_SKIP_BINARY_DOWNLOAD: 1 }
+      - name: Add Xray
+        run: |
+          bash scripts/xray.sh linux-64 bin/tmp
+          mkdir -p android/app/libs android/app/src/main/assets
+          curl -fsSL -o android/app/libs/libv2ray.aar https://github.com/2dust/AndroidLibXrayLite/releases/download/$XRAY/libv2ray.aar
+          sha256sum android/app/libs/libv2ray.aar
+          node scripts/cap.mjs android && npx cap sync android
+          cp bin/tmp/geoip.dat bin/tmp/geosite.dat android/app/src/main/assets/
+      - name: Signing key
+        env: { K: "${{ secrets.ANDROID_KEYSTORE }}", P: "${{ secrets.ANDROID_KEYSTORE_PASSWORD }}" }
+        run: |
+          if [ -n "$K" ]; then echo "$K" | base64 -d > $RUNNER_TEMP/k.jks; else P=temporary; keytool -genkeypair -keystore $RUNNER_TEMP/k.jks -storepass $P -keypass $P -alias traverse -keyalg RSA -keysize 2048 -validity 10000 -dname CN=Traverse; echo "::warning::No ANDROID_KEYSTORE secret, so this APK uses a one-time key and cannot update an earlier install."; fi
+          echo "::add-mask::$P"; echo "KEYSTORE=$RUNNER_TEMP/k.jks" >> $GITHUB_ENV; echo "KEYSTORE_PASSWORD=$P" >> $GITHUB_ENV
+      - run: cd android && chmod +x gradlew && ./gradlew assembleRelease --no-daemon --console=plain
+      - run: cp android/app/build/outputs/apk/release/app-release.apk Traverse.apk && ls -la Traverse.apk && unzip -l Traverse.apk | grep -E "libgojni|geo|index.html"
+      - uses: actions/upload-artifact@v4
+        with: { name: Traverse-Android, path: app/Traverse.apk, if-no-files-found: error }
+  desktop:
+    strategy: { fail-fast: false, matrix: { include: [{ os: windows-latest, name: Traverse-Windows }, { os: macos-latest, name: Traverse-Mac }] } }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci && npm test && npm run build
+      - run: |
+          if [ "$RUNNER_OS" = Windows ]; then bash scripts/xray.sh windows-64 bin/win-x64; else bash scripts/xray.sh macos-arm64-v8a bin/mac-arm64; bash scripts/xray.sh macos-64 bin/mac-x64; fi
+          npx electron-builder --publish never
+          ls -la dist
+      - uses: actions/upload-artifact@v4
+        with: { name: "${{ matrix.name }}", path: "app/dist/*.exe\napp/dist/*.dmg", if-no-files-found: error }
+  iphone:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci && node scripts/build.mjs test && node scripts/cap.mjs ios && npx cap sync ios
+        env: { ELECTRON_SKIP_BINARY_DOWNLOAD: 1 }
+      - run: xcodebuild -project ios/App/App.xcodeproj -scheme App -sdk iphonesimulator -configuration Release -derivedDataPath out CODE_SIGNING_ALLOWED=NO build | tail -30 && test -d out/Build/Products/Release-iphonesimulator/App.app
+      - uses: actions/upload-artifact@v4
+        with: { name: Traverse-Speed-web, path: app/www-test, if-no-files-found: error }
