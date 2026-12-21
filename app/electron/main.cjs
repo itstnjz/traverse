@@ -27,6 +27,8 @@ async function halt() {
 async function start(cfg) {
   await halt();
   fs.writeFileSync(file("run.json"), JSON.stringify(cfg), { mode: 0o600 });
+  // Once the person has allowed Traverse, macOS should not stop its own Xray as a separate download.
+  if (process.platform === "darwin") try { require("node:child_process").execFileSync("/usr/bin/xattr", ["-dr", "com.apple.quarantine", bin], { stdio: "ignore" }); } catch {}
   let out = "";
   const c = spawn(path.join(bin, process.platform === "win32" ? "xray.exe" : "xray"), ["run", "-c", file("run.json")], { windowsHide: true, env: { ...process.env, XRAY_LOCATION_ASSET: bin } });
   core = c; const log = (d) => (out = (out + d).slice(-4000)); c.stdout.on("data", log); c.stderr.on("data", log);

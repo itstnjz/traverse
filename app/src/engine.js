@@ -109,12 +109,16 @@ const PROBE = "https://www.gstatic.com/generate_204";
  * All chosen servers are loaded at once. Xray measures them continuously and moves new
  * connections to the quickest one, so a server that slows down or dies is left without reconnecting.
  */
-export function buildConfig(servers, { platform, ports, ads, bypass, geo = true }) {
-  const out = servers.map((s, i) => ({ ...structuredClone(s.out), tag: "px-" + i })), many = out.length > 1, to = many ? { balancerTag: "best" } : { outboundTag: "px-0" };
+export function buildConfig(servers, { platform, ports, ads, bypass, geo = true, backup = [] }) {
+  const out = servers.map((s, i) => ({ ...structuredClone(s.out), tag: "px-" + i })), spare = backup.map((s, i) => ({ ...structuredClone(s.out), tag: "bk-" + i }));
+  const many = out.length > 1 || spare.length > 0, to = many ? { balancerTag: "best" } : { outboundTag: "px-0" };
   const sniffing = { enabled: true, destOverride: ["http", "tls", "quic"], routeOnly: true };
   const inbounds = [{ tag: "local", listen: "127.0.0.1", port: ports[0], protocol: "mixed", settings: { auth: "noauth", udp: true }, sniffing }];
-  if (platform === "android") inbounds.push({ tag: "tun", port: 0, protocol: "tun", settings: { name: "xray0", mtu: 1500 }, sniffing });
+  // A large MTU lets the phone hand Xray bigger pieces, which costs far less work per megabyte.
+  if (platform === "android") inbounds.push({ tag: "tun", port: 0, protocol: "tun", settings: { name: "xray0", mtu: 9000 }, sniffing });
   const rules = [];
+  // Answer the phone's name lookups from Xray's cache, and only with IPv4, which is all the tunnel carries.
+  if (platform === "android") rules.push({ type: "field", inboundTag: ["tun"], port: "53", outboundTag: "dns-out" });
   rules.push({ type: "field", ip: ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8", "169.254.0.0/16", "fc00::/7", "fe80::/10"], outboundTag: "direct" });
   if (ads && geo) rules.push({ type: "field", domain: ["geosite:category-ads-all"], outboundTag: "block" });
   if (bypass) {
@@ -125,11 +129,12 @@ export function buildConfig(servers, { platform, ports, ads, bypass, geo = true 
   const c = {
     log: { loglevel: "warning", access: "none" }, stats: {}, policy: { system: { statsOutboundUplink: true, statsOutboundDownlink: true } },
     metrics: { tag: "metrics", listen: "127.0.0.1:" + ports[1] }, inbounds,
-    outbounds: [...out, { tag: "direct", protocol: "freedom" }, { tag: "block", protocol: "blackhole" }], routing: { domainStrategy: "AsIs", rules },
+    outbounds: [...out, ...spare, { tag: "direct", protocol: "freedom" }, { tag: "block", protocol: "blackhole" }, ...(platform === "android" ? [{ tag: "dns-out", protocol: "dns", settings: { nonIPQuery: "skip" } }] : [])], routing: { domainStrategy: "AsIs", rules },
     // One probe even for a single server, because it also provides the ping on screen.
-    observatory: { subjectSelector: ["px-"], probeURL: PROBE, probeInterval: "15s", enableConcurrency: true },
+    observatory: { subjectSelector: ["px-", "bk-"], probeURL: PROBE, probeInterval: backup.length ? "1m" : "15s", enableConcurrency: true },
   };
-  if (many) c.routing.balancers = [{ tag: "best", selector: ["px-"], strategy: { type: "leastPing" }, fallbackTag: "px-0" }];
+  if (platform === "android") c.dns = { servers: ["1.1.1.1", "8.8.8.8"], queryStrategy: "UseIPv4", disableFallback: true, tag: "dns" };
+  if (many) c.routing.balancers = [{ tag: "best", selector: ["px-"], strategy: { type: "leastPing" }, fallbackTag: spare.length ? "bk-0" : "px-0" }];
   return c;
 }
 
@@ -137,7 +142,7 @@ export function buildConfig(servers, { platform, ports, ads, bypass, geo = true 
 export function readMetrics(m) {
   const o = m?.stats?.outbound || {}, ob = m?.observatory || {}, d = {};
   let up = 0, down = 0;
-  for (const k in o) if (k.startsWith("px-")) { up += o[k].uplink || 0; down += o[k].downlink || 0; }
+  for (const k in o) if (k.startsWith("px-") || k.startsWith("bk-")) { up += o[k].uplink || 0; down += o[k].downlink || 0; }
   for (const k in ob) { const v = ob[k], tag = v.outbound_tag || k; if (tag.startsWith("px-")) d[+tag.slice(3)] = v.alive ? v.delay || 0 : -1; }
   let best = -1;
   for (const k in d) if (d[k] > 0 && (best < 0 || d[k] < d[best])) best = +k;

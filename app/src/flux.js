@@ -77,6 +77,21 @@ function remembered(servers, memory) {
   servers.forEach((s, group) => s.doors?.filter((d) => d.route === "cdn").forEach((d) => { for (const k in memory) { const [p, host, port, via] = k.split("/"); if (p === "t" && via && via === d.via && host !== d.host) l.push({ country: s.country, group, bridge: !!s.bridge, ...moved(d, host, +port), found: true }); } }));
   return l;
 }
+// The same ping can hide very different speeds: Cloudflare adds a hop, and UDP is often slowed in Iran.
+// Direct REALITY is what other clients use, so it wins unless it is much slower to answer.
+const WEIGHT = { tcp: 1, udp: 1.6, cdn: 2.3 };
+/**
+ * Narrows a working set to the doors that should carry traffic: the best kind of route on one server
+ * (a few ports of it, so a blocked port is left at once), plus one other kind as a backup.
+ */
+export function settle(doors, delays) {
+  const ok = doors.map((d, i) => ({ d, s: delays[i] > 0 ? delays[i] * (WEIGHT[d.route] || 1) : 0 })).filter((x) => x.s > 0).sort((a, b) => a.s - b.s);
+  if (!ok.length) return { main: doors, backup: [] };
+  const top = ok[0].d, main = ok.filter((x) => x.d.group === top.group && x.d.route === top.route && x.s < ok[0].s * 1.6).slice(0, 4).map((x) => x.d);
+  const other = ok.find((x) => x.d.route !== top.route || x.d.group !== top.group);
+  return { main, backup: other ? [other.d] : [] };
+}
+
 /** Remembers doors that carried traffic, newest last, for two weeks. */
 export function learn(memory, doors, delays, now = Date.now()) {
   const m = { ...memory }; doors.forEach((d, i) => { if (delays[i] > 0) m[keyOf(d)] = now; else if (delays[i] < 0) delete m[keyOf(d)]; });

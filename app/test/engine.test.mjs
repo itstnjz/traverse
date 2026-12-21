@@ -54,3 +54,17 @@ test("searching for an open door", async () => {
   const all = sets.flat().map(keyOf); assert.equal(new Set(all).size, all.length); // nothing is tried twice
   assert.ok(sets.every((l) => l.length <= 16)); buildConfig(sets[0], { platform: "android", ports: [1, 2], ads: false, bypass: true });
 });
+
+import { settle } from "../src/flux.js";
+test("keeping to the fastest kind of route", () => {
+  const srv = [parseLink(FL("1.2.3.4")), parseLink(FL("5.5.5.5"))], d = doorsOf(srv);
+  // UDP answers a little sooner, but direct REALITY is kept; UDP stays as the backup.
+  const ms = d.map((x) => (x.route === "udp" ? 60 : x.route === "tcp" && x.group === 0 ? 80 : x.route === "cdn" ? 50 : -1)), s = settle(d, ms);
+  assert.deepEqual(s.main.map((x) => x.route + x.port + "/" + x.group), ["tcp443/0", "tcp80/0"]); assert.equal(s.backup[0].route, "udp");
+  const c = buildConfig(s.main, { platform: "android", ports: [1, 2], ads: false, bypass: false, backup: s.backup });
+  assert.deepEqual(c.outbounds.map((o) => o.tag).slice(0, 3), ["px-0", "px-1", "bk-0"]); assert.equal(c.routing.balancers[0].fallbackTag, "bk-0"); assert.deepEqual(c.routing.balancers[0].selector, ["px-"]);
+  assert.equal(c.inbounds[1].settings.mtu, 9000); assert.equal(c.dns.queryStrategy, "UseIPv4"); assert.equal(c.routing.rules[0].outboundTag, "dns-out");
+  // When only UDP answers, UDP carries traffic.
+  assert.equal(settle(d, d.map((x) => (x.route === "udp" ? 300 : -1))).main[0].route, "udp");
+  assert.equal(buildConfig(s.main, { platform: "win32", ports: [1, 2] }).dns, undefined);
+});

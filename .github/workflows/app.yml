@@ -46,9 +46,17 @@ jobs:
       - run: |
           if [ "$RUNNER_OS" = Windows ]; then bash scripts/xray.sh windows-64 bin/win-x64; else bash scripts/xray.sh macos-arm64-v8a bin/mac-arm64; bash scripts/xray.sh macos-64 bin/mac-x64; fi
           # macOS sometimes reports a busy disk while making the image, so try again before giving up
-          for n in 1 2 3; do npx electron-builder --publish never && break; [ $n = 3 ] && exit 1; sleep 15; rm -rf dist; done
+          # With an Apple Developer ID (repository secrets), the Mac app is signed and notarised, so macOS opens it without warnings.
+          SIGN=""; if [ "$RUNNER_OS" = macOS ] && [ -n "$CSC_LINK" ]; then SIGN="-c.mac.identity=$APPLE_TEAM_ID -c.mac.hardenedRuntime=true -c.mac.notarize=true"; else unset CSC_LINK; fi
+          for n in 1 2 3; do npx electron-builder --publish never $SIGN && break; [ $n = 3 ] && exit 1; sleep 15; rm -rf dist; done
           if [ "$RUNNER_OS" = macOS ]; then for d in dist/*.dmg; do hdiutil convert "$d" -quiet -format ULMO -o small.dmg && mv -f small.dmg "$d"; done; fi
           ls -la dist
+        env:
+          CSC_LINK: ${{ secrets.MAC_CERTIFICATE }}
+          CSC_KEY_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
       - uses: actions/upload-artifact@v4
         with: { name: "${{ matrix.name }}", path: "app/dist/*.exe\napp/dist/*.dmg", if-no-files-found: error }
   iphone:

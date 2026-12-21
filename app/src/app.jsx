@@ -2,7 +2,7 @@ import { h, render, Fragment } from "preact";
 import { useEffect, useRef, useState, useCallback } from "preact/hooks";
 import { bridge } from "./bridge.js";
 import { parseSubscription, groups, buildConfig, readMetrics } from "./engine.js";
-import { tries, learn } from "./flux.js";
+import { tries, learn, settle } from "./flux.js";
 import { startSky } from "./sky.js";
 import { mode, setTheme, onTheme } from "./theme.js";
 import { t, N, lang, setLang, load, save, country, size, mbps } from "./i18n.js";
@@ -63,8 +63,8 @@ function App() {
     const id = ++run.current, live = () => run.current === id; setSt("connecting"); setSeek(lost ? 2 : 1); setErr(""); setStat({ up: 0, down: 0, best: -1 }); prev.current = null;
     const servers = to === "auto" ? sub.servers : gs.find((g) => g.code === to).list, title = to === "auto" ? t("Fastest location") : country(to);
     let geo = o.ads || o.bypass, why = "";
-    const attempt = async (doors, wait) => {
-      const start = async () => bridge.start(buildConfig(doors, { platform: bridge.platform, ports: await bridge.ports(), ...o, geo }), title);
+    const attempt = async (doors, wait, backup = []) => {
+      const start = async () => bridge.start(buildConfig(doors, { platform: bridge.platform, ports: await bridge.ports(), ...o, geo, backup }), title);
       try { await start(); } catch (e) { if (!live() || e.code === "DENIED" || !geo) throw e; geo = false; await start(); toast(t("Some lists could not be loaded, so ads and Iranian sites are handled normally.")); }
       for (const end = Date.now() + wait; live() && Date.now() < end; await sleep(250)) { const m = await metrics(); if (m && m.best >= 0) return m; }
       return null;
@@ -74,12 +74,18 @@ function App() {
         let n = 0;
         for await (const doors of tries(servers, { ping: bridge.ping, memory: load("doors", {}), pings })) {
           if (!live()) return; if (n++) setSeek(n);
-          const m = await attempt(doors, n === 1 ? 8000 : 10000); if (!live()) return;
+          let m = await attempt(doors, n === 1 ? 8000 : 10000); if (!live()) return;
           if (!m) continue;
-          used.current = doors.map(({ country: c, route, port, bridge: b }) => ({ c: c || "??", route, port, bridge: b })); save("used", used.current); save("doors", learn(load("doors", {}), doors, m.delays));
-          setStat({ up: 0, down: 0, best: m.best }); setSince(Date.now()); setSt("on"); navigator.vibrate?.(18);
-          // The slower doors answer a little later; remember those too.
-          setTimeout(async () => { const x = live() && (await metrics()); if (x) save("doors", learn(load("doors", {}), doors, x.delays)); }, 6000); return;
+          // Give the slower doors a moment to answer too, then keep only the fastest kind of route.
+          await sleep(1500); m = (live() && (await metrics())) || m; if (!live()) return;
+          save("doors", learn(load("doors", {}), doors, m.delays));
+          let keep = doors; const s = settle(doors, m.delays);
+          if (s.main.length + s.backup.length < doors.length) {
+            const r = await attempt(s.main, 7000, s.backup); if (!live()) return;
+            if (r) { keep = s.main; m = r; } else if (!(m = await attempt(doors, 9000))) continue;
+          }
+          used.current = keep.map(({ country: c, route, port, bridge: b }) => ({ c: c || "??", route, port, bridge: b })); save("used", used.current);
+          setStat({ up: 0, down: 0, best: m.best }); setSince(Date.now()); setSt("on"); navigator.vibrate?.(18); return;
         }
         if (!lost) break; await sleep(Math.min(30, 5 * (round + 1)) * 1000);
       }

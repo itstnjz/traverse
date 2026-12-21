@@ -80,7 +80,7 @@ public class TunnelService extends VpnService {
                 ready = true;
             }
             // Only IPv4 is configured. Android then blocks IPv6 while the VPN is on, so nothing leaks around it.
-            Builder b = new Builder().setSession("Traverse").setMtu(1500).addAddress("172.19.0.1", 30).addRoute("0.0.0.0", 0).addDnsServer("1.1.1.1").addDnsServer("8.8.8.8");
+            Builder b = new Builder().setSession("Traverse").setMtu(9000).addAddress("172.19.0.1", 30).addRoute("0.0.0.0", 0).addDnsServer("1.1.1.1").addDnsServer("8.8.8.8");
             if (Build.VERSION.SDK_INT >= 29) b.setMetered(false);
             try {
                 b.addDisallowedApplication(getPackageName()); // Xray's own connections must not loop back in

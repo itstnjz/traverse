@@ -15,7 +15,9 @@ One interface, four apps. A person pastes their subscription link once and every
 
 GitHub builds them on every change and puts them on the [`apps` branch](https://github.com/itstnjz/traverse/tree/apps): [Traverse.apk](https://raw.githubusercontent.com/itstnjz/traverse/apps/Traverse.apk) and [Traverse-mac-arm64.dmg](https://raw.githubusercontent.com/itstnjz/traverse/apps/Traverse-mac-arm64.dmg). The Windows and Intel Mac installers are over GitHub's 100 MB file limit, so they are there in parts (`cat NAME.part-* > NAME`), and whole under **Actions**, newest run, **Artifacts** (sign in first).
 
-The apps are not signed with paid certificates. Windows shows a SmartScreen notice (**More info**, **Run anyway**). On a Mac, open it once, then allow it under **System Settings, Privacy & Security**.
+The apps are not signed with paid certificates. Windows shows a SmartScreen notice (**More info**, **Run anyway**). On a Mac, drag Traverse to Applications, open it once, then choose **Open Anyway** under **System Settings, Privacy & Security** (or run `xattr -dr com.apple.quarantine /Applications/Traverse.app`).
+
+**To remove the Mac warning for everyone**, join the Apple Developer Program, create a *Developer ID Application* certificate, export it as a .p12 file and add these repository secrets: `MAC_CERTIFICATE` (the .p12 as base64), `MAC_CERTIFICATE_PASSWORD`, `APPLE_ID`, `APPLE_APP_PASSWORD` (an app-specific password from account.apple.com) and `APPLE_TEAM_ID`. The next build is then signed and notarised.
 
 **Android updates need a fixed key.** Without one, every build is signed differently and people must uninstall before updating. Before giving the app to customers, run this once, keep the file safe, and add two repository secrets:
 
