@@ -7,8 +7,10 @@ A control panel for Xray: many countries, one list of users. Supports VLESS with
 You need a Linux server with systemd (Ubuntu, Debian, Fedora and similar), root access, and a 64-bit Intel/AMD or ARM processor. On the server, run:
 
 ```
-curl -fsSL https://raw.githubusercontent.com/itstnjz/traverse/release/install.sh | sudo bash
+read -rsp "GitHub token: " T; curl -fsSL -H "Authorization: Bearer $T" https://raw.githubusercontent.com/itstnjz/traverse/release/install.sh | sudo TRAVERSE_TOKEN="$T" bash
 ```
+
+The repository is private, so the command asks for a GitHub token. Create a fine-grained token that can only read this repository (Contents: Read-only). It is kept in `/opt/traverse/token`, readable only by root, for `traverse update`. To replace it later, run the install command again.
 
 It prints the panel address, username and password. Open the address, confirm the country, name a first user and press **Set up**.
 
@@ -21,7 +23,7 @@ The installer downloads Xray v26.10.31 (checked against its published checksum) 
 Each country is a server of yours. On the new server, run:
 
 ```
-curl -fsSL https://raw.githubusercontent.com/itstnjz/traverse/release/install.sh | sudo bash -s -- location
+read -rsp "GitHub token: " T; curl -fsSL -H "Authorization: Bearer $T" https://raw.githubusercontent.com/itstnjz/traverse/release/install.sh | sudo TRAVERSE_TOKEN="$T" bash -s -- location
 ```
 
 It prints a join code. In the panel choose **Locations**, **Add location** and paste it. Then add connections in that location. Open the port it names, and the ports of its connections, in that provider's firewall.

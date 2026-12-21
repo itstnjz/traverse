@@ -12,6 +12,14 @@ TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 
 say() { printf '\033[36m•\033[0m %s\n' "$*"; }
 die() { printf '\033[31mError:\033[0m %s\n' "$*" >&2; exit 1; }
+# Traverse's own files come from a private repository, so they need a read-only GitHub token.
+TOKEN="${TRAVERSE_TOKEN:-}"; [ -n "$TOKEN" ] || TOKEN="$(cat "$APP/token" 2>/dev/null || true)"
+own() {
+  [[ "$TOKEN" =~ ^[A-Za-z0-9_]*$ ]] || die "that GitHub token contains unexpected characters"
+  curl -fL --retry 3 --connect-timeout 15 --progress-bar -o "$2" \
+    -K <([ -z "$TOKEN" ] || printf 'header = "Authorization: Bearer %s"\n' "$TOKEN") "https://raw.githubusercontent.com/$REPO/release/$1" \
+    || die "could not download $1 from $REPO. Check that the GitHub token is right and has not expired."
+}
 get() { curl -fL --retry 3 --connect-timeout 15 --progress-bar -o "$2" "$1" || die "could not download $1"; }
 
 [ "$(id -u)" = 0 ] || die "run this as root (sudo bash install.sh)"
@@ -73,14 +81,15 @@ do_install() {
   local prog="$HERE/traverse-linux-$ARCH"
   if [ ! -f "$prog" ]; then
     say "Downloading Traverse"; prog="$TMP/traverse"
-    get "https://raw.githubusercontent.com/$REPO/release/traverse-linux-$ARCH" "$prog"
-    get "https://raw.githubusercontent.com/$REPO/release/install.sh" "$TMP/install.sh"; HERE="$TMP"
-    get "https://raw.githubusercontent.com/$REPO/release/SHA256SUMS" "$TMP/sums"
+    own "traverse-linux-$ARCH" "$prog"
+    own install.sh "$TMP/install.sh"; HERE="$TMP"
+    own SHA256SUMS "$TMP/sums"
     [ "$(awk -v f="traverse-linux-$ARCH" '$2==f{print $1}' "$TMP/sums")" = "$(sha256sum "$prog" | cut -d' ' -f1)" ] || die "the Traverse download is damaged; run this again"
   fi
   fetch_core
   install -m 755 "$prog" "$APP/traverse"
   [ "$HERE/install.sh" -ef "$APP/install.sh" ] || install -m 755 "$HERE/install.sh" "$APP/install.sh"
+  if [ -n "$TOKEN" ]; then (umask 077; printf '%s' "$TOKEN" > "$APP/token.new"); mv "$APP/token.new" "$APP/token"; fi # for "traverse update"
   ln -sf "$APP/traverse" /usr/local/bin/traverse
 
   cat > "$UNIT" <<U
@@ -139,7 +148,7 @@ do_uninstall() {
 
 case "${1:-install}" in
   update) # the newest installer keeps this server's role, users and settings
-    need; get "https://raw.githubusercontent.com/$REPO/release/install.sh" "$TMP/new.sh"; bash "$TMP/new.sh" ;;
+    need; own install.sh "$TMP/new.sh"; TRAVERSE_TOKEN="$TOKEN" bash "$TMP/new.sh" ;;
   uninstall) do_uninstall ;;
   location) do_install "$@" ;;
   install) shift || true; do_install "$@" ;;
