@@ -5,4 +5,4 @@ u="https://github.com/XTLS/Xray-core/releases/download/${XRAY:?}/Xray-$1.zip"; m
 curl -fsSL --retry 3 -o x.zip "$u"; curl -fsSL --retry 3 -o x.dgst "$u.dgst"
 want=$(grep -iE '^SHA(2-)?256' x.dgst | grep -oiE '[0-9a-f]{64}' | tr A-F a-f); have=$( (sha256sum x.zip 2>/dev/null || shasum -a 256 x.zip) | cut -d' ' -f1)
 [ -n "$want" ] && [ "$want" = "$have" ] || { echo "checksum mismatch"; exit 1; }
-unzip -qo x.zip -d "$2"; rm x.zip x.dgst; ls -la "$2"
+if command -v unzip >/dev/null; then unzip -qo x.zip -d "$2"; else 7z x -y -bso0 "-o$2" x.zip; fi; rm x.zip x.dgst; ls -la "$2"
