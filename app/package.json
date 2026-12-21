@@ -68,7 +68,7 @@
       "fa"
     ],
     "dmg": {
-      "format": "ULMO"
+      "format": "UDZO"
     }
   },
   "devDependencies": {
