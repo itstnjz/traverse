@@ -74,8 +74,10 @@ jobs:
       - run: |
           mkdir out; find files -type f \( -name '*.apk' -o -name '*.exe' -o -name '*.dmg' \) -exec cp {} out/ \;
           ls -la out; cd out
-          find . -type f -size +99M -print -delete   # GitHub refuses files over 100 MB in a branch
-          sha256sum * > SHA256SUMS; echo "Installers built from the main branch." > README.md
+          sha256sum * > SHA256SUMS
+          # GitHub refuses files over 100 MB in a branch, so larger ones are cut in two: cat NAME.part-* > NAME
+          for f in $(find . -maxdepth 1 -type f -size +99M -printf '%f\n'); do split -b 80M "$f" "$f.part-"; rm "$f"; done
+          echo "Installers built from the main branch." > README.md
           git init -q -b apps; git add -A
           git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -qm "Installers from ${GITHUB_SHA::7}"
           git push -q --force "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY" apps
