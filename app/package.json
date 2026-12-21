@@ -1,8 +1,9 @@
 {
   "name": "traverse-app",
   "productName": "Traverse",
-  "version": "1.0.0",
-  "private": true, "type": "module",
+  "version": "1.0.1",
+  "private": true,
+  "type": "module",
   "description": "Traverse client",
   "author": "Accountor.ac",
   "main": "electron/main.cjs",
@@ -42,7 +43,8 @@
     },
     "nsis": {
       "oneClick": true,
-      "perMachine": false
+      "perMachine": false,
+      "differentialPackage": false
     },
     "mac": {
       "target": [
@@ -55,23 +57,31 @@
         }
       ],
       "icon": "assets/icon.png",
-      "identity": "-", "hardenedRuntime": false,
+      "identity": "-",
+      "hardenedRuntime": false,
       "category": "public.app-category.utilities"
+    },
+    "compression": "maximum",
+    "electronLanguages": [
+      "en",
+      "en-US",
+      "fa"
+    ],
+    "dmg": {
+      "format": "ULMO"
     }
   },
-  "dependencies": {
+  "devDependencies": {
     "@capacitor/android": "^9.2.0",
+    "@capacitor/cli": "^8.7.1",
     "@capacitor/core": "^9.2.0",
     "@capacitor/ios": "^9.2.0",
     "@fontsource-variable/sora": "^5.3.1",
     "@fontsource-variable/vazirmatn": "^5.3.1",
     "country-flag-icons": "^1.6.20",
-    "preact": "^11.3.0"
-  },
-  "devDependencies": {
-    "@capacitor/cli": "^8.7.1",
     "electron": "^45.8.2",
     "electron-builder": "^26.18.0",
-    "esbuild": "^0.28.2"
+    "esbuild": "^0.28.2",
+    "preact": "^11.3.0"
   }
 }

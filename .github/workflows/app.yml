@@ -60,3 +60,21 @@ jobs:
       - run: xcodebuild -project ios/App/App.xcodeproj -scheme App -sdk iphonesimulator -configuration Release -derivedDataPath out CODE_SIGNING_ALLOWED=NO build | tail -30 && test -d out/Build/Products/Release-iphonesimulator/App.app
       - uses: actions/upload-artifact@v4
         with: { name: Traverse-Speed-web, path: app/www-test, if-no-files-found: error }
+  # Puts the finished installers on the "apps" branch, so they have plain download links.
+  publish:
+    needs: [android, desktop]
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    defaults: { run: { working-directory: . } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: files, pattern: Traverse-*, merge-multiple: true }
+      - run: |
+          mkdir out; find files -type f \( -name '*.apk' -o -name '*.exe' -o -name '*.dmg' \) -exec cp {} out/ \;
+          ls -la out; cd out
+          find . -type f -size +99M -print -delete   # GitHub refuses files over 100 MB in a branch
+          sha256sum * > SHA256SUMS; echo "Installers built from the main branch." > README.md
+          git init -q -b apps; git add -A
+          git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -qm "Installers from ${GITHUB_SHA::7}"
+          git push -q --force "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY" apps
