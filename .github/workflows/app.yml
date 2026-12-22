@@ -61,7 +61,7 @@ jobs:
         with: { name: "${{ matrix.name }}", path: "app/dist/*.exe\napp/dist/*.dmg", if-no-files-found: error }
   # The real iPhone app, compiled for devices but not signed. testflight.yml signs it and sends it to Apple.
   iphone:
-    runs-on: macos-26
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

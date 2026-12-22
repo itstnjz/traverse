@@ -6,7 +6,7 @@ concurrency: { group: testflight }
 defaults: { run: { working-directory: app, shell: bash } }
 jobs:
   testflight:
-    runs-on: macos-26
+    runs-on: macos-26-intel
     steps:
       - name: Check the Apple keys
         working-directory: .
