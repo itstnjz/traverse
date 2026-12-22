@@ -5,14 +5,22 @@ One interface, four apps. A person pastes their subscription link once and every
 | | Connection | How it covers the device |
 | --- | --- | --- |
 | Android 7+ | Yes | Whole phone, through Android's VPN service |
-| Windows 10+ | Yes | Browsers and apps that follow the system proxy |
-| Mac | Yes | Browsers and apps that follow the system proxy |
+| Windows 10+ | Yes | Browsers and apps that follow the system proxy, or the whole computer |
+| Mac | Yes | Browsers and apps that follow the system proxy, or the whole computer |
 | iPhone, iOS 15+ | Yes | Whole phone, through iOS's VPN service |
 | Web | No VPN | Speed, upload, ping and jitter test only |
 
 **Finding a route.** `src/flux.js` tries sets of up to 16 doors (8 on iPhone, where a VPN gets about 50 MB of memory). The first set needs no testing: doors that worked lately, then the usual ports. While Xray sends a real request through each, the app searches for other open doors for the next set. The first door to answer wins, and Xray keeps measuring all 16 every 15 seconds and moves new connections to the quickest. "Connected" appears only after a real request has gone through.
 
+**Turbo.** An equal ping can hide very different speeds. After the first set answers, a short download runs through up to four kinds of route, one after the other, and the fastest carries the traffic over several connections at once (up to four ports of the same server, so websites always see one address). The result is kept for six hours. Turn it off to save about 30 MB each time.
+
 ## Settings
+
+**Protection** (Windows and Mac): *Protect the whole computer* carries every program, with name lookups, through Xray's tunnel. *Kill switch* keeps the internet blocked when the VPN drops, until it is back or you disconnect. Both need the small background helper in `helper`, which asks for administrator permission once. It listens only on this computer, accepts only signed requests from the app, and refuses any configuration that names a file, script or public port. On Android, use Android's own Always-on VPN and Block connections without VPN.
+
+**Split tunneling**: websites that always or never use the VPN (all platforms), and apps that skip it or are the only ones to use it (Android, and computers with the whole-computer mode).
+
+**Start**: connect when the app opens, and open the app when the computer starts.
 
 **Connection**: preferred route (fastest, direct REALITY, UDP or Cloudflare), opening Iranian sites directly, blocking ads, TCP instead of QUIC, splitting the TLS greeting and sharing connections (Mux) on Cloudflare routes. On computers: system proxy on or off, sharing with other devices on the network, and a fixed proxy port. On Android: a shortcut to Always-on VPN.
 
@@ -26,7 +34,7 @@ Changes made while connected reconnect at once.
 
 ## IKEv2 and OpenVPN
 
-When the panel has IKEv2 or OpenVPN, they appear in each country's list. IKEv2 connects through the device's own VPN: Android 11 or newer asks to allow it once, Windows asks for administrator permission once, and macOS asks you to approve a VPN profile in System Settings once. OpenVPN opens in the OpenVPN Connect app, with the user name and password shown to copy. On iPhone, the IKEv2 profile from the subscription page adds the VPN to Settings.
+When the panel has IKEv2 or OpenVPN, they appear in each country's list. IKEv2 connects through the device's own VPN: Android 11 or newer asks to allow it once, Windows asks for administrator permission once, and macOS asks you to install a VPN profile once. macOS gives apps like this one no way to switch IKEv2 on, so Traverse opens the VPN page of System Settings and notices when you switch it on there. OpenVPN opens in the OpenVPN Connect app, with the user name and password shown to copy. On iPhone, the IKEv2 profile from the subscription page adds the VPN to Settings.
 
 ## Get the installers
 
@@ -50,6 +58,10 @@ base64 -w0 traverse.jks     # paste as ANDROID_KEYSTORE; the password goes in AN
 [FREE-IPHONE.md](FREE-IPHONE.md) is the free way: a version that people sign with their own Apple ID. Xray runs inside it (`ios/App/Free`) and carries its built-in browser, not the whole phone.
 
 `www-test` is a speed test without a VPN. Host it anywhere with HTTPS, open it in Safari, then Share, Add to Home Screen.
+
+## Tests with real traffic
+
+`.github/workflows/real.yml` installs the real helper on Windows and Mac machines and sends their own traffic through a real Xray server (`test/whole.mjs`), and connects a real IKEv2 and OpenVPN client to the real panel on Linux (`../testdata/real/vpn.sh`).
 
 ## Work on it
 
