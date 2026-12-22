@@ -69,3 +69,23 @@ export function Mine({ list, set, toast }) {
     <Sheet open={open} close={() => setOpen(false)} title={t("Add configs")}><textarea class="ltr paste" rows="5" placeholder="vless://…" value={text} onInput={(e) => { setText(e.target.value); setErr(""); }} /><p class="err">{err}</p><div class="duo"><button class="btn soft" onClick={async () => { try { setText(((text ? text + "\n" : "") + (await bridge.clipboard())).trim()); } catch {} }}>{t("Paste")}</button><button class="btn" onClick={add}>{t("Add")}</button></div></Sheet></>;
 }
 export { countryOf };
+
+const copy = async (v, toast) => { try { await navigator.clipboard.writeText(v); } catch { const a = document.createElement("textarea"); a.value = v; document.body.append(a); a.select(); document.execCommand("copy"); a.remove(); } toast(t("Copied")); };
+/** OpenVPN runs in the OpenVPN Connect app: Traverse hands it the profile and shows the sign-in. */
+export function OvpnSheet({ s, close, toast }) {
+  const [busy, setBusy] = useState(false);
+  const open = async () => {
+    setBusy(true);
+    try {
+      if (!s.file) throw new Error(t("Download the OpenVPN file from your subscription page."));
+      const r = await bridge.fetchText(s.file); if (r.status !== 200) throw new Error(t("The file could not be downloaded. Try again."));
+      await bridge.openProfile((s.host + "-" + s.proto + ".ovpn").replace(/[^\w.-]/g, "_"), r.body);
+    } catch (e) { toast(e.message, 1); }
+    setBusy(false);
+  };
+  return <Sheet open={!!s} close={close} title={s?.kind || ""}>{s && <>
+    <p class="mute" style="margin-bottom:14px">{t("OpenVPN connects in the OpenVPN Connect app. Traverse opens it with this server; sign in with:")}</p>
+    <div class="card list"><div class="cfg"><span class="grow"><span class="mute small">{t("User name")}</span><br /><b class="ltr">{s.login}</b></span><button class="mini" onClick={() => copy(s.login, toast)}>{t("Copy")}</button></div><div class="cfg"><span class="grow"><span class="mute small">{t("Password")}</span><br /><b class="ltr">{s.pass}</b></span><button class="mini" onClick={() => copy(s.pass, toast)}>{t("Copy")}</button></div></div>
+    <button class="btn" style="margin-top:16px" disabled={busy || !bridge.openProfile} onClick={open}>{busy ? t("Opening") : t("Open in OpenVPN Connect")}</button>
+    <p class="mute small hint" style="margin-top:10px">{t("No OpenVPN Connect yet? Install it from Google Play, the App Store or openvpn.net first.")}</p></>}</Sheet>;
+}

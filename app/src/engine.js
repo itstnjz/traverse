@@ -63,6 +63,12 @@ export function parseLink(link) {
       if (at < 0 || !host) return null;
       r = { name: name || host, host, port };
       if (scheme === "flux") { r = parseFlux(u, q, id, name, host); if (!r) return null; }
+      // IKEv2 and OpenVPN run in the device's own VPN, not in Xray.
+      else if (scheme === "ikev2" || scheme === "openvpn") {
+        const [login, pass] = user.split(":").map(dec);
+        if (!login || !pass) return null;
+        r = scheme === "ikev2" ? { ...r, port: 500, kind: "IKEv2", native: "ikev2", login, pass, ca: q.ca || "", cn: q.cn || "" } : { ...r, kind: "OpenVPN " + (q.proto === "tcp" ? "TCP" : "UDP"), native: "openvpn", login, pass, file: q.file || "", proto: q.proto === "tcp" ? "tcp" : "udp" };
+      }
       else if (scheme === "vless") {
         const ss = stream(q, host); if (!ss) return null;
         const usr = { id, encryption: q.encryption || "none" }; if (q.flow) usr.flow = q.flow;

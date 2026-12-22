@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"math/big"
 	"net"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -773,3 +774,39 @@ func xmlEsc(s string) string {
 	return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", `"`, "&quot;").Replace(s)
 }
 func psEsc(s string) string { return strings.NewReplacer(`"`, "", "`", "", "$", "").Replace(s) }
+
+// nativeLinks describe IKEv2 and OpenVPN for the Traverse apps, which set them up in the device's own VPN
+// settings. Other apps never receive them.
+func (a *App) nativeLinks(u *User) (out []string) {
+	s, base := a.st.Settings(), a.subURL(u)
+	ca, err := readCert(s.VPNCA)
+	if err != nil {
+		return nil
+	}
+	login, pass := vpnLogins(a.st.Users())[u.ID], vpnPass(u)
+	for _, f := range a.vpnFiles(u) {
+		for _, x := range f["files"].([]M) {
+			file := x["file"].(string)
+			var sid, iid int64
+			fmt.Sscanf(strings.TrimSuffix(file, filepath.Ext(file)), "%d-%d", &sid, &iid)
+			in, err := a.st.Inbound(iid)
+			if err != nil {
+				continue
+			}
+			name := url.PathEscape(f["name"].(string))
+			who := url.UserPassword(login, pass).String()
+			switch {
+			case in.Kind == "ikev2" && filepath.Ext(file) == ".mobileconfig":
+				q := url.Values{"ca": {base64.RawURLEncoding.EncodeToString(ca.Raw)}, "cn": {ca.Subject.CommonName}}
+				out = append(out, "ikev2://"+who+"@"+f["addr"].(string)+"?"+q.Encode()+"#"+name)
+			case filepath.Ext(file) == ".ovpn":
+				q := url.Values{"proto": {strings.TrimPrefix(in.Kind, "openvpn-")}}
+				if base != "" {
+					q.Set("file", base+"/"+file)
+				}
+				out = append(out, "openvpn://"+who+"@"+net.JoinHostPort(f["addr"].(string), strconv.Itoa(in.Port))+"?"+q.Encode()+"#"+name)
+			}
+		}
+	}
+	return
+}

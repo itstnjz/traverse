@@ -49,6 +49,9 @@ const api = {
   theme(dark, mode) { const m = { auto: "system", light: "light", dark: "dark" }[mode]; if (!m) return; nativeTheme.themeSource = m; fs.writeFileSync(file("theme.json"), JSON.stringify(m)); win?.setBackgroundColor(dark ? "#080d18" : "#f7fafd"); },
   openUrl(u) { if (/^https:\/\//.test(u)) shell.openExternal(u); },
 };
+const native = require("./native.cjs")(app.getPath("userData"), (m) => win?.webContents.send("t:native", m));
+Object.assign(api, { ikev2Start: async (s) => { await halt(); return native.ikev2Start(s); }, ikev2Stop: () => native.ikev2Stop(), ikev2Status: () => native.ikev2Status(), openProfile: (n, t) => native.openProfile(n, t) });
+app.on("before-quit", () => { native.ikev2Stop(); });
 for (const k in api) ipcMain.handle("t:" + k, (e, ...a) => { if (e.senderFrame?.url.startsWith("file:")) return api[k](...a); throw new Error("refused"); });
 
 app.whenReady().then(async () => {

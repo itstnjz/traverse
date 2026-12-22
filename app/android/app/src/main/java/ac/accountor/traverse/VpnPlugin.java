@@ -150,6 +150,73 @@ public class VpnPlugin extends Plugin {
         }
     }
 
+    // IKEv2 runs in Android's own VPN (Android 11 and newer). Android asks the person once to allow it.
+    @PluginMethod
+    public void ikev2Start(PluginCall call) {
+        if (Build.VERSION.SDK_INT < 30) {
+            call.reject("IKEv2 in the app needs Android 11 or newer. Use the strongSwan app with the file from your subscription page.", "OLD");
+            return;
+        }
+        try {
+            getContext().stopService(new Intent(getContext(), TunnelService.class));
+            byte[] der = android.util.Base64.decode(call.getString("ca", ""), android.util.Base64.URL_SAFE | android.util.Base64.NO_WRAP | android.util.Base64.NO_PADDING);
+            java.security.cert.X509Certificate ca = (java.security.cert.X509Certificate) java.security.cert.CertificateFactory.getInstance("X.509").generateCertificate(new java.io.ByteArrayInputStream(der));
+            String host = call.getString("host"), login = call.getString("login");
+            android.net.Ikev2VpnProfile p = new android.net.Ikev2VpnProfile.Builder(host, login).setAuthUsernamePassword(login, call.getString("pass"), ca).setMaxMtu(1360).build();
+            android.net.VpnManager vm = (android.net.VpnManager) getContext().getSystemService(Context.VPN_MANAGEMENT_SERVICE);
+            Intent ask = vm.provisionVpnProfile(p);
+            if (ask != null) startActivityForResult(call, ask, "ikeAllowed");
+            else ikeGo(call);
+        } catch (Exception e) {
+            call.reject(String.valueOf(e.getMessage()));
+        }
+    }
+
+    @ActivityCallback
+    private void ikeAllowed(PluginCall call, ActivityResult r) {
+        if (call == null) return;
+        if (r.getResultCode() == Activity.RESULT_OK) ikeGo(call);
+        else call.reject("Allow the VPN request to connect", "DENIED");
+    }
+
+    private void ikeGo(PluginCall call) {
+        try {
+            ((android.net.VpnManager) getContext().getSystemService(Context.VPN_MANAGEMENT_SERVICE)).startProvisionedVpnProfile();
+            call.resolve();
+        } catch (Exception e) {
+            call.reject(String.valueOf(e.getMessage()));
+        }
+    }
+
+    @PluginMethod
+    public void ikev2Stop(PluginCall call) {
+        if (Build.VERSION.SDK_INT >= 30) try { ((android.net.VpnManager) getContext().getSystemService(Context.VPN_MANAGEMENT_SERVICE)).stopProvisionedVpnProfile(); } catch (Exception ignored) { }
+        call.resolve();
+    }
+
+    /** Whether a VPN is carrying the phone's traffic. */
+    @PluginMethod
+    public void ikev2Status(PluginCall call) {
+        android.net.ConnectivityManager cm = (android.net.ConnectivityManager) getContext().getSystemService(Context.CONNECTIVITY_SERVICE);
+        android.net.NetworkCapabilities c = cm.getNetworkCapabilities(cm.getActiveNetwork());
+        call.resolve(new JSObject().put("connected", c != null && c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN)));
+    }
+
+    /** Hands an OpenVPN profile to the OpenVPN app. */
+    @PluginMethod
+    public void openProfile(PluginCall call) {
+        try {
+            java.io.File f = new java.io.File(getContext().getCacheDir(), call.getString("name", "traverse.ovpn"));
+            java.nio.file.Files.write(f.toPath(), call.getString("text", "").getBytes("UTF-8"));
+            Uri u = androidx.core.content.FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".fileprovider", f);
+            Intent i = new Intent(Intent.ACTION_VIEW).setDataAndType(u, "application/x-openvpn-profile").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            getActivity().startActivity(Intent.createChooser(i, "OpenVPN"));
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("Install OpenVPN Connect from Google Play first", "NOAPP");
+        }
+    }
+
     @PluginMethod
     public void start(PluginCall call) {
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(getContext(), Manifest.permission.POST_NOTIFICATIONS) != 0)

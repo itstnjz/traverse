@@ -2,7 +2,7 @@ import { h, render, Fragment } from "preact";
 import { useEffect, useRef, useState, useCallback } from "preact/hooks";
 import { bridge } from "./bridge.js";
 import { parseSubscription, parseLink, groups, skey, buildConfig, readMetrics, preferRoute, DEFAULTS } from "./engine.js";
-import { Toggle, Row, ConnSheet, DnsSheet, AppsSheet, Mine, summary } from "./settings.jsx";
+import { Toggle, Row, ConnSheet, DnsSheet, AppsSheet, Mine, summary, OvpnSheet } from "./settings.jsx";
 import { tries, learn, settle } from "./flux.js";
 import { startSky } from "./sky.js";
 import { mode, setTheme, onTheme } from "./theme.js";
@@ -19,7 +19,7 @@ async function fetchSub(url) {
   const s = parseSubscription(r.body, r.headers); if (!s.servers.length) throw new Error(t("This link has no usable servers. The subscription may have ended."));
   return { ...s, url, at: Date.now() };
 }
-const routeName = (d) => (!d ? "" : d.route === "cdn" ? "Cloudflare" : t(d.bridge ? "Bridge, port {0}" : d.route === "udp" ? "UDP, port {0}" : "Direct, port {0}", d.port));
+const routeName = (d) => (!d ? "" : d.route === "ikev2" ? "IKEv2" : d.route === "cdn" ? "Cloudflare" : t(d.bridge ? "Bridge, port {0}" : d.route === "udp" ? "UDP, port {0}" : "Direct, port {0}", d.port));
 
 function Home({ cls, st, seek, stat, route, since, err, toggle, shown, children }) {
   const cv = useRef(), pw = useRef(), sky = useRef(), [, tick] = useState(0);
@@ -30,7 +30,7 @@ function Home({ cls, st, seek, stat, route, since, err, toggle, shown, children 
   return <div class={cls + " home"}><canvas ref={cv} aria-hidden="true" /><div class="bar"><Logo /></div><div class="sky" />
     <div class="base"><button ref={pw} class={"power " + st} onClick={toggle} aria-pressed={st === "on"} aria-label={t(st === "on" || st === "connecting" ? "Disconnect" : "Connect")}><span class="orbit" /><I n="power" /></button>
       <div class="info" role="status"><h1 key={st + lang}>{t(word)}</h1><p>{line}</p></div>
-      <div class={"rates" + (st === "on" ? "" : " hid")} aria-hidden={st !== "on"}><span><I n="down" /><b><Num v={stat.down} f={mbps} /></b></span><span><I n="up" /><b><Num v={stat.up} f={mbps} /></b> Mbps</span><span>{routeName(route)}</span></div>{children}</div></div>;
+      <div class={"rates" + (st === "on" ? "" : " hid")} aria-hidden={st !== "on"}>{route?.route !== "ikev2" && <><span><I n="down" /><b><Num v={stat.down} f={mbps} /></b></span><span><I n="up" /><b><Num v={stat.up} f={mbps} /></b> Mbps</span></>}<span>{routeName(route)}</span></div>{children}</div></div>;
 }
 const TABS = [["globe", "Locations"], ["home", "Home"], ["gear", "Settings"], ["speed", "Speed"]], HOME = 1;
 
@@ -42,7 +42,7 @@ function App() {
   const all = sub ? [...sub.servers, ...(sub.mine || []).map(parseLink).filter(Boolean)] : [], gs = groups(all), cur = sel === "auto" || gs.some((g) => g.code === sel) || all.some((s) => skey(s) === sel) ? sel : "auto", code = cur.split("|")[0], one = cur.includes("|") ? all.find((s) => skey(s) === cur) : null;
   const put = (s) => { setSub(s); save("sub", s); };
   const test = useCallback(async (s = sub) => {
-    if (!s) return; setBusy(true); s = { servers: [...s.servers, ...(s.mine || []).map(parseLink).filter(Boolean)] };
+    if (!s) return; setBusy(true); s = { servers: [...s.servers, ...(s.mine || []).map(parseLink).filter(Boolean)].filter((x) => !x.native) };
     // A server counts as reachable if any of its direct ports opens.
     const l = s.servers.flatMap((x) => (x.doors ? x.doors.filter((d) => d.route === "tcp").slice(0, 3) : [x]).map((d) => ({ host: d.host, port: d.port, udp: !!d.udp, c: x.country || "??", more: !!x.doors })));
     try { const r = await bridge.ping(l.map(({ host, port, udp }) => ({ host, port, udp }))), o = {}; l.forEach(({ c, udp, more }, i) => { const v = r[i]; if (v > 0) o[c] = o[c] > 0 ? Math.min(o[c], v) : v; else if (!udp && !more && !(c in o)) o[c] = -1; }); setPings(o); } catch {}
@@ -55,15 +55,32 @@ function App() {
   useEffect(() => {
     if (!sub) return; test(); if (sub.url) update(true); // new servers and protocols from the panel appear at once
     bridge.status().then((x) => { if (x.running) { used.current = load("used", []); setSince(x.since || Date.now()); setSt("on"); } });
+    bridge.onNative?.((m) => m === "approve" && toast(t("Approve Traverse VPN in System Settings, then come back here")));
     bridge.onChange((x) => { if (!x.running && S.current.st === "on") { setSt(x.error ? "error" : "off"); setErr(""); } });
     bridge.back(() => { S.current.sheet ? closeRef.current() : S.current.ask ? setAsk("") : S.current.page !== HOME ? setP(HOME) : bridge.exit(); });
   }, [!!sub]);
   const metrics = async () => { try { return readMetrics(await bridge.metrics()); } catch { return null; } };
-  const disconnect = async () => { run.current++; setSt("off"); setStat({ up: 0, down: 0, best: -1 }); await bridge.stop(); };
+  const nat = useRef(null), [ovpn, setOvpn] = useState(null);
+  const stopNative = async () => { if (nat.current) { nat.current = null; await bridge.ikev2?.stop().catch(() => {}); } };
+  const disconnect = async () => { run.current++; setSt("off"); setStat({ up: 0, down: 0, best: -1 }); await stopNative(); await bridge.stop(); };
+  /** IKEv2 runs in the device's own VPN; OpenVPN opens in the OpenVPN app. */
+  const connectNative = async (s) => {
+    if (s.native === "openvpn") return setOvpn(s);
+    if (!bridge.ikev2) return toast(t("IKEv2 is not available on this device"), 1);
+    const id = ++run.current, live = () => run.current === id; setSt("connecting"); setSeek(1); setErr(""); setStat({ up: 0, down: 0, best: -1 });
+    try {
+      await bridge.stop().catch(() => {}); await bridge.ikev2.start(s); if (!live()) return;
+      nat.current = s; used.current = [{ c: s.country || "??", route: "ikev2", port: 500 }]; save("used", []);
+      setStat({ up: 0, down: 0, best: 0 }); setSince(Date.now()); setSt("on"); navigator.vibrate?.(18);
+    } catch (e) { if (live()) { setErr(e.message); setSt("error"); } }
+  };
   /** Goes through sets of doors until one carries a real request. After a drop it keeps looking until told to stop. */
   const connect = async (to = cur, o = opt, lost = false) => {
+    const pick = to.includes("|") ? all.filter((s) => skey(s) === to) : null, c = to.split("|")[0], base = to === "auto" ? all : pick?.length ? pick : gs.find((g) => g.code === c).list, xr = base.filter((s) => !s.native);
+    if (!xr.length && base.length) return connectNative(base[0]);
+    await stopNative();
     const id = ++run.current, live = () => run.current === id; setSt("connecting"); setSeek(lost ? 2 : 1); setErr(""); setStat({ up: 0, down: 0, best: -1 }); prev.current = null;
-    const pick = to.includes("|") ? all.filter((s) => skey(s) === to) : null, c = to.split("|")[0], servers = preferRoute(to === "auto" ? all : pick?.length ? pick : gs.find((g) => g.code === c).list, o.route), title = to === "auto" ? t("Fastest location") : country(c) + (pick?.length ? " · " + pick[0].kind : "");
+    const servers = preferRoute(xr, o.route), title = to === "auto" ? t("Fastest location") : country(c) + (pick?.length ? " · " + pick[0].kind : "");
     let geo = o.ads || o.bypass, why = "";
     const attempt = async (doors, wait, backup = []) => {
       const start = async () => bridge.start(buildConfig(doors, { ...o, platform: bridge.platform, ports: await bridge.ports(o.port), geo, backup }), title, o);
@@ -96,6 +113,10 @@ function App() {
   };
   useEffect(() => {
     if (st !== "on") return; let off = false, dead = 0;
+    if (nat.current) { // the device's own VPN: only watch whether it is still up
+      (async () => { let miss = 0; while (!off) { await sleep(3000); if (off) return; miss = (await bridge.ikev2.status().catch(() => true)) ? 0 : miss + 1; if (miss >= 2 && !off) { nat.current = null; setSt("off"); return; } } })();
+      return () => { off = true; };
+    }
     (async () => { while (!off) { { const m = await metrics(), n = performance.now(), p = prev.current; if (m && !off) {
       if (p) { const s = (n - p.n) / 1000; setStat({ up: (Math.max(0, m.up - p.up) * 8) / s / 1e6, down: (Math.max(0, m.down - p.down) * 8) / s / 1e6, best: m.best }); }
       prev.current = { ...m, n }; dead = m.best < 0 && !(p && m.down - p.down > 2000) ? dead || n : 0;
@@ -125,6 +146,7 @@ function App() {
     <div class={cls(3)}><Speed on={page === 3} label={() => (st === "on" ? t("Through {0}", country(real)) : t("Without VPN"))} before={() => bridge.testRoute(st === "on")} after={() => bridge.testRoute(false)} /></div>
   </div><Tabs list={TABS} on={page} set={setP} /></div>
   <ConnSheet open={sheet === "conn"} close={closeSheet} o={opt} set={option} /><DnsSheet open={sheet === "dns"} close={closeSheet} o={opt} set={option} /><AppsSheet open={sheet === "apps"} close={closeSheet} o={opt} set={option} />
+  <OvpnSheet s={ovpn} close={() => setOvpn(null)} toast={toast} />
   <Sheet open={!!ask} close={() => setAsk("")} title={ask === "replace" ? t("Replace link") : t("Remove this subscription?")}><p class="mute" style="margin-bottom:20px">{t("You will need a subscription link to connect again.")}</p><div class="duo"><button class="btn soft" onClick={() => setAsk("")}>{t("Cancel")}</button><button class={"btn" + (ask === "replace" ? "" : " red")} onClick={async () => { setAsk(""); if (st !== "off") await disconnect(); setPings({}); setP(HOME); put(null); }}>{ask === "replace" ? t("Continue") : t("Remove")}</button></div></Sheet>
   {msg && <div class={"toast" + (msg.bad ? " bad" : "")} key={msg.k} role="status">{msg.m}</div>}</>;
 }

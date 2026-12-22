@@ -23,6 +23,10 @@ One interface, four apps. A person pastes their subscription link once and every
 
 Changes made while connected reconnect at once.
 
+## IKEv2 and OpenVPN
+
+When the panel has IKEv2 or OpenVPN, they appear in each country's list. IKEv2 connects through the device's own VPN: Android 11 or newer asks to allow it once, Windows asks for administrator permission once, and macOS asks you to approve a VPN profile in System Settings once. OpenVPN opens in the OpenVPN Connect app, with the user name and password shown to copy. On iPhone, the IKEv2 profile from the subscription page adds the VPN to Settings.
+
 ## Get the installers
 
 GitHub builds them on every change and puts them on the [`apps` branch](https://github.com/itstnjz/traverse/tree/apps): [Traverse.apk](https://raw.githubusercontent.com/itstnjz/traverse/apps/Traverse.apk) and [Traverse-mac-arm64.dmg](https://raw.githubusercontent.com/itstnjz/traverse/apps/Traverse-mac-arm64.dmg). The Windows and Intel Mac installers are over GitHub's 100 MB file limit, so they are there in parts (`cat NAME.part-* > NAME`), and whole under **Actions**, newest run, **Artifacts** (sign in first).

@@ -83,3 +83,10 @@ test("DNS and connection options", () => {
   assert.equal(buildConfig([srv.doors[0]], { platform: "android", ports: [1, 2], lan: true }).inbounds[0].listen, "127.0.0.1");
   assert.deepEqual(preferRoute([srv], "udp")[0].doors.map((d) => d.route), ["udp", "udp"]); assert.equal(preferRoute([srv], "auto")[0], srv);
 });
+
+test("IKEv2 and OpenVPN entries", () => {
+  const k = parseLink("ikev2://sara-m:ab%3Acd@9.9.9.9?ca=MIIB_-x&cn=A+VPN#" + encodeURIComponent("Accountor.ac | DE 🇩🇪")), o = parseLink("openvpn://sara:pw@9.9.9.9:1194?proto=tcp&file=https%3A%2F%2Fx.com%2Fs%2Ft%2F1-2.ovpn#n");
+  assert.deepEqual([k.native, k.login, k.pass, k.ca, k.cn, k.country, k.port], ["ikev2", "sara-m", "ab:cd", "MIIB_-x", "A VPN", "DE", 500]);
+  assert.deepEqual([o.native, o.kind, o.port, o.file], ["openvpn", "OpenVPN TCP", 1194, "https://x.com/s/t/1-2.ovpn"]); assert.equal(o.out, undefined);
+  assert.equal(parseLink("ikev2://nopass@1.2.3.4#x"), null);
+});

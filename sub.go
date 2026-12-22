@@ -377,7 +377,8 @@ func (a *App) serveSub(w http.ResponseWriter, r *http.Request) {
 	h.Set("Subscription-Userinfo", info)
 	h.Set("Profile-Update-Interval", strconv.Itoa(s.SubHours))
 	h.Set("Profile-Title", "base64:"+base64.StdEncoding.EncodeToString([]byte(render(s.SubName, s, u, nil, ""))))
-	if strings.HasPrefix(ua, "traverse/2") && len(l) > 0 {
+	app := strings.HasPrefix(ua, "traverse/2")
+	if app {
 		f, l = "traverse", a.endpoints(u, true)
 	}
 	switch f {
@@ -395,6 +396,9 @@ func (a *App) serveSub(w http.ResponseWriter, r *http.Request) {
 			} else {
 				links = append(links, e.Link())
 			}
+		}
+		if app {
+			links = append(links, a.nativeLinks(u)...)
 		}
 		h.Set("Content-Type", "text/plain; charset=utf-8")
 		fmt.Fprint(w, base64.StdEncoding.EncodeToString([]byte(strings.Join(links, "\n"))))

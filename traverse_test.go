@@ -776,6 +776,10 @@ func TestVPN(t *testing.T) {
 			}
 		}
 	}
+	nl := a.nativeLinks(u)
+	if len(nl) != 3 || !strings.HasPrefix(nl[0], "ikev2://sara-m:"+vpnPass(u)+"@9.9.9.9?") || !strings.Contains(nl[1]+nl[2], "proto=tcp") {
+		t.Fatal(nl)
+	}
 	if _, _, _, ok := a.vpnFile(off, "0-1.ovpn"); ok {
 		t.Fatal("a turned-off user downloads a profile")
 	}
