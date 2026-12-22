@@ -18,13 +18,6 @@ let code = 1;
 try {
   assert.match(await get(IP), /ip=/, "internet before"); assert.equal(await helper.ready(), false);
   let t = Date.now(); await helper.install(); console.log("ok   helper installed in", Date.now() - t, "ms"); assert.ok(await helper.ready(), "and stays installed");
-  if (process.env.DEBUG_MAC) for (const kill of [false, true]) {
-    const c = conf(); c.log.loglevel = "info"; await helper.call("start", { config: c, kill }); await wait(5000);
-    console.log("---- kill", kill, "log:\n" + (await helper.call("status")).log.split("\n").filter((l) => /process|direct|iface|interface|fail/i.test(l)).slice(-25).join("\n"));
-    for (const a of [["-rn", "-f", "inet"]]) console.log(execFileSync("netstat", a).toString().split("\n").filter((l) => /default|\/[12] |utun|^1 |^0\/|128/.test(l)).slice(0, 20).join("\n"));
-    console.log(await get(IP).then((x) => x.slice(0, 80)), "ping outside", await helper.call("ping", [{ host: "1.1.1.1", port: 443 }]));
-    for (const i of ["1.1.1.1"]) { console.log(execFileSync("route", ["-n", "get", "-ifscope", "en0", i]).toString()); }
-  }
   await helper.call("start", { config: conf(), kill: true, dns: "1.1.1.1" }); await alive(); await wait(1500);
   let n = seen(), r = await get(IP); assert.match(r, /ip=/, "an ordinary program reaches the internet: " + r); assert.ok(seen() > n, "through the server"); console.log("ok   whole computer goes through the server");
   n = seen(); r = await get(SITE); assert.match(r, /ip=/, "names work: " + r); assert.ok(fs.readFileSync(W + "/access", "utf8").includes("speed.cloudflare.com") || seen() > n); console.log("ok   websites open by name");

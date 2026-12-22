@@ -1,6 +1,6 @@
 name: Real traffic tests
 on:
-  push: { branches: [main, pro], paths: ["app/helper/**", "app/electron/**", "app/src/engine.js", "app/test/whole.mjs", "vpn.go", "testdata/real/**", ".github/workflows/real.yml"] }
+  push: { branches: [main], paths: ["app/helper/**", "app/electron/**", "app/src/engine.js", "app/test/whole.mjs", "vpn.go", "testdata/real/**", ".github/workflows/real.yml"] }
   workflow_dispatch:
 permissions: { contents: read }
 env: { XRAY: v26.10.31, ELECTRON_SKIP_BINARY_DOWNLOAD: 1 }
@@ -18,7 +18,7 @@ jobs:
         with: { go-version: "1.24", cache: false }
       - run: |
           cd app; bash scripts/xray.sh ${{ matrix.x }} bin/t; bash scripts/helper.sh ${{ matrix.go }} ${{ matrix.arch }} bin/t
-          [ "$RUNNER_OS" = macOS ] && export DEBUG_MAC=1; TRAVERSE_SUDO=1 node test/whole.mjs bin/t
+          TRAVERSE_SUDO=1 node test/whole.mjs bin/t
   vpn:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
