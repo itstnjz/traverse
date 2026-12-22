@@ -1,9 +1,9 @@
 import { h, render, Fragment } from "preact";
 import { useEffect, useRef, useState, useCallback } from "preact/hooks";
 import { bridge } from "./bridge.js";
-import { parseSubscription, parseLink, groups, skey, buildConfig, readMetrics, preferRoute, DEFAULTS } from "./engine.js";
-import { Toggle, Row, ConnSheet, DnsSheet, AppsSheet, Mine, summary, OvpnSheet, DataSheet } from "./settings.jsx";
-import { tries, learn, settle } from "./flux.js";
+import { parseSubscription, parseLink, groups, skey, buildConfig, readMetrics, preferRoute, DEFAULTS, dnsIp } from "./engine.js";
+import { Toggle, Row, ConnSheet, DnsSheet, AppsSheet, Mine, summary, OvpnSheet, DataSheet, SitesSheet } from "./settings.jsx";
+import { tries, learn, settle, settleBySpeed, racers, keyOf } from "./flux.js";
 import { startSky } from "./sky.js";
 import { mode, setTheme, onTheme } from "./theme.js";
 import { t, N, lang, setLang, load, save, country, size, mbps } from "./i18n.js";
@@ -26,7 +26,7 @@ function Home({ cls, st, seek, stat, route, since, err, toggle, shown, children 
   useEffect(() => { const b = (sky.current = startSky(cv.current)), put = () => { const c = cv.current.getBoundingClientRect(), p = pw.current.getBoundingClientRect(); if (p.width) b.place(p.left - c.left + p.width / 2, p.top - c.top + p.height / 2, pw.current.offsetWidth / 2); }, ro = new ResizeObserver(put); ro.observe(cv.current); ro.observe(pw.current.parentElement); put(); return () => { ro.disconnect(); b.stop(); }; }, []);
   useEffect(() => sky.current.set(st, Math.min(1, Math.log10(1 + stat.down) / 2.4)), [st, stat.down]);
   useEffect(() => { if (st !== "on" || !shown) return; const i = setInterval(() => tick(Date.now()), 1000); return () => clearInterval(i); }, [st, shown]);
-  const word = { on: "Connected", connecting: "Connecting", error: "Could not connect", off: "Not connected" }[st], line = st === "on" ? <span class="ltr">{clock(Math.max(0, Math.round((Date.now() - since) / 1000)))}</span> : st === "connecting" ? t(seek > 1 ? "Looking for another open route" : "Finding the fastest route") : st === "error" ? err || t("Try another location, or check your internet.") : t("Tap to connect");
+  const word = { on: "Connected", connecting: "Connecting", error: "Could not connect", off: "Not connected" }[st], line = st === "on" ? <span class="ltr">{clock(Math.max(0, Math.round((Date.now() - since) / 1000)))}</span> : st === "connecting" ? t(seek < 0 ? "Measuring the speed of each route" : seek > 1 ? "Looking for another open route" : "Finding the fastest route") : st === "error" ? err || t("Try another location, or check your internet.") : t("Tap to connect");
   return <div class={cls + " home"}><canvas ref={cv} aria-hidden="true" /><div class="bar"><Logo /></div><div class="sky" />
     <div class="base"><button ref={pw} class={"power " + st} onClick={toggle} aria-pressed={st === "on"} aria-label={t(st === "on" || st === "connecting" ? "Disconnect" : "Connect")}><span class="orbit" /><I n="power" /></button>
       <div class="info" role="status"><h1 key={st + lang}>{t(word)}</h1><p>{line}</p></div>
@@ -38,7 +38,7 @@ function App() {
   const [sub, setSub] = useState(load("sub", null)), [page, setP] = useState(HOME), [sel, setSel] = useState(load("sel", "auto")), [st, setSt] = useState("off"), [seek, setSeek] = useState(0), [err, setErr] = useState(""), [since, setSince] = useState(0), [stat, setStat] = useState({ up: 0, down: 0, best: -1 }), [pings, setPings] = useState({}), [busy, setBusy] = useState(false), [opt, setOpt] = useState({ ...DEFAULTS, ...load("opt", {}) }), [sheet, setSheet] = useState(""), changed = useRef(false), [msg, setMsg] = useState(null), [ask, setAsk] = useState(""), [, force] = useState(0), [upd, setUpd] = useState(false);
   const run = useRef(0), used = useRef([]), prev = useRef(null), S = useRef({}); S.current = { st, page, ask, sheet }; const closeRef = useRef();
   document.documentElement.lang = lang; document.documentElement.dir = lang === "fa" ? "rtl" : "ltr";
-  const toast = (m, bad) => { const k = Math.random(); setMsg({ m, bad, k }); setTimeout(() => setMsg((x) => (x?.k === k ? null : x)), 3600); };
+  const toast = (m, bad, ms = 3600) => { const k = Math.random(); setMsg({ m, bad, k }); setTimeout(() => setMsg((x) => (x?.k === k ? null : x)), ms); };
   const all = sub ? [...sub.servers, ...(sub.mine || []).map(parseLink).filter(Boolean)] : [], gs = groups(all), cur = sel === "auto" || gs.some((g) => g.code === sel) || all.some((s) => skey(s) === sel) ? sel : "auto", code = cur.split("|")[0], one = cur.includes("|") ? all.find((s) => skey(s) === cur) : null;
   const put = (s) => { setSub(s); save("sub", s); };
   const test = useCallback(async (s = sub) => {
@@ -54,9 +54,9 @@ function App() {
   useEffect(() => onTheme((d, m) => bridge.theme?.(d, m)), []);
   useEffect(() => {
     if (!sub) return; test(); if (sub.url) update(true); // new servers and protocols from the panel appear at once
-    bridge.status().then((x) => { if (x.running) { used.current = load("used", []); setSince(x.since || Date.now()); setSt("on"); } });
-    bridge.onNative?.((m) => m === "approve" && toast(t("Approve Traverse VPN in System Settings, then come back here")));
-    bridge.onChange((x) => { if (!x.running && S.current.st === "on") { setSt(x.error ? "error" : "off"); setErr(""); } });
+    bridge.status().then((x) => { if (!x.running && load("opt", {}).auto) return S.current.connect(); if (x.running) { used.current = load("used", []); setSince(x.since || Date.now()); setSt("on"); } });
+    bridge.onNative?.((m) => { const s = { approve: "Install the Traverse VPN profile in System Settings. This is needed once.", switch: "Switch on Traverse in the VPN list. This app notices by itself.", switchoff: "Switch off Traverse in the VPN list", helper: "Allow Traverse once, to protect the whole computer" }[m]; if (s) toast(t(s), 0, 9000); });
+    bridge.onChange((x) => { if (!x.running && x.error && S.current.st === "on") return S.current.connect(undefined, undefined, true); if (!x.running && S.current.st === "on") { setSt(x.error ? "error" : "off"); setErr(""); } });
     bridge.back(() => { S.current.sheet ? closeRef.current() : S.current.ask ? setAsk("") : S.current.page !== HOME ? setP(HOME) : bridge.exit(); });
   }, [!!sub]);
   const metrics = async () => { try { return readMetrics(await bridge.metrics()); } catch { return null; } };
@@ -83,8 +83,9 @@ function App() {
     const id = ++run.current, live = () => run.current === id; setSt("connecting"); setSeek(lost ? 2 : 1); setErr(""); setStat({ up: 0, down: 0, best: -1 }); prev.current = null;
     const servers = preferRoute(xr, o.route), title = to === "auto" ? t("Fastest location") : country(c) + (pick?.length ? " · " + pick[0].kind : "");
     let geo = o.ads || o.bypass, why = "";
-    const attempt = async (doors, wait, backup = []) => {
-      const start = async () => bridge.start(buildConfig(doors, { ...o, platform: bridge.platform, free: bridge.free, ports: await bridge.ports(o.port), geo, backup }), title, o);
+    const pass = Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2), turbo = o.turbo && !!bridge.race;
+    const attempt = async (doors, wait, backup = [], more = {}) => {
+      const start = async () => { const ports = await bridge.ports(o.port); return bridge.start(buildConfig(doors, { ...o, platform: bridge.platform, free: bridge.free, ports, geo, backup, ...more, race: more.race && ports[2] ? { port: ports[2], pass } : null }), title, { ...o, dnsIp: dnsIp(o) }); };
       try { await start(); } catch (e) { if (!live() || e.code === "DENIED" || !geo) throw e; geo = false; await start(); toast(t("Some lists could not be loaded, so ads and Iranian sites are handled normally.")); }
       for (const end = Date.now() + wait; live() && Date.now() < end; await sleep(250)) { const m = await metrics(); if (m && m.best >= 0) return m; }
       return null;
@@ -94,14 +95,21 @@ function App() {
         let n = 0;
         for await (const doors of tries(servers, { ping: bridge.ping, memory: load("doors", {}), pings, wide: bridge.platform === "ios" ? 8 : 16 })) {
           if (!live()) return; if (n++) setSeek(n);
-          let m = await attempt(doors, n === 1 ? 8000 : 10000); if (!live()) return;
+          let m = await attempt(doors, n === 1 ? 8000 : 10000, [], { race: turbo }); if (!live()) return;
           if (!m) continue;
           // Give the slower doors a moment to answer too, then keep only the fastest kind of route.
           await sleep(1500); m = (live() && (await metrics())) || m; if (!live()) return;
           save("doors", learn(load("doors", {}), doors, m.delays));
-          let keep = doors; const s = settle(doors, m.delays);
+          let keep = doors, s = settle(doors, m.delays);
+          if (turbo) {
+            // Turbo: a short download through each kind of route shows which is really the fastest. Remembered for a few hours.
+            const old = load("fast", {}), at = doors.findIndex((d, i) => m.delays[i] > 0 && Date.now() - (old[keyOf(d)]?.at || 0) < 216e5), l = racers(doors, m.delays); let v = {};
+            if (at >= 0 && !lost) v = { [at]: old[keyOf(doors[at])].v };
+            else if (l.length > 1) { setSeek(-1); const r = await bridge.race(pass, l.map((i) => "px-" + i)).catch(() => []); if (!live()) return; l.forEach((i, k) => (v[i] = r[k] || 0)); }
+            s = settleBySpeed(doors, m.delays, v); if (s.speed && at < 0) save("fast", { [keyOf(s.main[0])]: { v: s.speed, at: Date.now() } });
+          }
           if (s.main.length + s.backup.length < doors.length) {
-            const r = await attempt(s.main, 7000, s.backup); if (!live()) return;
+            const r = await attempt(s.main, 7000, s.backup, { lanes: turbo }); if (!live()) return;
             if (r) { keep = s.main; m = r; } else if (!(m = await attempt(doors, 9000))) continue;
           }
           used.current = keep.map(({ country: c, route, port, bridge: b }) => ({ c: c || "??", route, port, bridge: b })); save("used", used.current);
@@ -125,6 +133,7 @@ function App() {
     } } await sleep(document.hidden && !dead ? 5000 : 1000); } })();
     return () => { off = true; };
   }, [st]);
+  S.current.connect = connect;
   const choose = (c) => { setSel(c); save("sel", c); setP(HOME); if (c !== cur && (st === "on" || st === "connecting")) connect(c); };
   const option = (k) => (v) => { setOpt((p) => { const o = { ...p, [k]: v }; save("opt", o); return o; }); changed.current = true; }, again = () => force(Math.random());
   // Settings take effect at once: when a sheet closes after a change, a live connection is rebuilt with them.
@@ -135,10 +144,10 @@ function App() {
   const route = st === "on" && stat.best >= 0 ? used.current[stat.best] : null, real = cur === "auto" && route?.c ? route.c : cur, cls = (i) => "page " + (page === i ? "on" : i < page ? "l" : "r"), left = sub.expire ? Math.ceil((sub.expire * 1000 - Date.now()) / 864e5) : null, P = { gs, sel: code, one, st, pings, choose, cur };
   return <><div class="frame"><div class="stage">
     <Places cls={cls(0)} {...P} busy={busy || upd} test={() => { test(); update(true); }} />
-    <Home cls={cls(HOME)} {...{ st, seek, stat, route, since, err }} shown={page === HOME} toggle={() => (st === "on" || st === "connecting" ? disconnect() : connect())}><button class="proto" onClick={() => setSheet("proto")}><span class="mute">{t("Protocol")}</span><b>{one ? <><span class="ltr">{one.kind}</span>, {country(one.country || "??")}</> : t("Automatic")}</b><I n="next" c={lang === "fa" ? "flip" : ""} /></button>{bridge.free && <div class="browse"><button class={"btn" + (st === "on" ? "" : " soft")} disabled={st !== "on"} onClick={() => bridge.browse().catch((e) => toast(e.message, 1))}>{t("Open the browser")}</button></div>}<Rail {...P} real={route?.c} shown={page === HOME} /></Home>
+    <Home cls={cls(HOME)} {...{ st, seek, stat, route, since, err }} shown={page === HOME} toggle={() => (st === "on" || st === "connecting" ? disconnect() : connect())}><div class="chips"><button class="proto" onClick={() => setSheet("proto")}><span class="mute">{t("Protocol")}</span><b>{one ? <><span class="ltr">{one.kind}</span>, {country(one.country || "??")}</> : t("Automatic")}</b><I n="next" c={lang === "fa" ? "flip" : ""} /></button>{!!bridge.race && <button class={"proto turbo" + (opt.turbo ? " on" : "")} aria-pressed={!!opt.turbo} onClick={() => { const o = { ...opt, turbo: !opt.turbo }; setOpt(o); save("opt", o); toast(t(o.turbo ? "Turbo is on: routes are chosen by measured speed" : "Turbo is off")); if (st === "on") connect(cur, o); }}><I n="bolt" />Turbo</button>}</div>{bridge.free && <div class="browse"><button class={"btn" + (st === "on" ? "" : " soft")} disabled={st !== "on"} onClick={() => bridge.browse().catch((e) => toast(e.message, 1))}>{t("Open the browser")}</button></div>}<Rail {...P} real={route?.c} shown={page === HOME} /></Home>
     <div class={cls(2)}><header class="top"><div><h1>{t("Settings")}</h1><p class="sub">{sub.title || (sub.url ? t("Subscription") : t("Your own configs"))}</p></div>{sub.url && <button class={"ib" + (upd ? " busy" : "")} aria-label={t("Update now")} onClick={() => update()}><I n="refresh" /></button>}</header><div class="set">
       {sub.url && <div class="card plan"><span class="small">{left === null ? t("No end date") : left < 0 ? t("Ended") : left === 0 ? t("Ends today") : left === 1 ? t("1 day left") : t("{0} days left", N(left))}</span><b>{sub.total ? t("{0} left", size(Math.max(0, sub.total - sub.used))) : t("{0} used", size(sub.used))}</b>{sub.total > 0 && <><div class="meter"><i style={{ transform: `scaleX(${page === 2 ? Math.max(0, 1 - sub.used / sub.total) : 0})` }} /></div><span class="small">{t("{0} of {1} used", size(sub.used), size(sub.total))}</span></>}<div class="two"><button onClick={() => setAsk("replace")}>{t("Replace link")}</button><button onClick={() => setAsk("remove")}>{t("Remove")}</button></div></div>}
-      <div class="card rows"><Row i="bolt" a={t("Connection")} b={summary.conn(opt)} go={() => setSheet("conn")} /><Row i="globe2" a="DNS" b={summary.dns(opt)} go={() => setSheet("dns")} />{bridge.platform === "android" && <Row i="grid" a={t("Apps")} b={summary.apps(opt)} go={() => setSheet("apps")} />}</div>
+      <div class="card rows"><Row i="bolt" a={t("Connection")} b={summary.conn(opt)} go={() => setSheet("conn")} /><Row i="globe2" a="DNS" b={summary.dns(opt)} go={() => setSheet("dns")} /><Row i="globe" a={t("Websites")} b={summary.sites(opt)} go={() => setSheet("sites")} />{bridge.apps && <Row i="grid" a={t("Apps")} b={summary.apps(opt)} go={() => setSheet("apps")} />}</div>
       <Mine list={sub.mine || []} set={putMine} toast={toast} />
       {!sub.url && <button class="btn soft" onClick={() => setAsk("remove")}>{t("Remove all and start again")}</button>}
       <div class="card pair"><span class="grow b">{t("Appearance")}</span><Seg label={t("Appearance")} list={[["auto", t("Auto")], ["light", t("Light")], ["dark", t("Dark")]]} on={mode} set={(m) => { setTheme(m); again(); }} /></div>
@@ -146,11 +155,12 @@ function App() {
       {bridge.platform === "ios" && <Row i="lock" a={t("Your data")} b={t("What Traverse stores and what your provider sees")} go={() => setSheet("data")} />}
       {bridge.free && <p class="mute small" style="padding:0 6px">{t("This free version covers its own browser. Apple allows a VPN for the whole phone only with a paid account.")}</p>}
       <p class="mute small" style="padding:0 6px">{t("Version")} <span class="ltr">{__VERSION__}</span></p>
-      {["win32", "darwin"].includes(bridge.platform) && <p class="mute small" style="padding:0 6px">{t("On this computer Traverse covers browsers and apps that follow the system proxy.")}</p>}</div></div>
+      {["win32", "darwin"].includes(bridge.platform) && !opt.whole && <p class="mute small" style="padding:0 6px">{t("On this computer Traverse covers browsers and apps that follow the system proxy.")}</p>}</div></div>
     <div class={cls(3)}><Speed on={page === 3} label={() => (st === "on" && !bridge.free ? t("Through {0}", country(real)) : t("Without VPN"))} before={() => bridge.testRoute(st === "on")} after={() => bridge.testRoute(false)} /></div>
   </div><Tabs list={TABS} on={page} set={setP} /></div>
   <ConnSheet open={sheet === "conn"} close={closeSheet} o={opt} set={option} /><DnsSheet open={sheet === "dns"} close={closeSheet} o={opt} set={option} /><AppsSheet open={sheet === "apps"} close={closeSheet} o={opt} set={option} />
-  <ProtoSheet open={sheet === "proto"} close={closeSheet} all={all} cur={cur} pick={(k) => { closeSheet(); choose(k); }} busy={upd} refresh={sub.url ? () => update() : null} />
+  <ProtoSheet open={sheet === "proto"} close={closeSheet} all={all} cur={cur} pick={(k) => { closeSheet(); choose(k); }} again={bridge.platform === "darwin" ? (s) => { closeSheet(); bridge.ikev2.install(s).catch((e) => toast(e.message, 1)); } : null} busy={upd} refresh={sub.url ? () => update() : null} />
+  <SitesSheet open={sheet === "sites"} close={closeSheet} o={opt} set={option} />
   <DataSheet open={sheet === "data"} close={closeSheet} />
   <OvpnSheet s={ovpn} close={() => setOvpn(null)} toast={toast} />
   <Sheet open={!!ask} close={() => setAsk("")} title={ask === "replace" ? t("Replace link") : t("Remove this subscription?")}><p class="mute" style="margin-bottom:20px">{t("You will need a subscription link to connect again.")}</p><div class="duo"><button class="btn soft" onClick={() => setAsk("")}>{t("Cancel")}</button><button class={"btn" + (ask === "replace" ? "" : " red")} onClick={async () => { setAsk(""); if (st !== "off") await disconnect(); setPings({}); setP(HOME); put(null); }}>{ask === "replace" ? t("Continue") : t("Remove")}</button></div></Sheet>

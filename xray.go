@@ -148,7 +148,8 @@ func buildConfig(s Settings, ins []*Inbound, users []*User, allow allowFunc, rel
 			inb = append(inb, in)
 		}
 	}
-	outs := []any{M{"tag": "direct", "protocol": "freedom", "settings": M{}}, M{"tag": "block", "protocol": "blackhole", "settings": M{}}}
+	// Many servers have an IPv6 address that does not really work, which leaves some sites hanging. IPv4 goes first.
+	outs := []any{M{"tag": "direct", "protocol": "freedom", "settings": M{"domainStrategy": "UseIPv4v6"}}, M{"tag": "block", "protocol": "blackhole", "settings": M{}}}
 	rules := []any{M{"type": "field", "ip": privateNets, "outboundTag": "block"}}
 	if s.BlockTorrent {
 		rules = append(rules, M{"type": "field", "protocol": []string{"bittorrent"}, "outboundTag": "block"})

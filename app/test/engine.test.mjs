@@ -100,3 +100,19 @@ test("free iPhone version", () => {
   const c = buildConfig([parseLink(FL("1.2.3.4")).doors[0]], { platform: "ios", free: true, lan: true, ports: [23455, 23456] });
   assert.deepEqual(c.inbounds.map((i) => [i.protocol, i.listen, i.port]), [["mixed", "127.0.0.1", 23455]]); assert.ok(!/geosite|geoip|"tun"/.test(JSON.stringify(c)));
 });
+test("whole computer, split tunneling and turbo", async () => {
+  const { site } = await import("../src/engine.js"), { racers, settleBySpeed } = await import("../src/flux.js"), l = ["1.1.1.1", "2.2.2.2"].map((h) => parseLink(FL(h)).doors[0]);
+  assert.deepEqual(["https://www.Example.com/a?b", "*.bank.ir", "1.2.3.4", "nonsense", "a b.com", "xn--mgba3a4f16a.ir", ""].map(site), ["example.com", "bank.ir", "", "", "", "xn--mgba3a4f16a.ir", ""]);
+  const c = buildConfig(l, { platform: "win32", ports: [1, 2, 3], whole: true, lanes: true, race: { port: 3, pass: "p" }, appsMode: "only", apps: ["chrome.exe"], sitesVpn: ["a.com"], sitesDirect: ["b.com"] }), r = c.routing.rules, at = (f) => r.findIndex(f);
+  assert.equal(c.routing.balancers[0].strategy.type, "roundRobin"); assert.ok(c.routing.balancers[0].fallbackTag);
+  assert.deepEqual(c.inbounds.map((i) => i.tag).sort(), ["local", "race", "tun"]); assert.deepEqual(r[1], { type: "field", inboundTag: ["race"], user: ["px-1"], outboundTag: "px-1" });
+  assert.ok(at((x) => x.domain?.[0] === "domain:a.com") < at((x) => x.domain?.[0] === "domain:b.com")); assert.equal(r.at(-2).outboundTag, "direct"); assert.deepEqual(r.at(-3).process, ["chrome.exe"]);
+  assert.ok(r.some((x) => x.port === "443" && x.network === "udp" && x.outboundTag === "block"), "no QUIC inside TCP routes");
+  assert.ok(!buildConfig([{ ...l[0], udp: true }], { platform: "android", ports: [1, 2] }).routing.rules.some((x) => x.port === "443"), "QUIC allowed on UDP routes");
+  assert.ok(!JSON.stringify(buildConfig(l, { platform: "win32", ports: [1, 2] })).includes('"tun"'));
+  const D = [["tcp", 0], ["tcp", 0], ["udp", 0], ["cdn", 0], ["tcp", 1]].map(([route, group], i) => ({ route, group, host: "h" + i, port: i })), ms = { 0: 50, 1: 60, 2: 55, 3: 90, 4: 200 };
+  assert.deepEqual(racers(D, ms), [0, 2, 4, 3]);
+  let s = settleBySpeed(D, ms, { 0: 2e6, 2: 9e6, 3: 3e6, 4: 1e6 }); assert.deepEqual([s.main.map((d) => d.port), s.backup.map((d) => d.port)], [[2], [3]]);
+  s = settleBySpeed(D, ms, { 0: 9e6, 2: 9.5e6 }); assert.deepEqual(s.main.map((d) => d.port), [0, 1], "nearly equal: the quicker answer wins");
+  assert.deepEqual(settleBySpeed(D, ms, {}).main.map((d) => d.port), [0, 1]);
+});

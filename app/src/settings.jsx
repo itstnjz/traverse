@@ -2,7 +2,7 @@ import { h, Fragment } from "preact";
 import { useState, useEffect } from "preact/hooks";
 import { t, N } from "./i18n.js";
 import { I, Seg, Sheet } from "./ui.jsx";
-import { DNS, LOCAL_DNS, dnsAddress, parseLink, countryOf } from "./engine.js";
+import { DNS, LOCAL_DNS, dnsAddress, parseLink, countryOf, site } from "./engine.js";
 import { bridge } from "./bridge.js";
 
 export const Toggle = ({ v, set, a, b }) => <button class="sw" role="switch" aria-checked={!!v} onClick={() => set(!v)}><span class="grow"><span class="b">{a}</span>{b && <><br /><span class="mute small">{b}</span></>}</span><span class="k" /></button>;
@@ -13,19 +13,28 @@ const desktop = () => ["win32", "darwin", "linux"].includes(bridge.platform), ph
 
 export const ROUTES = () => [["auto", t("Fastest"), t("Traverse chooses, and prefers direct REALITY")], ["tcp", t("Direct"), "VLESS + REALITY"], ["udp", "UDP", "Hysteria2"], ["cdn", "Cloudflare", t("Slower, but hard to block")]];
 export const summary = {
-  conn: (o) => [ROUTES().find((r) => r[0] === o.route)?.[1], o.quic && t("No QUIC"), o.fragment && t("Split greeting"), o.mux && "Mux"].filter(Boolean).join(", "),
+  sites: (o) => { const a = o.sitesVpn.length, b = o.sitesDirect.length; return a + b ? t("{0} always through the VPN, {1} never", N(a), N(b)) : t("Choose sites that always or never use the VPN"); },
+  conn: (o) => [o.whole && t("Whole computer"), o.kill && o.whole && t("Kill switch"), o.turbo && bridge.race && "Turbo", ROUTES().find((r) => r[0] === o.route)?.[1], o.quic && t("No QUIC"), o.fragment && t("Split greeting"), o.mux && "Mux"].filter(Boolean).join(", "),
   dns: (o) => (o.dns === "custom" ? o.dnsCustom || t("Custom") : DNS[o.dns]?.n) + " · " + { doh: "DoH", udp: "UDP", tcp: "TCP" }[o.dnsVia],
   apps: (o) => (o.appsMode === "off" || !o.apps.length ? t("Every app uses the VPN") : o.appsMode === "skip" ? t("{0} apps skip the VPN", N(o.apps.length)) : t("Only {0} apps use the VPN", N(o.apps.length))),
 };
 
 /** Connection options. */
 export function ConnSheet({ open, close, o, set }) {
+  const [login, setLogin] = useState(false), [helper, setHelper] = useState(false);
+  useEffect(() => { if (!open || !desktop()) return; bridge.login?.().then(setLogin).catch(() => {}); bridge.helperInstalled?.().then(setHelper).catch(() => {}); }, [open, o.whole]);
   return <Sheet open={open} close={close} title={t("Connection")}>
+    {desktop() && <Group title={t("Protection")} hint={o.whole ? t("Your computer asks for permission once.") : ""}><div class="card list">
+      <Toggle v={o.whole} set={set("whole")} a={t("Protect the whole computer")} b={t("Every app and game, not only browsers")} />
+      <Toggle v={o.whole && o.kill} set={(v) => { if (v) set("whole")(true); set("kill")(v); }} a={t("Kill switch")} b={t("If the VPN drops, the internet stays blocked until it is back")} />
+      {helper && !o.whole && <button class="sw" onClick={() => bridge.helperRemove().then(() => setHelper(false))}><span class="grow"><span class="b">{t("Remove the background helper")}</span><br /><span class="mute small">{t("It is used only to protect the whole computer")}</span></span></button>}</div></Group>}
+    {bridge.race && <Group title={t("Speed")}><div class="card list"><Toggle v={o.turbo} set={set("turbo")} a="Turbo" b={t("Measures each route with a short download, takes the fastest and uses several connections at once. Uses up to 30 MB of data every few hours.")} /></div></Group>}
+    <Group title={t("Start")}><div class="card list"><Toggle v={o.auto} set={set("auto")} a={t("Connect when Traverse opens")} />{desktop() && bridge.login && <Toggle v={login} set={(v) => bridge.login(v).then(setLogin)} a={t("Open Traverse when the computer starts")} />}</div></Group>
     <Group title={t("Preferred route")} hint={t("For Flux servers. If the chosen route is closed, Traverse still uses another.")}><Radios list={ROUTES()} on={o.route} set={set("route")} /></Group>
     <Group title={t("Traffic")}><div class="card list"><Toggle v={o.bypass} set={set("bypass")} a={t("Open Iranian sites directly")} b={bridge.platform === "ios" ? t("Addresses that end in .ir") : t("Banks and local services keep working")} />{bridge.platform !== "ios" && <Toggle v={o.ads} set={set("ads")} a={t("Block ads and trackers")} b={t("Works in every app")} />}<Toggle v={o.quic} set={set("quic")} a={t("Use TCP instead of QUIC")} b={t("Often faster where UDP is slowed down")} /></div></Group>
     <Group title={t("Getting through filters")}><div class="card list"><Toggle v={o.fragment} set={set("fragment")} a={t("Split the TLS greeting")} b={t("Hides the site name from filters on Cloudflare routes")} /><Toggle v={o.mux} set={set("mux")} a={t("Share connections")} b={t("Fewer handshakes on Cloudflare routes (Mux)")} /></div></Group>
-    {desktop() && <Group title={t("This computer")} hint={o.lan ? t("Other devices can use 'this computer's address' and port {0} as an HTTP or SOCKS proxy.", N(o.port || 0) === N(0) ? t("shown after connecting") : String(o.port)) : ""}><div class="card list"><Toggle v={o.sysProxy} set={set("sysProxy")} a={t("Set as system proxy")} b={t("Turn off to use the proxy only in apps you set up yourself")} /><Toggle v={o.lan} set={set("lan")} a={t("Allow devices on this network")} b={t("Share this connection with your phone or TV over Wi-Fi")} /><label class="inp"><span class="b">{t("Proxy port")}</span><input type="number" inputMode="numeric" min="1024" max="65535" placeholder={t("Automatic")} value={o.port || ""} onChange={(e) => set("port")(Math.min(65535, Math.max(0, +e.target.value || 0)))} /></label></div></Group>}
-    {phone() && <Group title={t("Always on")} hint={t("Android can start the VPN when the phone starts, and block the internet when it is off.")}><button class="btn soft" onClick={() => bridge.vpnSettings()}>{t("Open Android VPN settings")}</button></Group>}
+    {desktop() && <Group title={t("This computer")} hint={o.lan ? t("Other devices can use 'this computer's address' and port {0} as an HTTP or SOCKS proxy.", N(o.port || 0) === N(0) ? t("shown after connecting") : String(o.port)) : ""}><div class="card list">{!o.whole && <Toggle v={o.sysProxy} set={set("sysProxy")} a={t("Set as system proxy")} b={t("Turn off to use the proxy only in apps you set up yourself")} />}<Toggle v={o.lan} set={set("lan")} a={t("Allow devices on this network")} b={t("Share this connection with your phone or TV over Wi-Fi")} /><label class="inp"><span class="b">{t("Proxy port")}</span><input type="number" inputMode="numeric" min="1024" max="65535" placeholder={t("Automatic")} value={o.port || ""} onChange={(e) => set("port")(Math.min(65535, Math.max(0, +e.target.value || 0)))} /></label></div></Group>}
+    {phone() && <Group title={t("Kill switch")} hint={t("In Android's settings, switch on Always-on VPN and Block connections without VPN. That is the strongest kill switch.")}><button class="btn soft" onClick={() => bridge.vpnSettings()}>{t("Open Android VPN settings")}</button></Group>}
   </Sheet>;
 }
 
@@ -48,11 +57,24 @@ export function AppsSheet({ open, close, o, set }) {
   useEffect(() => { if (open && !list) bridge.apps().then((l) => setList(l.sort((a, b) => a.name.localeCompare(b.name)))).catch(() => setList([])); }, [open]);
   const pick = new Set(o.apps), w = q.trim().toLowerCase(), shown = (list || []).filter((a) => (a.name + a.id).toLowerCase().includes(w));
   const flip = (id) => { const s = new Set(pick); s.has(id) ? s.delete(id) : s.add(id); set("apps")([...s]); };
+  if (desktop() && !o.whole) return <Sheet open={open} close={close} title={t("Apps")}><p class="mute">{t("To choose apps, Traverse must protect the whole computer. Without that, only browsers and apps that follow the system proxy use the VPN.")}</p><br /><button class="btn" onClick={() => set("whole")(true)}>{t("Protect the whole computer")}</button></Sheet>;
   return <Sheet open={open} close={close} title={t("Apps")}>
     <Seg label={t("Apps")} list={[["off", t("All apps")], ["skip", t("Skip chosen")], ["only", t("Only chosen")]]} on={o.appsMode} set={set("appsMode")} />
     <p class="mute small hint">{o.appsMode === "skip" ? t("Chosen apps connect without the VPN, for example banking apps.") : o.appsMode === "only" ? t("Only chosen apps use the VPN. Everything else connects normally.") : t("Every app uses the VPN.")}</p>
     {o.appsMode !== "off" && <><label class="search"><I n="find" /><input type="search" placeholder={t("Search apps")} value={q} onInput={(e) => setQ(e.target.value)} /></label>
       <div class="apps">{list === null ? <p class="mute">{t("Loading")}</p> : shown.map((a) => <button key={a.id} class="app" aria-pressed={pick.has(a.id)} onClick={() => flip(a.id)}><span class="grow"><span class="b one">{a.name}</span><br /><span class="mute small one ltr">{a.id}</span></span><i /></button>)}</div></>}
+  </Sheet>;
+}
+
+/** Split tunneling by website. */
+export function SitesSheet({ open, close, o, set }) {
+  const [v, setV] = useState(""), [to, setTo] = useState("sitesVpn"), d = site(v), l = o[to], other = to === "sitesVpn" ? "sitesDirect" : "sitesVpn";
+  const add = (e) => { e.preventDefault(); if (!d) return; set(to)([...new Set([...l, d])]); if (o[other].includes(d)) set(other)(o[other].filter((x) => x !== d)); setV(""); };
+  return <Sheet open={open} close={close} title={t("Websites")}>
+    <Seg label={t("Websites")} list={[["sitesVpn", t("Always through the VPN")], ["sitesDirect", t("Never through the VPN")]]} on={to} set={setTo} />
+    <p class="mute small hint">{to === "sitesVpn" ? t("For sites that do not open because Traverse treats them as Iranian and opens them directly.") : t("For banks and other sites that refuse foreign addresses.")}</p>
+    <form class="siteadd" onSubmit={add}><input class="ltr" inputMode="url" autocapitalize="off" autocomplete="off" spellcheck={false} placeholder="example.com" aria-label={t("Website address")} value={v} onInput={(e) => setV(e.target.value)} /><button class="btn" disabled={!d}>{t("Add")}</button></form>
+    {l.length > 0 && <div class="card list">{l.map((x) => <div class="siterow" key={x}><span class="grow ltr">{x}</span><button class="ib sm" aria-label={t("Remove {0}", x)} onClick={() => set(to)(l.filter((y) => y !== x))}><I n="x" /></button></div>)}</div>}
   </Sheet>;
 }
 

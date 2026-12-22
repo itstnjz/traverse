@@ -91,6 +91,21 @@ export function settle(doors, delays) {
   return { main, backup: other ? [other.d] : [] };
 }
 
+/** The best door of each kind of route on each server, for measuring: at most four, so it takes seconds. */
+export function racers(doors, delays, max = 4) {
+  const m = new Map();
+  doors.map((d, i) => ({ i, k: d.group + "/" + d.route, s: delays[i] > 0 ? delays[i] * (WEIGHT[d.route] || 1) : 0 })).filter((x) => x.s).sort((a, b) => a.s - b.s).forEach((x) => m.has(x.k) || m.set(x.k, x));
+  return [...m.values()].slice(0, max).map((x) => x.i);
+}
+/** Like settle, but led by measured speed. A route must be clearly faster to beat one that answers sooner. */
+export function settleBySpeed(doors, delays, speeds) {
+  const l = Object.entries(speeds).map(([i, v]) => ({ i: +i, v })).filter((x) => x.v > 0 && delays[x.i] > 0).sort((a, b) => b.v - a.v);
+  if (!l.length) return settle(doors, delays);
+  const near = l.filter((x) => x.v > l[0].v * 0.85).sort((a, b) => delays[a.i] - delays[b.i])[0], top = doors[near.i], same = (d) => d.group === top.group && d.route === top.route;
+  const main = [top, ...doors.filter((d, i) => d !== top && same(d) && delays[i] > 0 && delays[i] < delays[near.i] * 1.8)].slice(0, 4), next = l.find((x) => !same(doors[x.i]));
+  return { main, backup: next ? [doors[next.i]] : settle(doors, delays).backup.filter((d) => !same(d)), speed: near.v };
+}
+
 /** Remembers doors that carried traffic, newest last, for two weeks. */
 export function learn(memory, doors, delays, now = Date.now()) {
   const m = { ...memory }; doors.forEach((d, i) => { if (delays[i] > 0) m[keyOf(d)] = now; else if (delays[i] < 0) delete m[keyOf(d)]; });

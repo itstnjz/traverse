@@ -1,0 +1,111 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"net"
+	"slices"
+	"strings"
+)
+
+var (
+	sections  = []string{"log", "stats", "policy", "metrics", "inbounds", "dns", "outbounds", "routing", "observatory"}
+	inKinds   = []string{"mixed", "tun"}
+	outKinds  = []string{"vless", "vmess", "trojan", "shadowsocks", "hysteria", "freedom", "blackhole", "dns"}
+	ruleKeys  = []string{"type", "domain", "ip", "port", "network", "inboundTag", "outboundTag", "balancerTag", "process", "user", "protocol"}
+	routeKeys = []string{"domainStrategy", "rules", "balancers"}
+	tunKeys   = []string{"name", "mtu", "gateway", "dns", "autoSystemRoutingTable", "autoOutboundsInterface", "autoSystemWfpBlockLeak"}
+)
+
+// check lets through only what the app's own configurations contain. Xray runs with full rights here, so nothing in
+// a configuration may name a file, a script or a program to talk to.
+func check(raw json.RawMessage) error {
+	var c map[string]any
+	if err := json.Unmarshal(raw, &c); err != nil {
+		return fmt.Errorf("the configuration could not be read")
+	}
+	for k := range c {
+		if !slices.Contains(sections, k) {
+			return refused(k)
+		}
+	}
+	if l, ok := c["log"].(map[string]any); !ok || l["access"] != "none" || l["error"] != nil {
+		return refused("log")
+	}
+	if m, ok := c["metrics"].(map[string]any); !ok || !local(m["listen"], false) {
+		return refused("metrics")
+	}
+	for _, x := range list(c["inbounds"]) {
+		i, _ := x.(map[string]any)
+		p, _ := i["protocol"].(string)
+		if !slices.Contains(inKinds, p) || p == "mixed" && !local(i["listen"], true) || i["streamSettings"] != nil {
+			return refused("inbound " + p)
+		}
+		if s, _ := i["settings"].(map[string]any); p == "tun" {
+			for k := range s {
+				if !slices.Contains(tunKeys, k) {
+					return refused(k)
+				}
+			}
+		}
+	}
+	for _, x := range list(c["outbounds"]) {
+		o, _ := x.(map[string]any)
+		if p, _ := o["protocol"].(string); !slices.Contains(outKinds, p) {
+			return refused("outbound " + p)
+		}
+	}
+	r, _ := c["routing"].(map[string]any)
+	for k := range r {
+		if !slices.Contains(routeKeys, k) {
+			return refused(k)
+		}
+	}
+	for _, x := range list(r["rules"]) {
+		m, _ := x.(map[string]any)
+		for k := range m {
+			if !slices.Contains(ruleKeys, k) {
+				return refused(k)
+			}
+		}
+	}
+	return walk("", c)
+}
+
+func refused(what string) error { return fmt.Errorf("not allowed in a configuration: %s", what) }
+func list(v any) []any          { l, _ := v.([]any); return l }
+func local(v any, lan bool) bool {
+	s, _ := v.(string)
+	if h, _, err := net.SplitHostPort(s); err == nil {
+		s = h
+	}
+	return s == "127.0.0.1" || lan && s == "0.0.0.0"
+}
+
+func walk(key string, v any) error {
+	switch x := v.(type) {
+	case map[string]any:
+		for k, e := range x {
+			if l := strings.ToLower(k); strings.Contains(l, "file") || strings.Contains(l, "keylog") || strings.Contains(l, "webhook") || strings.Contains(l, "lua") {
+				return refused(k)
+			}
+			if err := walk(k, e); err != nil {
+				return err
+			}
+		}
+	case []any:
+		for _, e := range x {
+			if err := walk(key, e); err != nil {
+				return err
+			}
+		}
+	case string:
+		if l := strings.ToLower(x); strings.HasPrefix(l, "ext:") || strings.HasPrefix(l, "ext-") || strings.HasPrefix(l, "unix:") || strings.HasPrefix(l, "file:") || strings.HasPrefix(l, "env:") || strings.Contains(x, "\x00") {
+			return refused(x)
+		}
+		if (key == "address" || key == "listen" || key == "dest" || key == "redirect") && (strings.HasPrefix(x, "/") || strings.HasPrefix(x, "@")) {
+			return refused(x)
+		}
+	}
+	return nil
+}

@@ -41,7 +41,7 @@ import org.json.JSONObject;
 @CapacitorPlugin(name = "Vpn")
 public class VpnPlugin extends Plugin {
     private static VpnPlugin self;
-    private static int proxyPort, metricsPort;
+    private static int proxyPort, metricsPort, racePort;
     private final ExecutorService pool = Executors.newCachedThreadPool();
     private PluginCall starting;
 
@@ -141,13 +141,67 @@ public class VpnPlugin extends Plugin {
 
     @PluginMethod
     public void ports(PluginCall call) {
-        try (ServerSocket a = new ServerSocket(0, 1, InetAddress.getLoopbackAddress()); ServerSocket b = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
+        try (ServerSocket a = new ServerSocket(0, 1, InetAddress.getLoopbackAddress()); ServerSocket b = new ServerSocket(0, 1, InetAddress.getLoopbackAddress()); ServerSocket c = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
             proxyPort = a.getLocalPort();
             metricsPort = b.getLocalPort();
-            call.resolve(new JSObject().put("ports", new JSArray().put(proxyPort).put(metricsPort)));
+            racePort = c.getLocalPort();
+            call.resolve(new JSObject().put("ports", new JSArray().put(proxyPort).put(metricsPort).put(racePort)));
         } catch (Exception e) {
             call.reject(e.toString());
         }
+    }
+
+    /** Turbo: bytes per second through each route, measured one after the other with a short download. */
+    @PluginMethod
+    public void race(PluginCall call) {
+        pool.execute(() -> {
+            try {
+                JSONArray users = new JSONArray(call.getString("users", "[]")), out = new JSONArray();
+                for (int i = 0; i < Math.min(users.length(), 6); i++) out.put(lane(users.getString(i), call.getString("pass", "")));
+                call.resolve(new JSObject().put("result", out.toString()));
+            } catch (Exception e) {
+                call.reject(e.toString());
+            }
+        });
+    }
+
+    private static long lane(String user, String pass) {
+        final String host = "speed.cloudflare.com";
+        final long cap = 8000000, ms = 1100, until = System.nanoTime() + 3600L * 1000000;
+        java.util.concurrent.atomic.AtomicLong bytes = new java.util.concurrent.atomic.AtomicLong(), first = new java.util.concurrent.atomic.AtomicLong(), last = new java.util.concurrent.atomic.AtomicLong();
+        ExecutorService p = Executors.newFixedThreadPool(3);
+        List<Future<?>> l = new ArrayList<>();
+        for (int i = 0; i < 3; i++) l.add(p.submit(() -> {
+            try (Socket raw = new Socket()) {
+                raw.connect(new InetSocketAddress(InetAddress.getLoopbackAddress(), racePort), 1000);
+                raw.setSoTimeout(2500);
+                String auth = android.util.Base64.encodeToString((user + ":" + pass).getBytes("UTF-8"), android.util.Base64.NO_WRAP);
+                raw.getOutputStream().write(("CONNECT " + host + ":443 HTTP/1.1\r\nHost: " + host + ":443\r\nProxy-Authorization: Basic " + auth + "\r\n\r\n").getBytes("UTF-8"));
+                InputStream in = raw.getInputStream();
+                StringBuilder head = new StringBuilder();
+                for (int c; !head.toString().endsWith("\r\n\r\n"); head.append((char) c)) if ((c = in.read()) < 0 || head.length() > 4096) return;
+                if (!head.toString().startsWith("HTTP/1.1 200") && !head.toString().startsWith("HTTP/1.0 200")) return;
+                javax.net.ssl.SSLSocket t = (javax.net.ssl.SSLSocket) ((javax.net.ssl.SSLSocketFactory) javax.net.ssl.SSLSocketFactory.getDefault()).createSocket(raw, host, 443, true);
+                javax.net.ssl.SSLParameters q = t.getSSLParameters();
+                q.setEndpointIdentificationAlgorithm("HTTPS");
+                t.setSSLParameters(q);
+                t.getOutputStream().write(("GET /__down?bytes=" + cap + " HTTP/1.1\r\nHost: " + host + "\r\nUser-Agent: Mozilla/5.0\r\nAccept: */*\r\nConnection: close\r\n\r\n").getBytes("UTF-8"));
+                InputStream d = t.getInputStream();
+                byte[] b = new byte[65536];
+                boolean ok = false;
+                for (int n; (n = d.read(b)) > 0; ) {
+                    if (!ok && !(ok = new String(b, 0, Math.min(n, 12), "ISO-8859-1").startsWith("HTTP/1.1 200"))) return;
+                    long now = System.nanoTime();
+                    first.compareAndSet(0, now);
+                    last.set(now);
+                    if (bytes.addAndGet(n) >= cap || now - first.get() > ms * 1000000 || now > until) return;
+                }
+            } catch (Exception ignored) { }
+        }));
+        for (Future<?> f : l) try { f.get(Math.max(1, until - System.nanoTime()), java.util.concurrent.TimeUnit.NANOSECONDS); } catch (Exception ignored) { }
+        p.shutdownNow();
+        long span = last.get() - first.get();
+        return first.get() == 0 || span <= 0 ? 0 : (long) (bytes.get() / (span / 1e9));
     }
 
     // IKEv2 runs in Android's own VPN (Android 11 and newer). Android asks the person once to allow it.

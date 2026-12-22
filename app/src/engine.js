@@ -124,7 +124,9 @@ export const DNS = {
   cleanbrowsing: { n: "CleanBrowsing", ip: "185.228.168.9", doh: "https://doh.cleanbrowsing.org/doh/security-filter/", note: "Blocks harmful sites" },
 };
 export const LOCAL_DNS = { isp: { n: "Your internet provider", ip: "localhost" }, shecan: { n: "Shecan", ip: "178.22.122.100" }, electro: { n: "Electro", ip: "78.157.42.100" }, radar: { n: "Radar", ip: "10.202.10.10" }, begzar: { n: "Begzar", ip: "185.55.226.26" } };
-export const DEFAULTS = { ads: false, bypass: true, route: "auto", dns: "cloudflare", dnsVia: "doh", dnsCustom: "", local: "isp", localCustom: "", ip: "v4", quic: false, fragment: false, mux: false, lan: false, port: 0, sysProxy: true, appsMode: "off", apps: [] };
+export const DEFAULTS = { ads: false, bypass: true, route: "auto", dns: "cloudflare", dnsVia: "doh", dnsCustom: "", local: "isp", localCustom: "", ip: "v4", quic: false, fragment: false, mux: false, lan: false, port: 0, sysProxy: true, appsMode: "off", apps: [],
+  // turbo: choose routes by measured speed and use several at once. whole: every program on a computer, not only those that follow the system proxy.
+  turbo: true, whole: false, kill: false, sitesVpn: [], sitesDirect: [], auto: false, login: false };
 const ipRe = /^(\d{1,3}\.){3}\d{1,3}$|^[0-9a-f:]+$/i;
 /** The address Xray uses for one name server, or "" if what was typed is not usable. */
 export function dnsAddress(o) {
@@ -137,6 +139,14 @@ export function dnsAddress(o) {
   const d = DNS[o.dns] || DNS.cloudflare;
   return o.dnsVia === "doh" ? d.doh : o.dnsVia === "tcp" ? "tcp://" + d.ip : d.ip;
 }
+/** The plain address a computer asks for names; Xray answers it through the chosen server. */
+const dnsIp = (o) => { const a = dnsAddress(o).replace("tcp://", ""), d = DNS[o.dns]; return d ? d.ip : ipRe.test(a) ? a : "1.1.1.1"; };
+export { dnsIp };
+/** "https://www.Example.com/page" -> "example.com", or "" for something that is not a site. */
+export function site(x) {
+  const h = String(x || "").trim().toLowerCase().replace(/^[a-z]+:\/\//, "").replace(/^\*?\./, "").split(/[/?#:]/)[0].replace(/^www\./, "");
+  try { const u = new URL("http://" + h).hostname; return /^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z0-9-]{2,}$/.test(u) && !ipRe.test(u) ? u : ""; } catch { return ""; }
+}
 const localAddress = (o) => (o.local === "custom" ? (ipRe.test((o.localCustom || "").trim()) ? o.localCustom.trim() : "localhost") : (LOCAL_DNS[o.local] || LOCAL_DNS.isp).ip);
 
 /**
@@ -144,7 +154,7 @@ const localAddress = (o) => (o.local === "custom" ? (ipRe.test((o.localCustom ||
  * connections to the quickest one, so a server that slows down or dies is left without reconnecting.
  */
 export function buildConfig(servers, opts) {
-  const o = { ...DEFAULTS, ...opts }, { platform, ports, backup = [] } = o, ios = platform === "ios", geo = o.geo !== false && !ios, android = platform === "android", inApp = ios && o.free, phone = android || (ios && !inApp);
+  const o = { ...DEFAULTS, ...opts }, { platform, ports, backup = [], race, lanes } = o, ios = platform === "ios", geo = o.geo !== false && !ios, android = platform === "android", inApp = ios && o.free, desk = ["win32", "darwin", "linux"].includes(platform), whole = desk && !!o.whole, phone = android || (ios && !inApp), tun = phone || whole;
   // An iPhone gives a VPN about 50 MB of memory, so it goes without the large site lists and the local proxy.
   const out = servers.map((s, i) => ({ ...structuredClone(s.out), tag: "px-" + i })), spare = backup.map((s, i) => ({ ...structuredClone(s.out), tag: "bk-" + i }));
   const many = out.length > 1 || spare.length > 0, to = many ? { balancerTag: "best" } : { outboundTag: "px-0" }, extra = [];
@@ -160,11 +170,25 @@ export function buildConfig(servers, opts) {
   const inbounds = [{ tag: "local", listen: o.lan && !android && !ios ? "0.0.0.0" : "127.0.0.1", port: ports[0], protocol: "mixed", settings: { auth: "noauth", udp: true }, sniffing }];
   // A large MTU lets the phone hand Xray bigger pieces, which costs far less work per megabyte.
   if (ios && !inApp) inbounds.length = 0;
+  if (whole) inbounds.push({ tag: "tun", port: 0, protocol: "tun", sniffing, settings: {
+    // Quarters instead of one default route, so they win over the kill switch's halves. IPv6 is taken too, or it would go around the VPN.
+    name: platform === "darwin" ? "utun233" : "Traverse", mtu: 9000, gateway: ["172.19.0.1/30", "fdfe:dcba:9876::1/126"], dns: [dnsIp(o)], autoOutboundsInterface: "auto",
+    autoSystemRoutingTable: ["0.0.0.0/2", "64.0.0.0/2", "128.0.0.0/2", "192.0.0.0/2", "::/2", "4000::/2", "8000::/2", "c000::/2"], ...(platform === "win32" ? { autoSystemWfpBlockLeak: ["dns"] } : {}) } });
   if (phone) inbounds.push({ tag: "tun", port: 0, protocol: "tun", settings: { name: "xray0", mtu: ios ? 1500 : 9000 }, sniffing });
   const rules = [], remote = dnsAddress(o) || DNS.cloudflare.doh, local = localAddress(o), irDomains = ["regexp:\\.ir$", ...(geo ? ["geosite:category-ir"] : [])];
   // Answer the phone's name lookups from Xray's cache, through the chosen name servers.
-  if (phone) rules.push({ type: "field", inboundTag: ["tun"], port: "53", outboundTag: "dns-out" });
-  if (ios && o.ip !== "both") rules.push({ type: "field", ip: ["::/0"], outboundTag: "block" }); // or IPv6 would slip past the VPN
+  // Measures each route on its own: the user name of a request to this port picks the route.
+  if (race?.port) {
+    inbounds.push({ tag: "race", listen: "127.0.0.1", port: race.port, protocol: "mixed", settings: { auth: "password", accounts: out.map((x) => ({ user: x.tag, pass: race.pass })), udp: false } });
+    for (const x of out) rules.push({ type: "field", inboundTag: ["race"], user: [x.tag], outboundTag: x.tag });
+  }
+  if (tun) rules.push({ type: "field", inboundTag: ["tun"], port: "53", outboundTag: "dns-out" });
+  if ((ios || whole) && o.ip !== "both") rules.push({ type: "field", ip: ["::/0"], outboundTag: "block" }); // or IPv6 would slip past the VPN
+  const sites = (l) => (l || []).map(site).filter(Boolean).map((d) => "domain:" + d), sv = sites(o.sitesVpn), sd = sites(o.sitesDirect);
+  // A person's own choices come first, sites before apps.
+  if (sv.length) rules.push({ type: "field", domain: sv, ...to });
+  if (sd.length) rules.push({ type: "field", domain: sd, outboundTag: "direct" });
+  if (whole && o.appsMode === "skip" && o.apps.length) rules.push({ type: "field", inboundTag: ["tun"], process: o.apps, outboundTag: "direct" });
   rules.push({ type: "field", ip: ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8", "169.254.0.0/16", "fc00::/7", "fe80::/10"], outboundTag: "direct" });
   if (o.bypass && local !== "localhost") rules.push({ type: "field", ip: [local], port: "53", outboundTag: "direct" });
   if (o.ads && geo) rules.push({ type: "field", domain: ["geosite:category-ads-all"], outboundTag: "block" });
@@ -172,20 +196,21 @@ export function buildConfig(servers, opts) {
     rules.push({ type: "field", domain: irDomains, outboundTag: "direct" });
     if (geo) rules.push({ type: "field", ip: ["geoip:ir"], outboundTag: "direct" });
   }
-  // Without QUIC, apps fall back to TCP at once, which is often faster where UDP is slowed down.
-  if (o.quic) rules.push({ type: "field", network: "udp", port: "443", outboundTag: "block" });
+  // QUIC inside a TCP route is slow, and Vision refuses it, which leaves some sites hanging. Without it, apps use TCP at once.
+  if (o.quic || !servers.some((s) => s.udp)) rules.push({ type: "field", network: "udp", port: "443", outboundTag: "block" });
+  if (whole && o.appsMode === "only" && o.apps.length) rules.push({ type: "field", inboundTag: ["tun"], process: o.apps, ...to }, { type: "field", inboundTag: ["tun"], network: "tcp,udp", outboundTag: "direct" });
   rules.push({ type: "field", network: "tcp,udp", ...to });
   const dns = { servers: [remote], queryStrategy: o.ip === "both" ? "UseIP" : o.ip === "prefer4" ? "UseIP" : "UseIPv4", disableFallbackIfMatch: true, tag: "dns" };
   if (o.bypass) dns.servers.push({ address: local, domains: irDomains, skipFallback: true });
   const c = {
     log: { loglevel: "warning", access: "none" }, stats: {}, policy: { system: { statsOutboundUplink: true, statsOutboundDownlink: true } },
     metrics: { tag: "metrics", listen: "127.0.0.1:" + ports[1] }, inbounds, dns,
-    outbounds: [...out, ...spare, { tag: "direct", protocol: "freedom", settings: { domainStrategy: o.ip === "v4" ? "UseIPv4" : o.ip === "prefer4" ? "UseIPv4v6" : "AsIs" } }, { tag: "block", protocol: "blackhole" }, ...extra, ...(phone ? [{ tag: "dns-out", protocol: "dns", settings: { nonIPQuery: "skip" } }] : [])],
+    outbounds: [...out, ...spare, { tag: "direct", protocol: "freedom", settings: { domainStrategy: o.ip === "v4" ? "UseIPv4" : o.ip === "prefer4" ? "UseIPv4v6" : "AsIs" } }, { tag: "block", protocol: "blackhole" }, ...extra, ...(tun ? [{ tag: "dns-out", protocol: "dns", settings: { nonIPQuery: "skip" } }] : [])],
     routing: { domainStrategy: "AsIs", rules },
     // One probe even for a single server, because it also provides the ping on screen.
     observatory: { subjectSelector: ["px-", "bk-"], probeURL: PROBE, probeInterval: backup.length ? "1m" : "15s", enableConcurrency: true },
   };
-  if (many) c.routing.balancers = [{ tag: "best", selector: ["px-"], strategy: { type: "leastPing" }, fallbackTag: spare.length ? "bk-0" : "px-0" }];
+  if (many) c.routing.balancers = [{ tag: "best", selector: ["px-"], strategy: { type: lanes ? "roundRobin" : "leastPing" }, fallbackTag: spare.length ? "bk-0" : "px-0" }];
   return c;
 }
 

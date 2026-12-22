@@ -164,9 +164,10 @@ func vpnCert(caPEM, caKeyPEM, keyPEM, addr string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	h := sha256.Sum256([]byte(addr + keyPEM))
-	t := &x509.Certificate{SerialNumber: new(big.Int).SetBytes(h[:15]), Subject: pkix.Name{CommonName: addr}, NotBefore: time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC),
-		NotAfter: time.Date(2045, 1, 1, 0, 0, 0, 0, time.UTC), KeyUsage: x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment,
+	// Apple refuses server certificates that last longer than 825 days, so a new one is made each year.
+	from := time.Date(time.Now().Year(), 1, 1, 0, 0, 0, 0, time.UTC).AddDate(0, 0, -30)
+	h := sha256.Sum256([]byte(addr + keyPEM + from.String()))
+	t := &x509.Certificate{SerialNumber: new(big.Int).SetBytes(h[:15]), Subject: pkix.Name{CommonName: addr}, NotBefore: from, NotAfter: from.AddDate(0, 0, 820), KeyUsage: x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment,
 		ExtKeyUsage:        []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 		UnknownExtKeyUsage: []asn1.ObjectIdentifier{{1, 3, 6, 1, 5, 5, 8, 2, 2}}} // IKE intermediate, which macOS and Windows ask for
 	if ip := net.ParseIP(addr); ip != nil {
@@ -292,7 +293,10 @@ func (m *vpnMgr) apply(c *vpnConf) {
 		}
 	}
 	if c.has("ikev2") && !sysHas("swanctl") {
-		need = append(need, "charon-systemd", "strongswan-swanctl", "libcharon-extra-plugins", "libstrongswan-extra-plugins", "libstrongswan-standard-plugins")
+		need = append(need, "charon-systemd", "strongswan-swanctl", "libcharon-extra-plugins", "libstrongswan-extra-plugins", "libstrongswan-standard-plugins", "libcharon-extauth-plugins")
+	}
+	if !sysHas("iptables") {
+		need = append(need, "iptables")
 	}
 	if len(need) > 0 {
 		m.last = nil

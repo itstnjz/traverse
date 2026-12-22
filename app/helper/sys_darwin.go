@@ -1,0 +1,126 @@
+package main
+
+import (
+	"encoding/json"
+	"net"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+)
+
+func quiet(*exec.Cmd)         {}
+func terminate(p *os.Process) { p.Signal(syscall.SIGTERM) }
+func onQuit(f func()) {
+	c := make(chan os.Signal, 1)
+	signal.Notify(c, syscall.SIGTERM, syscall.SIGINT)
+	go func() { <-c; f() }()
+}
+func run(name string, a ...string) (string, error) {
+	b, err := exec.Command(name, a...).CombinedOutput()
+	return string(b), err
+}
+
+func blackhole(on bool) error {
+	do := "delete"
+	if on {
+		do = "add"
+	}
+	var first error
+	for _, r := range [][]string{{"-inet", "0.0.0.0/1", "127.0.0.1"}, {"-inet", "128.0.0.0/1", "127.0.0.1"}, {"-inet6", "::/1", "::1"}, {"-inet6", "8000::/1", "::1"}} {
+		out, err := run("/sbin/route", "-n", do, r[0], "-net", r[1], r[2], "-blackhole")
+		if on && r[0] == "-inet" && first == nil && (err != nil || strings.Contains(out, "not in table")) && !strings.Contains(out, "File exists") {
+			first = &os.PathError{Op: "route", Path: r[1], Err: errOf(out, err)}
+		}
+	}
+	return first
+}
+
+type text string
+
+func (t text) Error() string { return string(t) }
+func errOf(out string, err error) error {
+	if s := strings.TrimSpace(out); s != "" {
+		return text(s)
+	}
+	return err
+}
+
+func services() (l []string) {
+	out, _ := run("/usr/sbin/networksetup", "-listallnetworkservices")
+	for i, s := range strings.Split(out, "\n") {
+		if s = strings.TrimSpace(s); i > 0 && s != "" && !strings.HasPrefix(s, "*") {
+			l = append(l, s)
+		}
+	}
+	return
+}
+
+// The Mac usually asks the router for names, and the router is on the local network, outside the VPN.
+func setDNS(dir, ip string) {
+	f := filepath.Join(dir, "dns.json")
+	if _, err := os.Stat(f); err != nil {
+		old := map[string][]string{}
+		for _, s := range services() {
+			out, _ := run("/usr/sbin/networksetup", "-getdnsservers", s)
+			old[s] = nil
+			for _, a := range strings.Fields(out) {
+				if net.ParseIP(a) != nil {
+					old[s] = append(old[s], a)
+				}
+			}
+		}
+		b, _ := json.Marshal(old)
+		if os.WriteFile(f, b, 0o600) != nil {
+			return
+		}
+	}
+	for _, s := range services() {
+		run("/usr/sbin/networksetup", "-setdnsservers", s, ip)
+	}
+	flush()
+}
+func restoreDNS(dir string) {
+	f := filepath.Join(dir, "dns.json")
+	b, err := os.ReadFile(f)
+	if err != nil {
+		return
+	}
+	old := map[string][]string{}
+	json.Unmarshal(b, &old)
+	for s, l := range old {
+		if len(l) == 0 {
+			l = []string{"Empty"}
+		}
+		run("/usr/sbin/networksetup", append([]string{"-setdnsservers", s}, l...)...)
+	}
+	os.Remove(f)
+	flush()
+}
+func flush() {
+	run("/usr/bin/dscacheutil", "-flushcache")
+	run("/usr/bin/killall", "-HUP", "mDNSResponder")
+}
+
+func outside() *net.Dialer {
+	d := &net.Dialer{Timeout: 3 * time.Second}
+	out, _ := run("/usr/sbin/netstat", "-rn", "-f", "inet")
+	for _, l := range strings.Split(out, "\n") {
+		f := strings.Fields(l)
+		if len(f) < 4 || f[0] != "default" || strings.HasPrefix(f[3], "utun") || strings.HasPrefix(f[3], "ipsec") {
+			continue
+		}
+		if i, err := net.InterfaceByName(f[3]); err == nil {
+			d.Control = func(_, _ string, c syscall.RawConn) error {
+				var e error
+				c.Control(func(fd uintptr) { e = syscall.SetsockoptInt(int(fd), syscall.IPPROTO_IP, 25, i.Index) }) // IP_BOUND_IF
+				return e
+			}
+			break
+		}
+	}
+	return d
+}

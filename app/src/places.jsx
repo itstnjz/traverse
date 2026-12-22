@@ -28,8 +28,9 @@ export function Places({ cls, gs, sel, cur, st, pings, choose, test, busy }) {
 }
 
 /** Every protocol in the subscription in one list, with those of the device's own VPN first. */
-export function ProtoSheet({ open, close, all, cur, pick, refresh, busy }) {
+export function ProtoSheet({ open, close, all, cur, pick, refresh, busy, again }) {
   const l = [...all].sort((a, b) => (a.native ? 0 : 1) - (b.native ? 0 : 1)), row = (k, a, b) => <button key={k} class="rad" aria-pressed={cur === k} onClick={() => pick(k)}><i /><span class="grow"><span class="b">{a}</span><br /><span class="mute small">{b}</span></span></button>;
   return <Sheet open={open} close={close} title={t("Protocol")}><div class="radios">{row("auto", t("Automatic"), t("Traverse finds the fastest open route"))}{l.map((s) => row(skey(s), <span class="ltr">{s.kind}</span>, country(s.country || "??") + (s.native === "ikev2" ? " · " + t("Uses this device's own VPN") : s.native ? " · " + t("Opens in the OpenVPN app") : "")))}</div>
+    {again && l[0]?.native === "ikev2" && <div class="nope"><p class="mute small">{t("macOS lets only System Settings switch IKEv2 on and off. Traverse opens the page for you.")}</p><button class="btn soft" onClick={() => again(l[0])}>{t("Install the IKEv2 profile again")}</button></div>}
     {!all.some((s) => s.native === "ikev2") && <div class="nope"><b>{t("IKEv2 is not in your subscription")}</b><p class="mute small">{t("Turn it on in the panel, or ask your provider. Then refresh here.")}</p>{refresh && <button class="btn soft" disabled={busy} onClick={refresh}>{busy ? t("Refreshing") : t("Refresh subscription")}</button>}</div>}</Sheet>;
 }
