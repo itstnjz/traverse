@@ -71,11 +71,20 @@ jobs:
       - run: bash scripts/iphone.sh 1
       - name: Real traffic through the same library and configuration
         run: bash test/tunnel/run.sh
+      - name: The free version, signed later with a person's own Apple ID
+        run: bash scripts/iphone-free.sh
+      - name: Its browser in a simulator, with real traffic
+        run: bash test/browser/run.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: iphone-screens, path: app/out/shots }
+      - uses: actions/upload-artifact@v4
+        with: { name: Traverse-iPhone-free, path: app/out/Traverse-iPhone-free.ipa, if-no-files-found: error }
       - uses: actions/upload-artifact@v4
         with: { name: Traverse-Speed-web, path: app/www-test, if-no-files-found: error }
   # Puts the finished installers on the "apps" branch, so they have plain download links.
   publish:
-    needs: [android, desktop]
+    needs: [android, desktop, iphone]
     runs-on: ubuntu-latest
     permissions: { contents: write }
     defaults: { run: { working-directory: . } }
@@ -84,7 +93,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with: { path: files, pattern: Traverse-*, merge-multiple: true }
       - run: |
-          mkdir out; find files -type f \( -name '*.apk' -o -name '*.exe' -o -name '*.dmg' \) -exec cp {} out/ \;
+          mkdir out; find files -type f \( -name '*.apk' -o -name '*.exe' -o -name '*.dmg' -o -name '*.ipa' \) -exec cp {} out/ \;
           ls -la out; cd out
           sha256sum * > SHA256SUMS
           # GitHub refuses files over 100 MB in a branch, so larger ones are cut in two: cat NAME.part-* > NAME

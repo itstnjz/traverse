@@ -144,7 +144,7 @@ const localAddress = (o) => (o.local === "custom" ? (ipRe.test((o.localCustom ||
  * connections to the quickest one, so a server that slows down or dies is left without reconnecting.
  */
 export function buildConfig(servers, opts) {
-  const o = { ...DEFAULTS, ...opts }, { platform, ports, backup = [] } = o, ios = platform === "ios", geo = o.geo !== false && !ios, android = platform === "android", phone = android || ios;
+  const o = { ...DEFAULTS, ...opts }, { platform, ports, backup = [] } = o, ios = platform === "ios", geo = o.geo !== false && !ios, android = platform === "android", inApp = ios && o.free, phone = android || (ios && !inApp);
   // An iPhone gives a VPN about 50 MB of memory, so it goes without the large site lists and the local proxy.
   const out = servers.map((s, i) => ({ ...structuredClone(s.out), tag: "px-" + i })), spare = backup.map((s, i) => ({ ...structuredClone(s.out), tag: "bk-" + i }));
   const many = out.length > 1 || spare.length > 0, to = many ? { balancerTag: "best" } : { outboundTag: "px-0" }, extra = [];
@@ -157,9 +157,9 @@ export function buildConfig(servers, opts) {
   }
   if (o.fragment) extra.push({ tag: "frag", protocol: "freedom", settings: { fragment: { packets: "tlshello", length: "100-200", interval: "10-20" } } });
   const sniffing = { enabled: true, destOverride: ["http", "tls", "quic"], routeOnly: true };
-  const inbounds = [{ tag: "local", listen: o.lan && !android ? "0.0.0.0" : "127.0.0.1", port: ports[0], protocol: "mixed", settings: { auth: "noauth", udp: true }, sniffing }];
+  const inbounds = [{ tag: "local", listen: o.lan && !android && !ios ? "0.0.0.0" : "127.0.0.1", port: ports[0], protocol: "mixed", settings: { auth: "noauth", udp: true }, sniffing }];
   // A large MTU lets the phone hand Xray bigger pieces, which costs far less work per megabyte.
-  if (ios) inbounds.length = 0;
+  if (ios && !inApp) inbounds.length = 0;
   if (phone) inbounds.push({ tag: "tun", port: 0, protocol: "tun", settings: { name: "xray0", mtu: ios ? 1500 : 9000 }, sniffing });
   const rules = [], remote = dnsAddress(o) || DNS.cloudflare.doh, local = localAddress(o), irDomains = ["regexp:\\.ir$", ...(geo ? ["geosite:category-ir"] : [])];
   // Answer the phone's name lookups from Xray's cache, through the chosen name servers.

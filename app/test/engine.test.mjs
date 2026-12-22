@@ -96,3 +96,7 @@ test("iPhone configuration", () => {
   assert.deepEqual(c.inbounds.map((i) => i.protocol), ["tun"]); assert.ok(!/geosite|geoip/.test(text)); assert.equal(r[0].outboundTag, "dns-out"); assert.deepEqual([r[1].ip[0], r[1].outboundTag], ["::/0", "block"]);
   assert.ok(!buildConfig([parseLink(FL("1.2.3.4")).doors[0]], { platform: "ios", ports: [0, 1], ip: "both" }).routing.rules.some((x) => x.ip?.[0] === "::/0"));
 });
+test("free iPhone version", () => {
+  const c = buildConfig([parseLink(FL("1.2.3.4")).doors[0]], { platform: "ios", free: true, lan: true, ports: [23455, 23456] });
+  assert.deepEqual(c.inbounds.map((i) => [i.protocol, i.listen, i.port]), [["mixed", "127.0.0.1", 23455]]); assert.ok(!/geosite|geoip|"tun"/.test(JSON.stringify(c)));
+});

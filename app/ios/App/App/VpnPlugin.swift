@@ -1,17 +1,39 @@
 import Capacitor
 import NetworkExtension
 import UIKit
+import WebKit
 
 /// Registers the VPN bridge with the web interface.
 class MainViewController: CAPBridgeViewController {
-    override func capacitorDidLoad() { bridge?.registerPluginInstance(VpnPlugin()) }
+    override func capacitorDidLoad() {
+        bridge?.registerPluginInstance(VpnPlugin())
+        #if FREE
+        webView?.configuration.userContentController.addUserScript(WKUserScript(source: "window.traverseFree=1", injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        #endif
+    }
+
+    #if FREE && DEBUG
+    // Lets test/browser/run.sh open the browser with a configuration of its own. Not part of the app people install.
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        let e = ProcessInfo.processInfo.environment
+        guard #available(iOS 17.0, *), presentedViewController == nil, let c = e["TRAVERSE_CONFIG"], let u = URL(string: e["TRAVERSE_URL"] ?? "") else { return }
+        LocalXray.shared.start(c.replacingOccurrences(of: "LOCALPORT", with: String(LocalXray.shared.port))) { error in
+            print("Xray:", error ?? "started")
+            let b = BrowserViewController.shared()
+            b.modalPresentationStyle = .fullScreen
+            self.present(b, animated: false) { b.open(u) }
+        }
+    }
+    #endif
 }
 
 /// What the interface can ask of the iPhone. The VPN runs in the Tunnel extension; this only starts it and talks to it.
 @objc(VpnPlugin)
 class VpnPlugin: CAPPlugin, CAPBridgedPlugin {
     let identifier = "VpnPlugin", jsName = "Vpn"
-    let pluginMethods: [CAPPluginMethod] = ["fetchText", "ping", "ports", "start", "stop", "status", "metrics", "clipboard", "openUrl", "openProfile"].map { CAPPluginMethod(name: $0, returnType: CAPPluginReturnPromise) }
+    let pluginMethods: [CAPPluginMethod] = ["fetchText", "ping", "ports", "start", "stop", "status", "metrics", "clipboard", "openUrl", "openProfile", "browse"].map { CAPPluginMethod(name: $0, returnType: CAPPluginReturnPromise) }
+    #if !FREE
     private var manager: NETunnelProviderManager?, watching: NSObjectProtocol?, port = 0
 
     override func load() {
@@ -111,6 +133,47 @@ class VpnPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     @objc func ports(_ call: CAPPluginCall) { call.resolve(["ports": [0, Int.random(in: 20000...59000)]]) }
+    @objc func browse(_ call: CAPPluginCall) { call.reject("Not in this version") }
+    #else
+    // The free version: Xray runs inside the app and carries only the app's own browser.
+    @objc func start(_ call: CAPPluginCall) {
+        guard #available(iOS 17.0, *) else { return call.reject("This version of Traverse needs iOS 17 or newer", "OLD") }
+        guard let config = call.getString("config") else { return call.reject("No configuration") }
+        LocalXray.shared.start(config) { e in e.map { call.reject($0) } ?? call.resolve() }
+    }
+
+    @objc func stop(_ call: CAPPluginCall) { LocalXray.shared.stop { call.resolve() } }
+
+    @objc func status(_ call: CAPPluginCall) {
+        DispatchQueue.main.async { call.resolve(["running": LocalXray.shared.running, "since": (LocalXray.shared.since?.timeIntervalSince1970 ?? 0) * 1000]) }
+    }
+
+    @objc func metrics(_ call: CAPPluginCall) {
+        guard let port = call.getInt("port"), let u = URL(string: "http://127.0.0.1:\(port)/debug/vars") else { return call.resolve(["result": [String: Any]()]) }
+        URLSession.shared.dataTask(with: u) { d, _, _ in call.resolve(["result": d.flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] } ?? [:]]) }.resume()
+    }
+
+    @objc func ping(_ call: CAPPluginCall) {
+        let list = (call.getArray("list") ?? []).compactMap { $0 as? [String: Any] }
+        DispatchQueue.global().async { call.resolve(["result": Probe.run(list)]) }
+    }
+
+    @objc func ports(_ call: CAPPluginCall) {
+        var m = LocalXray.shared.port
+        while m == LocalXray.shared.port { m = Int.random(in: 20000...59000) }
+        call.resolve(["ports": [LocalXray.shared.port, m]])
+    }
+
+    @objc func browse(_ call: CAPPluginCall) {
+        guard #available(iOS 17.0, *) else { return call.reject("This version of Traverse needs iOS 17 or newer", "OLD") }
+        DispatchQueue.main.async {
+            guard let host = self.bridge?.viewController, host.presentedViewController == nil else { return call.resolve() }
+            let b = BrowserViewController.shared()
+            b.modalPresentationStyle = .fullScreen
+            host.present(b, animated: true) { call.resolve() }
+        }
+    }
+    #endif
 
     @objc func fetchText(_ call: CAPPluginCall) {
         guard let u = URL(string: call.getString("url") ?? ""), ["http", "https"].contains(u.scheme?.lowercased()) else { return call.reject("address") }

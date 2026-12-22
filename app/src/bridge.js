@@ -14,7 +14,8 @@ else if (Capacitor.getPlatform() === "android") {
 } else if (Capacitor.getPlatform() === "ios") {
   const P = registerPlugin("Vpn"); let port = 0;
   bridge = {
-    platform: "ios", theme: (dark) => SystemBars.setStyle({ style: dark ? "DARK" : "LIGHT" }).catch(() => {}), fetchText: (url) => P.fetchText({ url }), ping: async (list) => (await P.ping({ list })).result, ports: async () => (await P.ports()).ports,
+    // The free version has no VPN permission: only its own browser uses the connection.
+    free: !!globalThis.traverseFree, browse: () => P.browse(), platform: "ios", theme: (dark) => SystemBars.setStyle({ style: dark ? "DARK" : "LIGHT" }).catch(() => {}), fetchText: (url) => P.fetchText({ url }), ping: async (list) => (await P.ping({ list })).result, ports: async () => (await P.ports()).ports,
     start: (config, title) => { port = +config.metrics.listen.split(":")[1]; try { localStorage.setItem("mport", port); } catch {} return P.start({ config: JSON.stringify(config) }); },
     metrics: async () => { if (!port) try { port = +localStorage.getItem("mport"); } catch {} return (await P.metrics({ port })).result; },
     // While the VPN is on, everything on the phone uses it, this app included.
