@@ -798,6 +798,9 @@ func (a *App) nativeLinks(u *User) (out []string) {
 			switch {
 			case in.Kind == "ikev2" && filepath.Ext(file) == ".mobileconfig":
 				q := url.Values{"ca": {base64.RawURLEncoding.EncodeToString(ca.Raw)}, "cn": {ca.Subject.CommonName}}
+				if base != "" {
+					q.Set("file", base+"/"+file)
+				}
 				out = append(out, "ikev2://"+who+"@"+f["addr"].(string)+"?"+q.Encode()+"#"+name)
 			case filepath.Ext(file) == ".ovpn":
 				q := url.Values{"proto": {strings.TrimPrefix(in.Kind, "openvpn-")}}

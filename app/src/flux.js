@@ -49,12 +49,11 @@ export function mix(doors, max) {
   return out;
 }
 
-const WIDE = 16;
 /**
  * Yields sets of doors to try. The first needs no testing: what worked here lately, then the usual ports.
  * Meanwhile the search runs, and later sets use what it found.
  */
-export async function* tries(servers, { ping, memory = {}, pings = {}, rnd, rounds = 3 }) {
+export async function* tries(servers, { ping, memory = {}, pings = {}, rnd, rounds = 3, wide: WIDE = 16 }) {
   const near = [...servers].sort((a, b) => (pings[a.country] > 0 ? pings[a.country] : 9e5) - (pings[b.country] > 0 ? pings[b.country] : 9e5));
   const used = new Set(), take = (l) => { l.forEach((d) => used.add(keyOf(d))); return l; };
   const plain = doorsOf(near), known = plain.concat(remembered(near, memory)).filter((d) => memory[keyOf(d)]).sort((a, b) => memory[keyOf(b)] - memory[keyOf(a)]);

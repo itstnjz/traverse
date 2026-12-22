@@ -7,9 +7,10 @@ One interface, four apps. A person pastes their subscription link once and every
 | Android 7+ | Yes | Whole phone, through Android's VPN service |
 | Windows 10+ | Yes | Browsers and apps that follow the system proxy |
 | Mac | Yes | Browsers and apps that follow the system proxy |
-| iPhone, web | No VPN | Speed, upload, ping and jitter test only |
+| iPhone, iOS 15+ | Yes | Whole phone, through iOS's VPN service |
+| Web | No VPN | Speed, upload, ping and jitter test only |
 
-**Finding a route.** `src/flux.js` tries sets of up to 16 doors. The first set needs no testing: doors that worked lately, then the usual ports. While Xray sends a real request through each, the app searches for other open doors for the next set. The first door to answer wins, and Xray keeps measuring all 16 every 15 seconds and moves new connections to the quickest. "Connected" appears only after a real request has gone through.
+**Finding a route.** `src/flux.js` tries sets of up to 16 doors (8 on iPhone, where a VPN gets about 50 MB of memory). The first set needs no testing: doors that worked lately, then the usual ports. While Xray sends a real request through each, the app searches for other open doors for the next set. The first door to answer wins, and Xray keeps measuring all 16 every 15 seconds and moves new connections to the quickest. "Connected" appears only after a real request has gone through.
 
 ## Settings
 
@@ -42,9 +43,11 @@ keytool -genkeypair -keystore traverse.jks -alias traverse -keyalg RSA -keysize 
 base64 -w0 traverse.jks     # paste as ANDROID_KEYSTORE; the password goes in ANDROID_KEYSTORE_PASSWORD
 ```
 
-## iPhone speed test
+## iPhone
 
-`www-test` is a web app: host it anywhere with HTTPS, open it in Safari, then Share, Add to Home Screen. `ios` is the same thing as an Xcode project; installing that needs an Apple Developer account.
+`ios` is the iPhone app, with the VPN in `ios/App/Tunnel`. GitHub compiles it on every change. Apple must sign it before anyone can install it: [TESTFLIGHT.md](TESTFLIGHT.md) has the steps. For the same memory reason it leaves out the large site lists: ad blocking works through AdGuard DNS, and "Open Iranian sites directly" covers addresses that end in .ir.
+
+`www-test` is a speed test without a VPN. Host it anywhere with HTTPS, open it in Safari, then Share, Add to Home Screen.
 
 ## Work on it
 
@@ -54,6 +57,6 @@ npm run build            # then open www/index.html through any web server for a
 TRAVERSE_BIN=/folder/with/xray npm run desktop
 ```
 
-`src/engine.js` reads subscriptions and writes the Xray configuration. `src/flux.js` finds an open route. `src/sky.js` and `src/dial.js` draw the sky and the speed gauge. Colours for both themes are at the top of `src/app.css`. `test/desktop.mjs` drives the real desktop app through a simulated blackout. `electron` is Windows and Mac; `android/.../TunnelService.java` is the Android VPN.
+`src/engine.js` reads subscriptions and writes the Xray configuration. `src/flux.js` finds an open route. `src/sky.js` and `src/dial.js` draw the sky and the speed gauge. Colours for both themes are at the top of `src/app.css`. `test/desktop.mjs` drives the real desktop app through a simulated blackout. `electron` is Windows and Mac; `android/.../TunnelService.java` is the Android VPN, and `ios/App/Tunnel/PacketTunnelProvider.swift` the iPhone one.
 
 The typefaces are Onest and Vazirmatn (SIL Open Font License), flags are from country-flag-icons (MIT), and country outlines are from Natural Earth (public domain).

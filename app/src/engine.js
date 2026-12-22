@@ -67,7 +67,7 @@ export function parseLink(link) {
       else if (scheme === "ikev2" || scheme === "openvpn") {
         const [login, pass] = user.split(":").map(dec);
         if (!login || !pass) return null;
-        r = scheme === "ikev2" ? { ...r, port: 500, kind: "IKEv2", native: "ikev2", login, pass, ca: q.ca || "", cn: q.cn || "" } : { ...r, kind: "OpenVPN " + (q.proto === "tcp" ? "TCP" : "UDP"), native: "openvpn", login, pass, file: q.file || "", proto: q.proto === "tcp" ? "tcp" : "udp" };
+        r = scheme === "ikev2" ? { ...r, port: 500, kind: "IKEv2", native: "ikev2", login, pass, ca: q.ca || "", cn: q.cn || "", file: q.file || "" } : { ...r, kind: "OpenVPN " + (q.proto === "tcp" ? "TCP" : "UDP"), native: "openvpn", login, pass, file: q.file || "", proto: q.proto === "tcp" ? "tcp" : "udp" };
       }
       else if (scheme === "vless") {
         const ss = stream(q, host); if (!ss) return null;
@@ -144,7 +144,8 @@ const localAddress = (o) => (o.local === "custom" ? (ipRe.test((o.localCustom ||
  * connections to the quickest one, so a server that slows down or dies is left without reconnecting.
  */
 export function buildConfig(servers, opts) {
-  const o = { ...DEFAULTS, ...opts }, { platform, ports, geo = true, backup = [] } = o, android = platform === "android";
+  const o = { ...DEFAULTS, ...opts }, { platform, ports, backup = [] } = o, ios = platform === "ios", geo = o.geo !== false && !ios, android = platform === "android", phone = android || ios;
+  // An iPhone gives a VPN about 50 MB of memory, so it goes without the large site lists and the local proxy.
   const out = servers.map((s, i) => ({ ...structuredClone(s.out), tag: "px-" + i })), spare = backup.map((s, i) => ({ ...structuredClone(s.out), tag: "bk-" + i }));
   const many = out.length > 1 || spare.length > 0, to = many ? { balancerTag: "best" } : { outboundTag: "px-0" }, extra = [];
   for (const x of [...out, ...spare]) {
@@ -158,10 +159,12 @@ export function buildConfig(servers, opts) {
   const sniffing = { enabled: true, destOverride: ["http", "tls", "quic"], routeOnly: true };
   const inbounds = [{ tag: "local", listen: o.lan && !android ? "0.0.0.0" : "127.0.0.1", port: ports[0], protocol: "mixed", settings: { auth: "noauth", udp: true }, sniffing }];
   // A large MTU lets the phone hand Xray bigger pieces, which costs far less work per megabyte.
-  if (android) inbounds.push({ tag: "tun", port: 0, protocol: "tun", settings: { name: "xray0", mtu: 9000 }, sniffing });
+  if (ios) inbounds.length = 0;
+  if (phone) inbounds.push({ tag: "tun", port: 0, protocol: "tun", settings: { name: "xray0", mtu: ios ? 1500 : 9000 }, sniffing });
   const rules = [], remote = dnsAddress(o) || DNS.cloudflare.doh, local = localAddress(o), irDomains = ["regexp:\\.ir$", ...(geo ? ["geosite:category-ir"] : [])];
   // Answer the phone's name lookups from Xray's cache, through the chosen name servers.
-  if (android) rules.push({ type: "field", inboundTag: ["tun"], port: "53", outboundTag: "dns-out" });
+  if (phone) rules.push({ type: "field", inboundTag: ["tun"], port: "53", outboundTag: "dns-out" });
+  if (ios && o.ip !== "both") rules.push({ type: "field", ip: ["::/0"], outboundTag: "block" }); // or IPv6 would slip past the VPN
   rules.push({ type: "field", ip: ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8", "169.254.0.0/16", "fc00::/7", "fe80::/10"], outboundTag: "direct" });
   if (o.bypass && local !== "localhost") rules.push({ type: "field", ip: [local], port: "53", outboundTag: "direct" });
   if (o.ads && geo) rules.push({ type: "field", domain: ["geosite:category-ads-all"], outboundTag: "block" });
@@ -177,7 +180,7 @@ export function buildConfig(servers, opts) {
   const c = {
     log: { loglevel: "warning", access: "none" }, stats: {}, policy: { system: { statsOutboundUplink: true, statsOutboundDownlink: true } },
     metrics: { tag: "metrics", listen: "127.0.0.1:" + ports[1] }, inbounds, dns,
-    outbounds: [...out, ...spare, { tag: "direct", protocol: "freedom", settings: { domainStrategy: o.ip === "v4" ? "UseIPv4" : o.ip === "prefer4" ? "UseIPv4v6" : "AsIs" } }, { tag: "block", protocol: "blackhole" }, ...extra, ...(android ? [{ tag: "dns-out", protocol: "dns", settings: { nonIPQuery: "skip" } }] : [])],
+    outbounds: [...out, ...spare, { tag: "direct", protocol: "freedom", settings: { domainStrategy: o.ip === "v4" ? "UseIPv4" : o.ip === "prefer4" ? "UseIPv4v6" : "AsIs" } }, { tag: "block", protocol: "blackhole" }, ...extra, ...(phone ? [{ tag: "dns-out", protocol: "dns", settings: { nonIPQuery: "skip" } }] : [])],
     routing: { domainStrategy: "AsIs", rules },
     // One probe even for a single server, because it also provides the ping on screen.
     observatory: { subjectSelector: ["px-", "bk-"], probeURL: PROBE, probeInterval: backup.length ? "1m" : "15s", enableConcurrency: true },

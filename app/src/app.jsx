@@ -2,7 +2,7 @@ import { h, render, Fragment } from "preact";
 import { useEffect, useRef, useState, useCallback } from "preact/hooks";
 import { bridge } from "./bridge.js";
 import { parseSubscription, parseLink, groups, skey, buildConfig, readMetrics, preferRoute, DEFAULTS } from "./engine.js";
-import { Toggle, Row, ConnSheet, DnsSheet, AppsSheet, Mine, summary, OvpnSheet } from "./settings.jsx";
+import { Toggle, Row, ConnSheet, DnsSheet, AppsSheet, Mine, summary, OvpnSheet, DataSheet } from "./settings.jsx";
 import { tries, learn, settle } from "./flux.js";
 import { startSky } from "./sky.js";
 import { mode, setTheme, onTheme } from "./theme.js";
@@ -66,6 +66,7 @@ function App() {
   /** IKEv2 runs in the device's own VPN; OpenVPN opens in the OpenVPN app. */
   const connectNative = async (s) => {
     if (s.native === "openvpn") return setOvpn(s);
+    if (!bridge.ikev2 && s.file) { toast(t("Allow the download, then install the profile in Settings. The VPN is then under Settings, VPN.")); return bridge.openUrl(s.file); }
     if (!bridge.ikev2) return toast(t("IKEv2 is not available on this device"), 1);
     const id = ++run.current, live = () => run.current === id; setSt("connecting"); setSeek(1); setErr(""); setStat({ up: 0, down: 0, best: -1 });
     try {
@@ -91,7 +92,7 @@ function App() {
     try {
       for (let round = 0; live(); round++) {
         let n = 0;
-        for await (const doors of tries(servers, { ping: bridge.ping, memory: load("doors", {}), pings })) {
+        for await (const doors of tries(servers, { ping: bridge.ping, memory: load("doors", {}), pings, wide: bridge.platform === "ios" ? 8 : 16 })) {
           if (!live()) return; if (n++) setSeek(n);
           let m = await attempt(doors, n === 1 ? 8000 : 10000); if (!live()) return;
           if (!m) continue;
@@ -142,10 +143,12 @@ function App() {
       {!sub.url && <button class="btn soft" onClick={() => setAsk("remove")}>{t("Remove all and start again")}</button>}
       <div class="card pair"><span class="grow b">{t("Appearance")}</span><Seg label={t("Appearance")} list={[["auto", t("Auto")], ["light", t("Light")], ["dark", t("Dark")]]} on={mode} set={(m) => { setTheme(m); again(); }} /></div>
       <div class="card pair"><span class="grow b">{t("Language")}</span><LangSeg set={(l) => { setLang(l); again(); }} /></div>
+      {bridge.platform === "ios" && <Row i="lock" a={t("Your data")} b={t("What Traverse stores and what your provider sees")} go={() => setSheet("data")} />}
       {["win32", "darwin"].includes(bridge.platform) && <p class="mute small" style="padding:0 6px">{t("On this computer Traverse covers browsers and apps that follow the system proxy.")}</p>}</div></div>
     <div class={cls(3)}><Speed on={page === 3} label={() => (st === "on" ? t("Through {0}", country(real)) : t("Without VPN"))} before={() => bridge.testRoute(st === "on")} after={() => bridge.testRoute(false)} /></div>
   </div><Tabs list={TABS} on={page} set={setP} /></div>
   <ConnSheet open={sheet === "conn"} close={closeSheet} o={opt} set={option} /><DnsSheet open={sheet === "dns"} close={closeSheet} o={opt} set={option} /><AppsSheet open={sheet === "apps"} close={closeSheet} o={opt} set={option} />
+  <DataSheet open={sheet === "data"} close={closeSheet} />
   <OvpnSheet s={ovpn} close={() => setOvpn(null)} toast={toast} />
   <Sheet open={!!ask} close={() => setAsk("")} title={ask === "replace" ? t("Replace link") : t("Remove this subscription?")}><p class="mute" style="margin-bottom:20px">{t("You will need a subscription link to connect again.")}</p><div class="duo"><button class="btn soft" onClick={() => setAsk("")}>{t("Cancel")}</button><button class={"btn" + (ask === "replace" ? "" : " red")} onClick={async () => { setAsk(""); if (st !== "off") await disconnect(); setPings({}); setP(HOME); put(null); }}>{ask === "replace" ? t("Continue") : t("Remove")}</button></div></Sheet>
   {msg && <div class={"toast" + (msg.bad ? " bad" : "")} key={msg.k} role="status">{msg.m}</div>}</>;

@@ -1,0 +1,35 @@
+name: Send the iPhone app to TestFlight
+# Run by hand: Actions > this workflow > Run workflow. app/TESTFLIGHT.md lists what it needs.
+on: { workflow_dispatch: {} }
+permissions: { contents: read }
+concurrency: { group: testflight }
+defaults: { run: { working-directory: app, shell: bash } }
+jobs:
+  testflight:
+    runs-on: macos-26
+    steps:
+      - name: Check the Apple keys
+        working-directory: .
+        env: { TEAM: "${{ secrets.APPLE_TEAM_ID }}", ID: "${{ secrets.APP_STORE_KEY_ID }}", ISSUER: "${{ secrets.APP_STORE_ISSUER_ID }}", KEY: "${{ secrets.APP_STORE_KEY }}" }
+        run: |
+          bad=0
+          for n in TEAM:APPLE_TEAM_ID ID:APP_STORE_KEY_ID ISSUER:APP_STORE_ISSUER_ID KEY:APP_STORE_KEY; do v=${n%%:*}; [ -n "${!v}" ] || { echo "::error::Add the repository secret ${n#*:} first (Settings > Secrets and variables > Actions)."; bad=1; }; done
+          exit $bad
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci && npm test
+        env: { ELECTRON_SKIP_BINARY_DOWNLOAD: 1 }
+      - run: bash scripts/iphone.sh ${{ github.run_number }}
+      - name: Sign and upload
+        env: { TEAM: "${{ secrets.APPLE_TEAM_ID }}", ID: "${{ secrets.APP_STORE_KEY_ID }}", ISSUER: "${{ secrets.APP_STORE_ISSUER_ID }}", KEY: "${{ secrets.APP_STORE_KEY }}" }
+        run: |
+          K=$RUNNER_TEMP/key.p8; trap 'rm -f "$K"' EXIT; (umask 077; printf '%s\n' "$KEY" > "$K")
+          grep -q "BEGIN PRIVATE KEY" "$K" || { echo "::error::APP_STORE_KEY must be the whole text of the .p8 file, including the BEGIN and END lines."; exit 1; }
+          P=$RUNNER_TEMP/export.plist
+          plutil -create xml1 "$P"
+          plutil -insert method -string app-store-connect "$P"; plutil -insert destination -string upload "$P"
+          plutil -insert teamID -string "$TEAM" "$P"; plutil -insert signingStyle -string automatic "$P"; plutil -insert manageAppVersionAndBuildNumber -bool false "$P"
+          xcodebuild -exportArchive -archivePath out/Traverse.xcarchive -exportOptionsPlist "$P" -exportPath out/export -allowProvisioningUpdates \
+            -authenticationKeyPath "$K" -authenticationKeyID "$ID" -authenticationKeyIssuerID "$ISSUER"
+          echo "Uploaded. Apple usually needs some minutes before the build shows in TestFlight." >> $GITHUB_STEP_SUMMARY

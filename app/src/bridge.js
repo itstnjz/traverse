@@ -11,6 +11,15 @@ else if (Capacitor.getPlatform() === "android") {
     ikev2: { start: (s) => P.ikev2Start({ host: s.host, login: s.login, pass: s.pass, ca: s.ca, name: s.name }), stop: () => P.ikev2Stop(), status: async () => (await P.ikev2Status()).connected }, openProfile: (name, text) => P.openProfile({ name, text }), stop: () => P.stop(), status: () => P.status(), metrics: async () => JSON.parse((await P.metrics()).result || "{}"),
     clipboard: async () => (await P.clipboard()).text || "", testRoute: (on) => P.testRoute({ on }), onChange: (f) => P.addListener("state", f), openUrl: (url) => P.openUrl({ url }), back: (f) => P.addListener("back", f), exit: () => P.exit(),
   };
+} else if (Capacitor.getPlatform() === "ios") {
+  const P = registerPlugin("Vpn"); let port = 0;
+  bridge = {
+    platform: "ios", theme: (dark) => SystemBars.setStyle({ style: dark ? "DARK" : "LIGHT" }).catch(() => {}), fetchText: (url) => P.fetchText({ url }), ping: async (list) => (await P.ping({ list })).result, ports: async () => (await P.ports()).ports,
+    start: (config, title) => { port = +config.metrics.listen.split(":")[1]; try { localStorage.setItem("mport", port); } catch {} return P.start({ config: JSON.stringify(config) }); },
+    metrics: async () => { if (!port) try { port = +localStorage.getItem("mport"); } catch {} return (await P.metrics({ port })).result; },
+    // While the VPN is on, everything on the phone uses it, this app included.
+    testRoute: async () => {}, stop: () => P.stop(), status: () => P.status(), clipboard: async () => (await P.clipboard()).text || "", openProfile: (name, text) => P.openProfile({ name, text }), onChange: (f) => P.addListener("state", f), openUrl: (url) => P.openUrl({ url }), back() {}, exit() {},
+  };
 } else { // plain browser: a preview with invented servers, for design work only
   let on = false, t0 = 0, u = 0, d = 0; const cb = [];
   const names = ["DE 🇩🇪", "DE 🇩🇪", "NL 🇳🇱", "TR 🇹🇷", "US 🇺🇸", "US 🇺🇸", "FI 🇫🇮", "GB 🇬🇧", "AE 🇦🇪", "SG 🇸🇬"], kinds = ["type=tcp&flow=xtls-rprx-vision", "type=xhttp&path=%2Fa"];

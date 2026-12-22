@@ -90,3 +90,9 @@ test("IKEv2 and OpenVPN entries", () => {
   assert.deepEqual([o.native, o.kind, o.port, o.file], ["openvpn", "OpenVPN TCP", 1194, "https://x.com/s/t/1-2.ovpn"]); assert.equal(o.out, undefined);
   assert.equal(parseLink("ikev2://nopass@1.2.3.4#x"), null);
 });
+
+test("iPhone configuration", () => {
+  const c = buildConfig(doorsOf([parseLink(FL("1.2.3.4"))]).slice(0, 8), { platform: "ios", ports: [0, 23456], ads: true, bypass: true }), text = JSON.stringify(c), r = c.routing.rules;
+  assert.deepEqual(c.inbounds.map((i) => i.protocol), ["tun"]); assert.ok(!/geosite|geoip/.test(text)); assert.equal(r[0].outboundTag, "dns-out"); assert.deepEqual([r[1].ip[0], r[1].outboundTag], ["::/0", "block"]);
+  assert.ok(!buildConfig([parseLink(FL("1.2.3.4")).doors[0]], { platform: "ios", ports: [0, 1], ip: "both" }).routing.rules.some((x) => x.ip?.[0] === "::/0"));
+});

@@ -22,7 +22,7 @@ jobs:
           mkdir -p android/app/libs android/app/src/main/assets
           curl -fsSL -o android/app/libs/libv2ray.aar https://github.com/2dust/AndroidLibXrayLite/releases/download/$XRAY/libv2ray.aar
           sha256sum android/app/libs/libv2ray.aar
-          node scripts/cap.mjs android && npx cap sync android
+          node scripts/cap.mjs && npx cap sync android
           cp bin/tmp/geoip.dat bin/tmp/geosite.dat android/app/src/main/assets/
       - name: Signing key
         env: { K: "${{ secrets.ANDROID_KEYSTORE }}", P: "${{ secrets.ANDROID_KEYSTORE_PASSWORD }}" }
@@ -59,16 +59,16 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
       - uses: actions/upload-artifact@v4
         with: { name: "${{ matrix.name }}", path: "app/dist/*.exe\napp/dist/*.dmg", if-no-files-found: error }
+  # The real iPhone app, compiled for devices but not signed. testflight.yml signs it and sends it to Apple.
   iphone:
-    runs-on: macos-15-intel
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
-      # Capacitor 9 has no published Swift package yet, so the iPhone project uses the newest 8.
-      - run: npm ci && npm i --no-save @capacitor/core@8.7.1 @capacitor/ios@8.7.1 @capacitor/cli@8.7.1 && node scripts/build.mjs test && node scripts/cap.mjs ios && npx cap sync ios && grep -n swift-pm ios/App/CapApp-SPM/Package.swift
+      - run: npm ci && node scripts/build.mjs test
         env: { ELECTRON_SKIP_BINARY_DOWNLOAD: 1 }
-      - run: xcodebuild -project ios/App/App.xcodeproj -scheme App -sdk iphonesimulator -configuration Release -derivedDataPath out CODE_SIGNING_ALLOWED=NO build | tail -30 && test -d out/Build/Products/Release-iphonesimulator/App.app
+      - run: bash scripts/iphone.sh 1
       - uses: actions/upload-artifact@v4
         with: { name: Traverse-Speed-web, path: app/www-test, if-no-files-found: error }
   # Puts the finished installers on the "apps" branch, so they have plain download links.

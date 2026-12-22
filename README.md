@@ -155,4 +155,4 @@ The tests use stand-ins for Xray and cloudflared from `testdata`. The typefaces 
 
 ## Apps
 
-The `app` folder holds the client for Android, Windows and Mac, and a speed test for iPhone that contains no VPN. See `app/README.md`.
+The `app` folder holds the client for Android, iPhone, Windows and Mac. See `app/README.md`, and `app/TESTFLIGHT.md` for getting it onto iPhones.
