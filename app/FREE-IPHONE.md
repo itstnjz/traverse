@@ -6,7 +6,7 @@ This is a real app on your Home Screen, signed with your own free Apple ID. It n
 
 ## Install
 
-1. On the computer, download [Traverse-iPhone-free.ipa](https://raw.githubusercontent.com/itstnjz/traverse/apps/Traverse-iPhone-free.ipa).
+1. In GitHub, run **Actions > Build the iPhone app (by hand)**, then download **Traverse-iPhone-free** from the finished run and unzip it.
 2. Install Sideloadly from [sideloadly.io](https://sideloadly.io), and open it.
 3. Connect the iPhone with a cable and press **Trust** on it.
 4. Drag the `.ipa` file into Sideloadly, enter your Apple ID and press **Start**. Sideloadly is another company's program, so a separate Apple ID made for this is safer than your main one.

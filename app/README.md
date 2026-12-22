@@ -45,7 +45,7 @@ base64 -w0 traverse.jks     # paste as ANDROID_KEYSTORE; the password goes in AN
 
 ## iPhone
 
-`ios` is the iPhone app, with the VPN in `ios/App/Tunnel`. GitHub compiles it on every change. Apple must sign it before anyone can install it: [TESTFLIGHT.md](TESTFLIGHT.md) has the steps. For the same memory reason it leaves out the large site lists: ad blocking works through AdGuard DNS, and "Open Iranian sites directly" covers addresses that end in .ir.
+`ios` is the iPhone app, with the VPN in `ios/App/Tunnel`. GitHub compiles it when its workflow is run by hand. Apple must sign it before anyone can install it: [TESTFLIGHT.md](TESTFLIGHT.md) has the steps. For the same memory reason it leaves out the large site lists: ad blocking works through AdGuard DNS, and "Open Iranian sites directly" covers addresses that end in .ir.
 
 [FREE-IPHONE.md](FREE-IPHONE.md) is the free way: a version that people sign with their own Apple ID. Xray runs inside it (`ios/App/Free`) and carries its built-in browser, not the whole phone.
 
