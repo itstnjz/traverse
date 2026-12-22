@@ -39,6 +39,7 @@ type helper struct {
 	done    chan struct{}
 	since   time.Time
 	lastErr string
+	out     *tail
 	kill    bool // block everything outside the VPN until told to stop
 	blocked bool
 	seen    map[string]time.Time
@@ -106,7 +107,7 @@ func (h *helper) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.stop()
 	case "status":
 		h.mu.Lock()
-		out = map[string]any{"running": h.cmd != nil, "blocked": h.blocked, "error": h.lastErr, "since": h.since.UnixMilli()}
+		out = map[string]any{"running": h.cmd != nil, "blocked": h.blocked, "error": h.lastErr, "log": h.out.all(), "since": h.since.UnixMilli()}
 		h.mu.Unlock()
 	case "ping":
 		var l []target
@@ -162,7 +163,7 @@ func (h *helper) start(raw json.RawMessage, kill bool, dns string) error {
 		return err
 	}
 	done := make(chan struct{})
-	h.cmd, h.done, h.since, h.lastErr = c, done, time.Now(), ""
+	h.cmd, h.done, h.since, h.lastErr, h.out = c, done, time.Now(), "", out
 	go func() {
 		c.Wait()
 		close(done)
@@ -252,6 +253,14 @@ func (t *tail) Write(p []byte) (int, error) {
 		t.b = append([]byte(nil), t.b[len(t.b)-4000:]...)
 	}
 	return len(p), nil
+}
+func (t *tail) all() string {
+	if t == nil {
+		return ""
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return string(t.b)
 }
 func (t *tail) last() string {
 	t.mu.Lock()
