@@ -1,7 +1,7 @@
 import { h, render, Fragment } from "preact";
 import { useEffect, useRef, useState, useCallback } from "preact/hooks";
 import { bridge } from "./bridge.js";
-import { parseSubscription, parseLink, groups, buildConfig, readMetrics, preferRoute, DEFAULTS } from "./engine.js";
+import { parseSubscription, parseLink, groups, skey, buildConfig, readMetrics, preferRoute, DEFAULTS } from "./engine.js";
 import { Toggle, Row, ConnSheet, DnsSheet, AppsSheet, Mine, summary } from "./settings.jsx";
 import { tries, learn, settle } from "./flux.js";
 import { startSky } from "./sky.js";
@@ -39,7 +39,7 @@ function App() {
   const run = useRef(0), used = useRef([]), prev = useRef(null), S = useRef({}); S.current = { st, page, ask, sheet }; const closeRef = useRef();
   document.documentElement.lang = lang; document.documentElement.dir = lang === "fa" ? "rtl" : "ltr";
   const toast = (m, bad) => { const k = Math.random(); setMsg({ m, bad, k }); setTimeout(() => setMsg((x) => (x?.k === k ? null : x)), 3600); };
-  const all = sub ? [...sub.servers, ...(sub.mine || []).map(parseLink).filter(Boolean)] : [], gs = groups(all), cur = sel !== "auto" && !gs.some((g) => g.code === sel) ? "auto" : sel;
+  const all = sub ? [...sub.servers, ...(sub.mine || []).map(parseLink).filter(Boolean)] : [], gs = groups(all), cur = sel === "auto" || gs.some((g) => g.code === sel) || all.some((s) => skey(s) === sel) ? sel : "auto", code = cur.split("|")[0], one = cur.includes("|") ? all.find((s) => skey(s) === cur) : null;
   const put = (s) => { setSub(s); save("sub", s); };
   const test = useCallback(async (s = sub) => {
     if (!s) return; setBusy(true); s = { servers: [...s.servers, ...(s.mine || []).map(parseLink).filter(Boolean)] };
@@ -48,10 +48,12 @@ function App() {
     try { const r = await bridge.ping(l.map(({ host, port, udp }) => ({ host, port, udp }))), o = {}; l.forEach(({ c, udp, more }, i) => { const v = r[i]; if (v > 0) o[c] = o[c] > 0 ? Math.min(o[c], v) : v; else if (!udp && !more && !(c in o)) o[c] = -1; }); setPings(o); } catch {}
     setBusy(false);
   }, [sub]);
+  const updRef = useRef(); updRef.current = (q) => update(q);
   const update = async (quiet) => { if (!sub.url) return; setUpd(true); try { put({ ...(await fetchSub(sub.url)), app: 2, mine: sub.mine }); quiet || toast(t("Updated")); } catch (e) { quiet || toast(e.message, 1); } setUpd(false); };
+  useEffect(() => { const back = () => { const s = load("sub", null); if (!document.hidden && s?.url && Date.now() - s.at > 12e4) updRef.current(true); }; document.addEventListener("visibilitychange", back); return () => document.removeEventListener("visibilitychange", back); }, []);
   useEffect(() => onTheme((d, m) => bridge.theme?.(d, m)), []);
   useEffect(() => {
-    if (!sub) return; test(); if (sub.url && (Date.now() - sub.at > sub.hours * 36e5 || sub.app !== 2)) update(true);
+    if (!sub) return; test(); if (sub.url) update(true); // new servers and protocols from the panel appear at once
     bridge.status().then((x) => { if (x.running) { used.current = load("used", []); setSince(x.since || Date.now()); setSt("on"); } });
     bridge.onChange((x) => { if (!x.running && S.current.st === "on") { setSt(x.error ? "error" : "off"); setErr(""); } });
     bridge.back(() => { S.current.sheet ? closeRef.current() : S.current.ask ? setAsk("") : S.current.page !== HOME ? setP(HOME) : bridge.exit(); });
@@ -61,7 +63,7 @@ function App() {
   /** Goes through sets of doors until one carries a real request. After a drop it keeps looking until told to stop. */
   const connect = async (to = cur, o = opt, lost = false) => {
     const id = ++run.current, live = () => run.current === id; setSt("connecting"); setSeek(lost ? 2 : 1); setErr(""); setStat({ up: 0, down: 0, best: -1 }); prev.current = null;
-    const servers = preferRoute(to === "auto" ? all : gs.find((g) => g.code === to).list, o.route), title = to === "auto" ? t("Fastest location") : country(to);
+    const pick = to.includes("|") ? all.filter((s) => skey(s) === to) : null, c = to.split("|")[0], servers = preferRoute(to === "auto" ? all : pick?.length ? pick : gs.find((g) => g.code === c).list, o.route), title = to === "auto" ? t("Fastest location") : country(c) + (pick?.length ? " · " + pick[0].kind : "");
     let geo = o.ads || o.bypass, why = "";
     const attempt = async (doors, wait, backup = []) => {
       const start = async () => bridge.start(buildConfig(doors, { ...o, platform: bridge.platform, ports: await bridge.ports(o.port), geo, backup }), title, o);
@@ -108,9 +110,9 @@ function App() {
   closeRef.current = closeSheet;
   const putMine = (l) => { put({ ...sub, mine: l }); test({ ...sub, mine: l }); };
   if (!sub) return <Start clip={bridge.clipboard} add={async (u, links) => { const s = links ? { url: "", servers: [], mine: links, title: "", used: 0, total: 0, expire: 0, hours: 1e6, at: Date.now(), app: 2 } : { ...(await fetchSub(u)), app: 2 }; put(s); setSel("auto"); setP(HOME); test(s); }} />;
-  const route = st === "on" && stat.best >= 0 ? used.current[stat.best] : null, real = cur === "auto" && route?.c ? route.c : cur, cls = (i) => "page " + (page === i ? "on" : i < page ? "l" : "r"), left = sub.expire ? Math.ceil((sub.expire * 1000 - Date.now()) / 864e5) : null, P = { gs, sel: cur, st, pings, choose };
+  const route = st === "on" && stat.best >= 0 ? used.current[stat.best] : null, real = cur === "auto" && route?.c ? route.c : cur, cls = (i) => "page " + (page === i ? "on" : i < page ? "l" : "r"), left = sub.expire ? Math.ceil((sub.expire * 1000 - Date.now()) / 864e5) : null, P = { gs, sel: code, one, st, pings, choose, cur };
   return <><div class="frame"><div class="stage">
-    <Places cls={cls(0)} {...P} busy={busy} test={() => test()} />
+    <Places cls={cls(0)} {...P} busy={busy || upd} test={() => { test(); update(true); }} />
     <Home cls={cls(HOME)} {...{ st, seek, stat, route, since, err }} shown={page === HOME} toggle={() => (st === "on" || st === "connecting" ? disconnect() : connect())}><Rail {...P} real={route?.c} shown={page === HOME} /></Home>
     <div class={cls(2)}><header class="top"><div><h1>{t("Settings")}</h1><p class="sub">{sub.title || (sub.url ? t("Subscription") : t("Your own configs"))}</p></div>{sub.url && <button class={"ib" + (upd ? " busy" : "")} aria-label={t("Update now")} onClick={() => update()}><I n="refresh" /></button>}</header><div class="set">
       {sub.url && <div class="card plan"><span class="small">{left === null ? t("No end date") : left < 0 ? t("Ended") : left === 0 ? t("Ends today") : left === 1 ? t("1 day left") : t("{0} days left", N(left))}</span><b>{sub.total ? t("{0} left", size(Math.max(0, sub.total - sub.used))) : t("{0} used", size(sub.used))}</b>{sub.total > 0 && <><div class="meter"><i style={{ transform: `scaleX(${page === 2 ? Math.max(0, 1 - sub.used / sub.total) : 0})` }} /></div><span class="small">{t("{0} of {1} used", size(sub.used), size(sub.total))}</span></>}<div class="two"><button onClick={() => setAsk("replace")}>{t("Replace link")}</button><button onClick={() => setAsk("remove")}>{t("Remove")}</button></div></div>}

@@ -98,6 +98,9 @@ export function parseSubscription(text, headers = {}) {
 }
 
 /** Countries in the order they appear, each with its servers. */
+/** Identifies one server in a subscription, even as the traffic in its name changes. */
+export const skey = (s) => (s.country || "??") + "|" + s.kind + "|" + s.host + ":" + s.port;
+
 export function groups(servers) {
   const m = new Map();
   servers.forEach((s) => { const k = s.country || "??"; m.has(k) || m.set(k, []); m.get(k).push(s); });
