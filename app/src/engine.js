@@ -149,6 +149,10 @@ export function site(x) {
 }
 const localAddress = (o) => (o.local === "custom" ? (ipRe.test((o.localCustom || "").trim()) ? o.localCustom.trim() : "localhost") : (LOCAL_DNS[o.local] || LOCAL_DNS.isp).ip);
 
+// macOS takes any route that begins at 0.0.0.0 for the default route, whatever its size, and then loses the real one.
+// These cover the internet without it: 1.0.0.0/9, 1.128.0.0/9, 2.0.0.0/8 ... 128.0.0.0/2, 192.0.0.0/2.
+export const MAC_ROUTES = [...Array(8)].flatMap((_, i) => [`${2 ** i}.0.0.0/${9 - i}`, i ? `${2 ** i + 2 ** (i - 1)}.0.0.0/${9 - i}` : "1.128.0.0/9"]).concat("2000::/4", "3000::/4");
+
 /**
  * All chosen servers are loaded at once. Xray measures them continuously and moves new
  * connections to the quickest one, so a server that slows down or dies is left without reconnecting.
@@ -171,9 +175,9 @@ export function buildConfig(servers, opts) {
   // A large MTU lets the phone hand Xray bigger pieces, which costs far less work per megabyte.
   if (ios && !inApp) inbounds.length = 0;
   if (whole) inbounds.push({ tag: "tun", port: 0, protocol: "tun", sniffing, settings: {
-    // Quarters instead of one default route, so they win over the kill switch's halves. IPv6 is taken too, or it would go around the VPN.
+    // Many small routes instead of one default route, each more specific than the kill switch's. IPv6 is taken too, or it would go around the VPN.
     name: platform === "darwin" ? "utun233" : "Traverse", mtu: 9000, gateway: ["172.19.0.1/30", "fdfe:dcba:9876::1/126"], dns: [dnsIp(o)], autoOutboundsInterface: "auto",
-    autoSystemRoutingTable: ["0.0.0.0/2", "64.0.0.0/2", "128.0.0.0/2", "192.0.0.0/2", "::/2", "4000::/2", "8000::/2", "c000::/2"], ...(platform === "win32" ? { autoSystemWfpBlockLeak: ["dns"] } : {}) } });
+    autoSystemRoutingTable: platform === "darwin" ? MAC_ROUTES : ["0.0.0.0/2", "64.0.0.0/2", "128.0.0.0/2", "192.0.0.0/2", "::/2", "4000::/2", "8000::/2", "c000::/2"], ...(platform === "win32" ? { autoSystemWfpBlockLeak: ["dns"] } : {}) } });
   if (phone) inbounds.push({ tag: "tun", port: 0, protocol: "tun", settings: { name: "xray0", mtu: ios ? 1500 : 9000 }, sniffing });
   const rules = [], remote = dnsAddress(o) || DNS.cloudflare.doh, local = localAddress(o), irDomains = ["regexp:\\.ir$", ...(geo ? ["geosite:category-ir"] : [])];
   // Answer the phone's name lookups from Xray's cache, through the chosen name servers.

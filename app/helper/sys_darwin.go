@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -24,13 +25,23 @@ func run(name string, a ...string) (string, error) {
 	return string(b), err
 }
 
+// blackholes covers the internet with routes one step wider than the VPN's own (MAC_ROUTES in ../src/engine.js). None
+// begins at 0.0.0.0, because macOS would take that one for the default route.
+func blackholes() [][]string {
+	l := [][]string{{"-inet6", "2000::/3", "::1"}}
+	for i := 0; i < 8; i++ {
+		l = append(l, []string{"-inet", strconv.Itoa(1<<i) + ".0.0.0/" + strconv.Itoa(8-i), "127.0.0.1"})
+	}
+	return l
+}
+
 func blackhole(on bool) error {
 	do := "delete"
 	if on {
 		do = "add"
 	}
 	var first error
-	for _, r := range [][]string{{"-inet", "0.0.0.0/1", "127.0.0.1"}, {"-inet", "128.0.0.0/1", "127.0.0.1"}, {"-inet6", "::/1", "::1"}, {"-inet6", "8000::/1", "::1"}} {
+	for _, r := range blackholes() {
 		out, err := run("/sbin/route", "-n", do, r[0], "-net", r[1], r[2], "-blackhole")
 		if on && r[0] == "-inet" && first == nil && (err != nil || strings.Contains(out, "not in table")) && !strings.Contains(out, "File exists") {
 			first = &os.PathError{Op: "route", Path: r[1], Err: errOf(out, err)}

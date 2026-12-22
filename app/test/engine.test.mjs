@@ -116,3 +116,7 @@ test("whole computer, split tunneling and turbo", async () => {
   s = settleBySpeed(D, ms, { 0: 9e6, 2: 9.5e6 }); assert.deepEqual(s.main.map((d) => d.port), [0, 1], "nearly equal: the quicker answer wins");
   assert.deepEqual(settleBySpeed(D, ms, {}).main.map((d) => d.port), [0, 1]);
 });
+test("routes on a Mac cover every address without starting at zero", async () => {
+  const { MAC_ROUTES } = await import("../src/engine.js"), v4 = MAC_ROUTES.filter((r) => !r.includes(":")).map((r) => { const [a, b] = r.split("/"), n = a.split(".").reduce((x, y) => x * 256 + +y, 0); return [n, n + 2 ** (32 - b)]; }).sort((a, b) => a[0] - b[0]);
+  assert.equal(v4[0][0], 2 ** 24); assert.equal(v4.at(-1)[1], 2 ** 32); v4.slice(1).forEach((r, i) => assert.equal(r[0], v4[i][1])); assert.equal(v4.length, 16);
+});
