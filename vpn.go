@@ -350,7 +350,10 @@ func (m *vpnMgr) network() {
 	sysRun("sysctl", "-q", "-w", "net.ipv4.ip_forward=1")
 	for _, r := range [][]string{
 		{"-t", "nat", "POSTROUTING", "-s", vpnNet, "!", "-d", vpnNet, "-j", "MASQUERADE"},
-		{"-t", "mangle", "FORWARD", "-s", vpnNet, "-p", "tcp", "--tcp-flags", "SYN,RST", "SYN", "-j", "TCPMSS", "--clamp-mss-to-pmtu"},
+		// The VPN's own wrapping leaves less room in each packet. Both ends of every connection are told so, because many
+		// sites ignore the network's "packet too big" replies and would hang.
+		{"-t", "mangle", "FORWARD", "-s", vpnNet, "-p", "tcp", "--tcp-flags", "SYN,RST", "SYN", "-j", "TCPMSS", "--set-mss", "1340"},
+		{"-t", "mangle", "FORWARD", "-d", vpnNet, "-p", "tcp", "--tcp-flags", "SYN,RST", "SYN", "-j", "TCPMSS", "--set-mss", "1340"},
 		{"FORWARD", "-d", vpnNet, "-m", "conntrack", "--ctstate", "RELATED,ESTABLISHED", "-j", "ACCEPT"},
 		{"FORWARD", "-s", vpnNet, "-j", "ACCEPT"},
 		{"FORWARD", "-s", vpnNet, "-d", "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,169.254.0.0/16,100.64.0.0/10", "-j", "DROP"},
