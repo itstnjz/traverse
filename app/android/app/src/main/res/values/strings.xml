@@ -5,4 +5,11 @@
     <string name="package_name">ac.accountor.traverse</string>
     <string name="custom_url_scheme">ac.accountor.traverse</string>
     <string name="disconnect">Disconnect</string>
+    <string name="updates">Updates</string>
+    <string name="update_title">Traverse %1$s</string>
+    <string name="update_ready">The update is ready. Tap to install.</string>
+    <string name="update_found">A new version is available. Tap to update.</string>
+    <string name="update_done">Traverse was updated to %1$s</string>
+    <string name="update_open">Tap to open</string>
+    <string name="geo">Fake location</string>
 </resources>

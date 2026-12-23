@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, net, clipboard, shell, session, Tray, Menu, nativeTheme, nativeImage } = require("electron");
+const { app, BrowserWindow, ipcMain, net, clipboard, shell, session, Tray, Menu, nativeTheme, nativeImage, Notification } = require("electron");
 const { spawn } = require("node:child_process"), fs = require("node:fs"), path = require("node:path"), N = require("node:net"), proxy = require("./sysproxy.cjs");
 const bin = process.env.TRAVERSE_BIN || (app.isPackaged ? path.join(process.resourcesPath, "bin") : path.join(__dirname, "../bin/dev"));
 let win, tray, core = null, since = 0, ports = [0, 0, 0], quitting = false, whole = false, watch = 0;
@@ -65,6 +65,20 @@ const api = {
   theme(dark, mode) { const m = { auto: "system", light: "light", dark: "dark" }[mode]; if (!m) return; nativeTheme.themeSource = m; fs.writeFileSync(file("theme.json"), JSON.stringify(m)); win?.setBackgroundColor(dark ? "#080d18" : "#f7fafd"); },
   openUrl(u) { if (/^https:\/\//.test(u)) shell.openExternal(u); },
 };
+/** Requests outside the window's own session: straight out, or through the VPN while it is on. */
+const side = async (url, vpn, ms) => { const s = session.fromPartition(vpn ? "side-vpn" : "side"); await s.setProxy(vpn && ports[0] ? { proxyRules: "http://127.0.0.1:" + ports[0] } : { mode: "direct" }); return s.fetch(url, { cache: "no-store", credentials: "omit", ...(ms ? { signal: AbortSignal.timeout(ms) } : {}) }); };
+let told = "";
+const update = require("./update.cjs")({ dir: app.getPath("userData"), version: app.getVersion(), exe: process.execPath, get: side, vpnOn: () => !!core, key: process.env.TRAVERSE_UPDATE_KEY && !app.isPackaged ? process.env.TRAVERSE_UPDATE_KEY : undefined, say: (s) => {
+  win?.webContents.send("t:update", s);
+  if ((s.state === "ready" || (s.state === "found" && !s.auto)) && told !== s.version && !win?.isFocused() && Notification.isSupported()) { told = s.version; const n = new Notification({ title: "Traverse " + s.version, body: update_text[s.state][app.getLocale().startsWith("fa") ? 1 : 0] }); n.on("click", () => (win ? show() : open())); n.show(); }
+} });
+const update_text = { ready: ["The update is ready. Click to install.", "به‌روزرسانی آماده است. برای نصب کلیک کنید."], found: ["A new version is available. Click to update.", "نسخهٔ جدید آماده است. برای به‌روزرسانی کلیک کنید."] };
+const geo = require("./geo.cjs")(app.getPath("userData")); let updating = false;
+Object.assign(api, {
+  updateCheck: (src, auto) => update.check(src, auto), updateInstall: async () => { if (await update.install(true)) { updating = true; app.quit(); } },
+  geoOpen: (p) => { if (![p.lat, p.lon].every(Number.isFinite) || Math.abs(p.lat) > 90 || Math.abs(p.lon) > 180) throw new Error("place"); geo.open({ lat: p.lat, lon: p.lon }, core && !whole ? "http://127.0.0.1:" + ports[0] : "", "https://www.openstreetmap.org/#map=11/" + p.lat + "/" + p.lon); }, geoFound: () => geo.found(),
+  myIp: async (vpn) => { for (const u of ["https://www.cloudflare.com/cdn-cgi/trace", "https://1.1.1.1/cdn-cgi/trace"]) try { const r = await side(u, !!vpn, 7000); if (r.status === 200) return (await r.text()).slice(0, 4000); } catch {} throw new Error("no answer"); },
+});
 const helper = require("./helper.cjs")(app.getPath("userData"), bin), race = require("./race.cjs");
 const native = require("./native.cjs")(app.getPath("userData"), (m) => win?.webContents.send("t:native", m));
 Object.assign(api, { ikev2Start: async (s) => { await halt(); return native.ikev2Start(s); }, ikev2Stop: () => native.ikev2Stop(), ikev2Install: (s) => native.ikev2Install(s), ikev2Status: () => native.ikev2Status(), openProfile: (n, t) => native.openProfile(n, t) });
@@ -77,8 +91,13 @@ app.whenReady().then(async () => {
   if (helper.installed() && (await helper.ready(true))) await helper.call("stop").catch(() => {}); // nothing may stay blocked after a crash
   await session.defaultSession.setProxy({ mode: "direct" });
   open(process.argv.includes("--hidden") || app.getLoginItemSettings().wasOpenedAtLogin); app.on("activate", () => (win ? show() : open()));
+  setInterval(() => update.sources().length && update.check().catch(() => {}), 6 * 3600e3);
   tray = new Tray(nativeImage.createFromPath(path.join(__dirname, "../www/icon.png")).resize({ width: 18, height: 18 })); tray.setToolTip("Traverse"); tray.on("click", show);
   tray.setContextMenu(Menu.buildFromTemplate([{ label: "Open Traverse", click: () => (win ? show() : open()) }, { label: "Quit", click: () => app.quit() }]));
 });
 app.on("window-all-closed", () => { if (process.platform !== "darwin") app.quit(); });
-app.on("before-quit", (e) => { if (quitting) return; quitting = true; if (core || whole || fs.existsSync(saved())) { e.preventDefault(); halt().finally(() => app.quit()); } });
+app.on("before-quit", (e) => {
+  if (quitting) return; quitting = true; geo.close();
+  const late = !updating && update.ready(); // a downloaded update is put in place when the app closes
+  if (core || whole || late || fs.existsSync(saved())) { e.preventDefault(); halt().then(() => late && update.install(false)).catch(() => {}).finally(() => app.quit()); }
+});

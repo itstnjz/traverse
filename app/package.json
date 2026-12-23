@@ -9,7 +9,7 @@
   "main": "electron/main.cjs",
   "scripts": {
     "build": "node scripts/build.mjs",
-    "test": "node --test test/engine.test.mjs",
+    "test": "node --test test/engine.test.mjs test/update.test.mjs",
     "desktop": "npm run build && electron ."
   },
   "build": {

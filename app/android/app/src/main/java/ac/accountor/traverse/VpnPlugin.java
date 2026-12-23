@@ -41,7 +41,8 @@ import org.json.JSONObject;
 @CapacitorPlugin(name = "Vpn")
 public class VpnPlugin extends Plugin {
     private static VpnPlugin self;
-    private static int proxyPort, metricsPort, racePort;
+    static int proxyPort;
+    private static int metricsPort, racePort;
     private final ExecutorService pool = Executors.newCachedThreadPool();
     private PluginCall starting;
 
@@ -56,6 +57,94 @@ public class VpnPlugin extends Plugin {
                 else c.reject(error == null ? "stopped" : error, "CORE");
             } else notifyListeners("state", new JSObject().put("running", on).put("error", error));
         };
+    }
+
+    // ---- updates ----
+
+    private JSObject update() {
+        return new JSObject().put("state", Updater.state).put("version", Updater.version).put("notes", Updater.notes).put("p", Updater.percent).put("error", Updater.error).put("auto", Updater.auto(getContext()));
+    }
+
+    /** Remembers where updates come from, then looks for one. With "auto" it is also downloaded, on Wi-Fi. */
+    @PluginMethod
+    public void updateCheck(PluginCall call) {
+        android.content.SharedPreferences.Editor e = Updater.prefs(getContext()).edit().putString("sources", call.getString("sources", "[]"));
+        if (call.getBoolean("auto") != null) e.putBoolean("auto", Boolean.TRUE.equals(call.getBoolean("auto")));
+        e.apply();
+        Updater.changed = () -> notifyListeners("update", update());
+        Updater.schedule(getContext());
+        pool.execute(() -> {
+            Updater.check(getContext());
+            call.resolve(update());
+            if (Updater.state.equals(Updater.FOUND) && Updater.auto(getContext()) && Updater.free(getContext())) Updater.download(getContext());
+        });
+    }
+
+    @PluginMethod
+    public void updateInstall(PluginCall call) {
+        pool.execute(() -> {
+            if (Updater.download(getContext())) Updater.install(getContext());
+            call.resolve(update());
+        });
+    }
+
+    // ---- fake location ----
+
+    @PluginMethod
+    public void geoSet(PluginCall call) {
+        if (!GeoService.allowed(getContext())) { call.reject("Choose Traverse as the mock location app first", "SETUP"); return; }
+        try {
+            GeoService.go(getContext(), call.getDouble("lat"), call.getDouble("lon"), call.getString("name", ""));
+            call.resolve();
+        } catch (Exception e) {
+            call.reject(String.valueOf(e.getMessage()));
+        }
+    }
+
+    @PluginMethod
+    public void geoStop(PluginCall call) {
+        getContext().stopService(new Intent(getContext(), GeoService.class));
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void geoStatus(PluginCall call) {
+        boolean dev = android.provider.Settings.Global.getInt(getContext().getContentResolver(), android.provider.Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0) != 0;
+        call.resolve(new JSObject().put("allowed", GeoService.allowed(getContext())).put("developer", dev).put("on", GeoService.running));
+    }
+
+    /** Developer options if they are on, otherwise the page where the build number is tapped seven times. */
+    @PluginMethod
+    public void geoSettings(PluginCall call) {
+        boolean dev = android.provider.Settings.Global.getInt(getContext().getContentResolver(), android.provider.Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0) != 0;
+        for (String a : dev ? new String[] {android.provider.Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS, android.provider.Settings.ACTION_SETTINGS} : new String[] {android.provider.Settings.ACTION_DEVICE_INFO_SETTINGS, android.provider.Settings.ACTION_SETTINGS}) try {
+            Intent i = new Intent(a);
+            android.os.Bundle b = new android.os.Bundle();
+            b.putString(":settings:fragment_args_key", "mock_location_app");
+            i.putExtra(":settings:fragment_args_key", "mock_location_app").putExtra(":settings:show_fragment_args", b);
+            getActivity().startActivity(i);
+            break;
+        } catch (Exception ignored) { }
+        call.resolve();
+    }
+
+    /** The address that websites see: through Xray while it is on, otherwise directly. */
+    @PluginMethod
+    public void myIp(PluginCall call) {
+        boolean vpn = Boolean.TRUE.equals(call.getBoolean("vpn", false));
+        pool.execute(() -> {
+            for (String u : new String[] {"https://www.cloudflare.com/cdn-cgi/trace", "https://1.1.1.1/cdn-cgi/trace"}) try {
+                java.net.Proxy p = vpn ? new java.net.Proxy(java.net.Proxy.Type.HTTP, new InetSocketAddress("127.0.0.1", proxyPort)) : java.net.Proxy.NO_PROXY;
+                HttpURLConnection c = (HttpURLConnection) new URL(u).openConnection(p);
+                c.setConnectTimeout(6000);
+                c.setReadTimeout(6000);
+                c.setUseCaches(false);
+                c.setRequestProperty("Connection", "close");
+                call.resolve(new JSObject().put("text", read(c.getInputStream(), 8192)));
+                return;
+            } catch (Exception ignored) { }
+            call.reject("no answer");
+        });
     }
 
     static void back() {

@@ -29,7 +29,7 @@ function moved(d, host, port) {
 export function doorsOf(servers, { edges = 0, rnd } = {}) {
   const l = [];
   servers.forEach((s, group) => {
-    const base = { country: s.country, group, bridge: !!s.bridge };
+    const base = { country: s.country, city: s.city, group, bridge: !!s.bridge };
     if (!s.doors) return l.push({ ...s, ...base, route: s.udp ? "udp" : "tcp" });
     for (const d of s.doors) {
       l.push({ ...base, ...d });
@@ -73,7 +73,7 @@ export async function* tries(servers, { ping, memory = {}, pings = {}, rnd, roun
 /** Rebuilds Cloudflare entrances that worked before; they are not part of the subscription. */
 function remembered(servers, memory) {
   const l = [];
-  servers.forEach((s, group) => s.doors?.filter((d) => d.route === "cdn").forEach((d) => { for (const k in memory) { const [p, host, port, via] = k.split("/"); if (p === "t" && via && via === d.via && host !== d.host) l.push({ country: s.country, group, bridge: !!s.bridge, ...moved(d, host, +port), found: true }); } }));
+  servers.forEach((s, group) => s.doors?.filter((d) => d.route === "cdn").forEach((d) => { for (const k in memory) { const [p, host, port, via] = k.split("/"); if (p === "t" && via && via === d.via && host !== d.host) l.push({ country: s.country, city: s.city, group, bridge: !!s.bridge, ...moved(d, host, +port), found: true }); } }));
   return l;
 }
 // The same ping can hide very different speeds: Cloudflare adds a hop, and UDP is often slowed in Iran.

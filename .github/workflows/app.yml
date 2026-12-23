@@ -6,6 +6,18 @@ permissions: { contents: read }
 env: { XRAY: v26.10.31 }
 defaults: { run: { working-directory: app, shell: bash } }
 jobs:
+  # The one key of all releases signs the Android app and the list of updates. Its public half is built into the desktop apps.
+  key:
+    runs-on: ubuntu-latest
+    outputs: { pub: "${{ steps.k.outputs.pub }}" }
+    defaults: { run: { working-directory: . } }
+    steps:
+      - id: k
+        env: { K: "${{ secrets.ANDROID_KEYSTORE }}", P: "${{ secrets.ANDROID_KEYSTORE_PASSWORD }}" }
+        run: |
+          if [ -z "$K" ]; then echo "::warning::No ANDROID_KEYSTORE secret, so these apps cannot update themselves."; exit 0; fi
+          echo "$K" | base64 -di > $RUNNER_TEMP/k; keytool -exportcert -rfc -keystore $RUNNER_TEMP/k -storepass:env P -alias traverse > $RUNNER_TEMP/c
+          echo "pub=$(openssl x509 -in $RUNNER_TEMP/c -noout -pubkey | base64 -w0)" >> $GITHUB_OUTPUT; rm $RUNNER_TEMP/k
   android:
     runs-on: ubuntu-latest
     steps:
@@ -27,7 +39,7 @@ jobs:
       - name: Signing key
         env: { K: "${{ secrets.ANDROID_KEYSTORE }}", P: "${{ secrets.ANDROID_KEYSTORE_PASSWORD }}" }
         run: |
-          if [ -n "$K" ]; then echo "$K" | base64 -d > $RUNNER_TEMP/k.jks; else P=temporary; keytool -genkeypair -keystore $RUNNER_TEMP/k.jks -storepass $P -keypass $P -alias traverse -keyalg RSA -keysize 2048 -validity 10000 -dname CN=Traverse; echo "::warning::No ANDROID_KEYSTORE secret, so this APK uses a one-time key and cannot update an earlier install."; fi
+          if [ -n "$K" ]; then echo "$K" | base64 -di > $RUNNER_TEMP/k.jks; else P=temporary; keytool -genkeypair -keystore $RUNNER_TEMP/k.jks -storepass $P -keypass $P -alias traverse -keyalg RSA -keysize 2048 -validity 10000 -dname CN=Traverse; echo "::warning::No ANDROID_KEYSTORE secret, so this APK uses a one-time key and cannot update an earlier install."; fi
           echo "::add-mask::$P"; echo "KEYSTORE=$RUNNER_TEMP/k.jks" >> $GITHUB_ENV; echo "KEYSTORE_PASSWORD=$P" >> $GITHUB_ENV
       - run: |
           cd android && chmod +x gradlew
@@ -36,6 +48,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: Traverse-Android, path: app/Traverse.apk, if-no-files-found: error }
   desktop:
+    needs: key
     strategy: { fail-fast: false, matrix: { include: [{ os: windows-latest, name: Traverse-Windows }, { os: macos-latest, name: Traverse-Mac }] } }
     runs-on: ${{ matrix.os }}
     steps:
@@ -45,6 +58,9 @@ jobs:
       - uses: actions/setup-go@v5
         with: { go-version: "1.24", cache: false }
       - run: npm ci && npm test && npm run build
+      - if: needs.key.outputs.pub != ''
+        run: node -e "require('fs').writeFileSync('electron/update-key.pem', Buffer.from(process.env.PUB, 'base64'))"
+        env: { PUB: "${{ needs.key.outputs.pub }}" }
       - run: |
           if [ "$RUNNER_OS" = Windows ]; then bash scripts/xray.sh windows-64 bin/win-x64; bash scripts/helper.sh windows amd64 bin/win-x64; else bash scripts/xray.sh macos-arm64-v8a bin/mac-arm64; bash scripts/xray.sh macos-64 bin/mac-x64; bash scripts/helper.sh darwin arm64 bin/mac-arm64; bash scripts/helper.sh darwin amd64 bin/mac-x64; fi
           # macOS sometimes reports a busy disk while making the image, so try again before giving up
@@ -73,14 +89,16 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { path: files, pattern: Traverse-*, merge-multiple: true }
-      - run: |
+      - env: { K: "${{ secrets.ANDROID_KEYSTORE }}", P: "${{ secrets.ANDROID_KEYSTORE_PASSWORD }}" }
+        run: |
           mkdir out; find files -type f \( -name '*.apk' -o -name '*.exe' -o -name '*.dmg' \) -exec cp {} out/ \;
           ls out/*.apk out/*.exe
-          if ! ls out/*.dmg; then git fetch -q --depth 1 origin apps && git archive FETCH_HEAD | tar -x -C out --wildcards 'Traverse-mac-*'; for f in out/*.part-aa; do [ -e "$f" ] || continue; n="${f%.part-aa}"; cat "$n".part-* > "$n"; rm "$n".part-*; done; fi
+          git fetch -q --depth 1 origin apps && git show FETCH_HEAD:latest.json > old.json || true
+          if ! ls out/*.dmg; then git archive FETCH_HEAD | tar -x -C out --wildcards 'Traverse-mac-*'; for f in out/*.part-aa; do [ -e "$f" ] || continue; n="${f%.part-aa}"; cat "$n".part-* > "$n"; rm "$n".part-*; done; for f in out/*.dmg; do touch "$f.old"; done; fi
+          (cd out; sha256sum *.apk *.exe *.dmg > SHA256SUMS)
+          KEY=""; if [ -n "$K" ]; then KEY=$RUNNER_TEMP/key.pem; echo "$K" | base64 -di > $RUNNER_TEMP/k; export Q=$(openssl rand -hex 16); keytool -importkeystore -srckeystore $RUNNER_TEMP/k -srcstorepass:env P -srcalias traverse -destkeystore $RUNNER_TEMP/k12 -deststoretype pkcs12 -deststorepass:env Q; openssl pkcs12 -in $RUNNER_TEMP/k12 -passin env:Q -nocerts -nodes | openssl pkey > $KEY; fi
+          node app/scripts/release.mjs out "$KEY" old.json; [ -z "$KEY" ] || rm $KEY $RUNNER_TEMP/k $RUNNER_TEMP/k12
           ls -la out; cd out
-          sha256sum * > SHA256SUMS
-          # GitHub refuses files over 100 MB in a branch, so larger ones are cut in two: cat NAME.part-* > NAME
-          for f in $(find . -maxdepth 1 -type f -size +99M -printf '%f\n'); do split -b 80M "$f" "$f.part-"; rm "$f"; done
           echo "Installers built from the main branch." > README.md
           git init -q -b apps; git add -A
           git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -qm "Installers from ${GITHUB_SHA::7}"

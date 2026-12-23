@@ -50,12 +50,16 @@ type App struct {
 
 	remMu sync.Mutex
 	rem   map[int64]*remote
+
+	apps *appStore
 }
 
 func notFound(w http.ResponseWriter) { http.Error(w, "404 page not found", 404) }
 
 func newApp(st *Store, bin string) *App {
 	a := &App{st: st, live: map[int64]live{}, rem: map[int64]*remote{}}
+	a.apps = &appStore{dir: filepath.Join(st.dir, "apps"), fresh: func(v string) { a.st.Event("location", "App "+v+" is ready for users") }}
+	a.apps.load()
 	a.xr = &Xray{bin: filepath.Join(bin, "xray"), dir: st.dir, apiPort: 30085}
 	a.xr.onCrash = func() { a.notify("core", "Xray stopped unexpectedly and is being restarted") }
 	a.tun = &Tunnel{bin: filepath.Join(bin, "cloudflared"), dir: st.dir, unit: "traverse-tunnel", metrics: 30081}

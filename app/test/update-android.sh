@@ -1,0 +1,24 @@
+#!/bin/bash
+# With an emulator running: 2.7.0 updates itself to 2.7.1 and then to 2.7.2, and sets a fake location. Files are in app/out.
+cd "$(dirname "$0")/../out"; P=ac.accountor.traverse; T=$P.test/androidx.test.runner.AndroidJUnitRunner; bad=0; API=$(adb shell getprop ro.build.version.sdk | tr -d '\r')
+cat > list.mjs <<'X'
+import fs from "fs"; import crypto from "crypto"; const [v, key, dir] = process.argv.slice(2), b = fs.readFileSync(v + ".apk"); fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(dir + "/Traverse.apk", b);
+const data = JSON.stringify({ version: v, notes: { en: "Test" }, files: { android: { version: v, name: "Traverse.apk", size: b.length, sha256: crypto.createHash("sha256").update(b).digest("hex"), parts: ["Traverse.apk"] } } });
+fs.writeFileSync(dir + "/latest.json", JSON.stringify({ data, sig: crypto.sign("sha256", Buffer.from(data), fs.readFileSync(key, "utf8")).toString("base64") }));
+X
+openssl genrsa -out other.pem 2048 2> /dev/null; mkdir -p www; (cd www; exec python3 -m http.server 8077 > /dev/null 2>&1) & WEB=$!
+ver() { adb shell dumpsys package $P | grep -m1 versionName | tr -d '\r' | sed 's/.*=//'; }
+adb install -r -g 2.7.0.apk; adb install -r -g test.apk; adb shell appops set $P REQUEST_INSTALL_PACKAGES allow; adb logcat -c
+for v in 2.7.1 2.7.2; do
+  node list.mjs 2.7.2 other.pem www/forged; node list.mjs $v key.pem www/app
+  timeout 120 adb shell am instrument -w -e class $P.UpdateTest#update -e base http://10.0.2.2:8077/ $T | tail -12; sleep 4
+  [ "$(ver)" = $v ] && echo "ok   updated itself to $v" || { echo "FAIL still $(ver)"; bad=1; }
+done
+adb logcat -d -s UPTEST:V -v time | cut -c1-200
+[ $API -ge 31 ] && { [ "$(adb logcat -d -s UPTEST:V | grep -c 'Android asks')" = 1 ] && echo "ok   Android asked only the first time" || { echo "FAIL Android asked again"; bad=1; }; }
+adb shell dumpsys notification --noredact 2> /dev/null | grep -m2 "Traverse was updated"
+adb shell appops set $P android:mock_location allow
+(timeout 60 adb shell am instrument -w -e class $P.UpdateTest#location $T > geo.txt) & sleep 9; adb shell dumpsys location > loc.txt; grep -iE "last location=|last mock|Location\[(gps|network|fused)" loc.txt | head -8 | cut -c1-160
+grep -qE "52\.5(1|2)[0-9]*,13\.40" loc.txt && echo "ok   apps see Berlin" || { echo "FAIL no fake location"; bad=1; }
+sleep 12; cat geo.txt; grep -q "OK (1 test)" geo.txt || bad=1
+adb logcat -d -b crash | tail -30; kill $WEB; adb kill-server; exit $bad

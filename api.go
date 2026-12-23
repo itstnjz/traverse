@@ -2,6 +2,7 @@ package main
 
 import (
 	"cmp"
+	"context"
 	"crypto/rand"
 	"embed"
 	"encoding/base32"
@@ -118,6 +119,11 @@ func (a *App) buildPanel() {
 	})
 	api("GET /state", false, a.state)
 	api("GET /usage", false, a.usage)
+	api("GET /apps", false, func(*http.Request) (any, error) { return a.apps.view(), nil })
+	api("POST /apps/check", true, func(r *http.Request) (any, error) {
+		a.apps.check(context.WithoutCancel(r.Context()))
+		return a.apps.view(), nil
+	})
 	api("POST /setup", true, a.setup)
 	api("GET /users", false, func(*http.Request) (any, error) { return a.usersView(), nil })
 	api("POST /users", false, a.createUsers)

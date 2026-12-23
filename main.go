@@ -203,6 +203,7 @@ func serve(dir, bin string) error {
 	}
 	a.restartRemotes()
 	go a.loop(ctx)
+	go every(ctx, 30*time.Minute, func() { a.apps.check(ctx) })
 	go every(ctx, 2*time.Second, a.sys.sample)
 	go every(ctx, 5*time.Second, func() { a.tun.Poll(a.st.Settings()) })
 	select {

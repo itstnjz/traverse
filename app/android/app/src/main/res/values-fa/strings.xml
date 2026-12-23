@@ -1,4 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="disconnect">قطع اتصال</string>
+    <string name="updates">به‌روزرسانی‌ها</string>
+    <string name="update_title">Traverse %1$s</string>
+    <string name="update_ready">به‌روزرسانی آماده است. برای نصب بزنید.</string>
+    <string name="update_found">نسخهٔ جدید آماده است. برای به‌روزرسانی بزنید.</string>
+    <string name="update_done">Traverse به %1$s به‌روز شد</string>
+    <string name="update_open">برای باز کردن بزنید</string>
+    <string name="geo">موقعیت مکانی ساختگی</string>
 </resources>

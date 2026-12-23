@@ -3,9 +3,12 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"context"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"encoding/xml"
 	"errors"
@@ -14,6 +17,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/cookiejar"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -880,5 +884,69 @@ func TestCities(t *testing.T) {
 	long, bar := strings.Repeat("a", 41), "a|b"
 	if (serverInput{City: &long}).apply(&Server{}) == nil || (serverInput{City: &bar}).apply(&Server{}) == nil {
 		t.Fatal("bad city names accepted")
+	}
+}
+
+func TestApps(t *testing.T) {
+	apk, exe := []byte(strings.Repeat("apk", 5000)), []byte(strings.Repeat("exe", 9000))
+	sum := func(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(h[:]) }
+	files := map[string][]byte{"Traverse.apk": apk, "w.part-aa": exe[:10000], "w.part-ab": exe[10000:]}
+	publish := func(v, bad string) {
+		d, _ := json.Marshal(M{"version": v, "files": M{"android": M{"version": v, "name": "Traverse.apk", "size": len(apk), "sha256": sum(apk), "parts": []string{"Traverse.apk"}}, "win": M{"version": v, "name": "w" + bad, "size": len(exe), "sha256": sum(exe), "parts": []string{"w.part-aa", "w.part-ab"}}}})
+		files["latest.json"], _ = json.Marshal(M{"data": string(d), "sig": "c2ln"})
+	}
+	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, ok := files[strings.TrimPrefix(r.URL.Path, "/")]
+		if !ok {
+			w.WriteHeader(404)
+		}
+		w.Write(b)
+	}))
+	defer gh.Close()
+	old := appSource
+	appSource = gh.URL + "/"
+	defer func() { appSource = old }()
+	st, _ := openStore(t.TempDir())
+	a := newApp(st, t.TempDir())
+	st.edit(func(d *Data) error { d.Users = []*User{{ID: 1, Name: "x", Token: "tok", Enabled: true}}; return nil })
+	get := func(p, rng string) *httptest.ResponseRecorder {
+		w, r := httptest.NewRecorder(), httptest.NewRequest("GET", p, nil)
+		if rng != "" {
+			r.Header.Set("Range", rng)
+		}
+		a.serveSub(w, r)
+		return w
+	}
+	if a.apps.check(context.Background()) == nil || get("/s/tok/app/latest.json", "").Code != 404 {
+		t.Fatal("nothing was published yet")
+	}
+	publish("2.7.0", "")
+	if err := a.apps.check(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(get("/s/tok/app/latest.json", "").Body.Bytes(), files["latest.json"]) || !bytes.Equal(get("/s/tok/app/w", "").Body.Bytes(), exe) || !bytes.Equal(get("/s/tok/app/Traverse.apk", "bytes=9000-").Body.Bytes(), apk[9000:]) {
+		t.Fatal("wrong files")
+	}
+	for _, p := range []string{"/s/nobody/app/latest.json", "/s/tok/app/../traverse.json", "/s/tok/app/w.part-aa", "/s/tok/app/"} {
+		if get(p, "").Code != 404 {
+			t.Fatal(p, "was served")
+		}
+	}
+	// A half-finished or damaged release never replaces the one users have.
+	files["w.part-ab"] = files["w.part-ab"][1:]
+	apk = append(apk, 1)
+	files["Traverse.apk"] = apk
+	exe = append(exe, 2)
+	publish("2.8.0", "")
+	if a.apps.check(context.Background()) == nil || a.apps.rel.Version != "2.7.0" {
+		t.Fatal("offered an incomplete release")
+	}
+	publish("2.9.0", "/../x")
+	if a.apps.check(context.Background()) == nil {
+		t.Fatal("accepted a bad name")
+	}
+	b := newApp(st, t.TempDir())
+	if b.apps.rel == nil || b.apps.rel.Version != "2.7.0" || !b.apps.have(b.apps.rel.Files["win"]) {
+		t.Fatal("the release was lost after a restart")
 	}
 }
