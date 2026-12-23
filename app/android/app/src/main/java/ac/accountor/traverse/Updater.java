@@ -250,11 +250,14 @@ final class Updater {
         if (state.equals(FOUND) && auto(c) && free(c)) download(c);
         if (!state.equals(FOUND) && !state.equals(READY)) return;
         boolean vpn = TunnelService.running || (Build.VERSION.SDK_INT >= 30 && Ikev2.up(c));
-        if (state.equals(READY) && auto(c) && Build.VERSION.SDK_INT >= 31 && !vpn && !visible()) { install(c); return; }
+        if (state.equals(READY) && auto(c) && allowed(c) && Build.VERSION.SDK_INT >= 31 && !vpn && !visible()) { install(c); return; }
         if (visible() || version.equals(prefs(c).getString("told", ""))) return;
         prefs(c).edit().putString("told", version).apply();
         note(c, c.getString(R.string.update_title, version), c.getString(state.equals(READY) ? R.string.update_ready : R.string.update_found), open(c));
     }
+
+    /** Android has one switch per app, "Allow from this source". It has to be on before Traverse may install anything. */
+    static boolean allowed(Context c) { return Build.VERSION.SDK_INT < 26 || c.getPackageManager().canRequestPackageInstalls(); }
 
     static PendingIntent open(Context c) {
         return PendingIntent.getActivity(c, 2, new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);

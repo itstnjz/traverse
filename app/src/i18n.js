@@ -40,6 +40,7 @@ const fa = {
   "It opens Chrome or Edge with its own separate profile. Your usual browser stays as it is.": "کروم یا اج با یک پروفایل جدا باز می‌شود. مرورگر همیشگی شما تغییری نمی‌کند.",
   "Install Google Chrome or Microsoft Edge first.": "اول گوگل کروم یا مایکروسافت اج را نصب کنید.",
   "For websites that ask where you are": "برای سایت‌هایی که مکان شما را می‌پرسند",
+  "Switch on Allow from this source to update": "برای به‌روزرسانی، «اجازه از این منبع» را روشن کنید", "Android asks once: switch on Allow from this source for Traverse, then come back. Later updates need nothing from you.": "اندروید فقط یک بار می‌پرسد: برای Traverse گزینهٔ «اجازه از این منبع» را روشن کنید و برگردید. به‌روزرسانی‌های بعدی به کاری از شما نیاز ندارد.",
   "App updates": "به‌روزرسانی برنامه",
   "Downloading {0}": "در حال دانلود {0}",
   "Installing {0}": "در حال نصب {0}",

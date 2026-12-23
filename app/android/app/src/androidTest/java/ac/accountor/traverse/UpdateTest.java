@@ -34,6 +34,12 @@ public class UpdateTest {
         assertEquals(Updater.FOUND, Updater.state);
         assertTrue(Updater.download(c()));
         say("downloaded " + Updater.percent + "%");
+        if (!Updater.allowed(c())) { // what the person's one tap on "Allow from this source" does
+            say("not allowed yet");
+            i().getUiAutomation().executeShellCommand("appops set " + c().getPackageName() + " REQUEST_INSTALL_PACKAGES allow").close();
+            Thread.sleep(1500);
+            assertTrue(Updater.allowed(c()));
+        }
         Updater.install(c());
         for (int n = 0; n < 60; n++) { // Android ends this process when the new version is in place
             Thread.sleep(500);

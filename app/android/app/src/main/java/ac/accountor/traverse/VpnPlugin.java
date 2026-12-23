@@ -62,7 +62,7 @@ public class VpnPlugin extends Plugin {
     // ---- updates ----
 
     private JSObject update() {
-        return new JSObject().put("state", Updater.state).put("version", Updater.version).put("notes", Updater.notes).put("p", Updater.percent).put("error", Updater.error).put("auto", Updater.auto(getContext()));
+        return new JSObject().put("state", Updater.state).put("version", Updater.version).put("notes", Updater.notes).put("p", Updater.percent).put("error", Updater.error).put("auto", Updater.auto(getContext())).put("allowed", Updater.allowed(getContext()));
     }
 
     /** Remembers where updates come from, then looks for one. With "auto" it is also downloaded, on Wi-Fi. */
@@ -82,6 +82,22 @@ public class VpnPlugin extends Plugin {
 
     @PluginMethod
     public void updateInstall(PluginCall call) {
+        if (Updater.allowed(getContext())) { updateGo(call); return; }
+        try {
+            startActivityForResult(call, new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getContext().getPackageName())), "updateAllowed");
+        } catch (Exception e) {
+            updateGo(call); // Android then asks in its own way
+        }
+    }
+
+    @ActivityCallback
+    private void updateAllowed(PluginCall call, ActivityResult r) {
+        if (call == null) return;
+        if (Updater.allowed(getContext())) updateGo(call);
+        else call.reject("Switch on Allow from this source to update", "DENIED");
+    }
+
+    private void updateGo(PluginCall call) {
         pool.execute(() -> {
             if (Updater.download(getContext())) Updater.install(getContext());
             call.resolve(update());

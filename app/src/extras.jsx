@@ -50,6 +50,7 @@ export function UpdateSheet({ open, close, u, check, on, toast }) {
     {some && text && <ul class="steps">{text.split("\n").filter(Boolean).map((x) => <li key={x}>{x}</li>)}</ul>}
     {u.state === "loading" && <div class="meter up"><i style={{ transform: `scaleX(${u.p / 100})` }} /></div>}
     {u.error && <p class="err">{t(u.error)}</p>}
+    {some && u.allowed === false && <p class="note" style="margin-top:12px">{t("Android asks once: switch on Allow from this source for Traverse, then come back. Later updates need nothing from you.")}</p>}
     {some ? <><button class="btn" style="margin-top:16px" disabled={u.state === "loading" || u.state === "installing"} onClick={() => bridge.update.install().catch((e) => toast(t(e.message), 1))}>{t(u.state === "ready" ? "Install now" : u.state === "installing" ? "Installing" : u.state === "loading" ? "Downloading" : "Download and install")}</button>{on && <p class="mute small hint">{t("The VPN disconnects for a moment while it installs.")}</p>}</>
       : <button class="btn soft" style="margin-top:16px" disabled={busy} onClick={() => look()}>{busy ? t("Checking") : t("Check for updates")}</button>}
     <div class="card list" style="margin-top:14px"><Toggle v={u.auto} set={(v) => look(v)} a={t("Update by itself")} b={bridge.platform === "win32" || bridge.platform === "darwin" ? t("Downloads new versions and installs them when you close Traverse") : t("Downloads new versions over Wi-Fi and installs them while the VPN is off")} /></div>
