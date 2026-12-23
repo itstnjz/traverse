@@ -36,7 +36,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: Traverse-Android, path: app/Traverse.apk, if-no-files-found: error }
   desktop:
-    strategy: { fail-fast: false, matrix: { include: [{ os: windows-latest, name: Traverse-Windows }, { os: macos-26, name: Traverse-Mac }] } }
+    strategy: { fail-fast: false, matrix: { include: [{ os: windows-latest, name: Traverse-Windows }, { os: macos-latest, name: Traverse-Mac }] } }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -64,6 +64,8 @@ jobs:
   # Puts the finished installers on the "apps" branch, so they have plain download links.
   publish:
     needs: [android, desktop]
+    # GitHub sometimes has no Mac to lend. Windows and Android are then published anyway, next to the last Mac app.
+    if: ${{ !cancelled() && needs.android.result == 'success' }}
     runs-on: ubuntu-latest
     permissions: { contents: write }
     defaults: { run: { working-directory: . } }
@@ -73,6 +75,8 @@ jobs:
         with: { path: files, pattern: Traverse-*, merge-multiple: true }
       - run: |
           mkdir out; find files -type f \( -name '*.apk' -o -name '*.exe' -o -name '*.dmg' \) -exec cp {} out/ \;
+          ls out/*.apk out/*.exe
+          if ! ls out/*.dmg; then git fetch -q --depth 1 origin apps && git archive FETCH_HEAD | tar -x -C out --wildcards 'Traverse-mac-*'; for f in out/*.part-aa; do [ -e "$f" ] || continue; n="${f%.part-aa}"; cat "$n".part-* > "$n"; rm "$n".part-*; done; fi
           ls -la out; cd out
           sha256sum * > SHA256SUMS
           # GitHub refuses files over 100 MB in a branch, so larger ones are cut in two: cat NAME.part-* > NAME
