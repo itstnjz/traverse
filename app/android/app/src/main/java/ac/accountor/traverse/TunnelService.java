@@ -153,6 +153,9 @@ public class TunnelService extends VpnService {
         if (l != null) l.changed(on, error);
     }
 
-    @Override public void onRevoke() { work.execute(() -> end(null)); }
+    /** Android may say that another VPN took over just after this service was destroyed; there is nothing left to do then. */
+    @Override public void onRevoke() {
+        try { work.execute(() -> end(null)); } catch (java.util.concurrent.RejectedExecutionException ignored) { }
+    }
     @Override public void onDestroy() { work.execute(this::release); work.shutdown(); super.onDestroy(); }
 }
