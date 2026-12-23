@@ -11,7 +11,6 @@ public static class TraverseVpn {
   [StructLayout(LayoutKind.Sequential)] public struct Method { public byte type; public uint vendor, vendorType, author; }
   [DllImport("eappcfg.dll")] static extern uint EapHostPeerCredentialsXml2Blob(uint flags, INode doc, uint cfgLen, byte[] cfg, out uint len, out IntPtr blob, out Method m, out IntPtr err);
   [DllImport("eappcfg.dll")] static extern void EapHostPeerFreeMemory(IntPtr p);
-  [DllImport("rasapi32.dll", CharSet=CharSet.Unicode)] static extern uint RasSetEapUserDataW(IntPtr token, string book, string entry, IntPtr data, uint len);
   [DllImport("rasapi32.dll", CharSet=CharSet.Unicode)] static extern uint RasDialW(IntPtr ext, string book, IntPtr pars, uint kind, IntPtr notify, ref IntPtr conn);
   [DllImport("rasapi32.dll", CharSet=CharSet.Unicode)] static extern uint RasHangUpW(IntPtr conn);
   [DllImport("rasapi32.dll", CharSet=CharSet.Unicode)] static extern uint RasGetErrorStringW(uint e, StringBuilder s, uint n);
@@ -22,21 +21,24 @@ public static class TraverseVpn {
     uint len; IntPtr blob, err; Method m;
     uint e = EapHostPeerCredentialsXml2Blob(0, (INode)doc, 0, null, out len, out blob, out m, out err);
     if (e != 0) return "EAP " + e + " - " + new System.ComponentModel.Win32Exception((int)e).Message;
-    e = RasSetEapUserDataW(IntPtr.Zero, book, entry, blob, len);
-    if (e != 0) return e + " - " + Say(e) + " (saving the sign-in)";
     // RASDIALPARAMS: size, entry[257], phone[129], callback[129], user[257], password[257], domain[16], subentry, callback id, interface, encrypted password
     int a = 4, b = a + 257 * 2, c = b + 129 * 2, d = c + 129 * 2, f = d + 257 * 2, g = f + 257 * 2, end = (g + 16 * 2 + 3) & ~3;
     int tail = IntPtr.Size == 8 ? ((end + 4 + 7) & ~7) : end + 4, size = tail + IntPtr.Size + 4 + IntPtr.Size; size = (tail + IntPtr.Size + 4 + (IntPtr.Size - 1)) / IntPtr.Size * IntPtr.Size + IntPtr.Size;
     IntPtr p = Zero(size + 64); Marshal.WriteInt32(p, size); Text(p, a, entry, 256);
     // RASDIALEXTENSIONS: size, options, parent window, reserved, reserved1, then the EAP sign-in
-    int o = IntPtr.Size, extSize = o == 8 ? 80 : 44; IntPtr x = Zero(128);
+    int o = IntPtr.Size; IntPtr x = Zero(128);
     int eap = 8 + o * 3; Marshal.WriteInt32(x, eap, (int)len); Marshal.WriteIntPtr(x, eap + o, blob);
-    foreach (int s in new[] { extSize, eap + o * 2 + 8, eap + o * 2 }) {
-      Marshal.WriteInt32(x, s); IntPtr h = IntPtr.Zero; e = RasDialW(x, book, p, 0, IntPtr.Zero, ref h);
+    // Windows versions differ in the size they expect, so try the known ones; the wrong size gives error 632 at once.
+    string tried = "";
+    foreach (int s in new[] { eap + o * 2 + 8, eap + o * 2 }) foreach (int q in new[] { size, size - o, tail + o + 4, tail + o + 8, tail + o, end, end + 4 }) {
+      Marshal.WriteInt32(x, s); Marshal.WriteInt32(p, q); IntPtr h = IntPtr.Zero; e = RasDialW(x, book, p, 0, IntPtr.Zero, ref h);
       if (e == 0) return "";
       if (h != IntPtr.Zero) { RasHangUpW(h); Thread.Sleep(600); }
-      if (e != 632) break;
+      tried += s + "/" + q + "=" + e + " ";
+      if (e != 632 && e != 610) break;
+      if (Environment.GetEnvironmentVariable("TRAVERSE_DEBUG") != null) Console.WriteLine(tried);
     }
+    if (Environment.GetEnvironmentVariable("TRAVERSE_DEBUG") != null) Console.WriteLine("sizes " + tried);
     return e + " - " + Say(e);
   }
 }
