@@ -319,6 +319,9 @@ func singBoxConfig(l []Endpoint) []byte {
 
 func (a *App) subURL(u *User) string {
 	s := a.st.Settings()
+	if s.DirectSub && s.SubHost != "" { // a name the admin owns: it stays the same when the tunnel's address changes
+		return "http://" + net.JoinHostPort(s.SubHost, strconv.Itoa(s.PanelPort)) + "/s/" + u.Token
+	}
 	if h := a.tun.Status(s).Host; h != "" {
 		return "https://" + h + "/s/" + u.Token
 	}

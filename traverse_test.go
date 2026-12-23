@@ -801,3 +801,57 @@ func TestVPN(t *testing.T) {
 		}
 	}
 }
+
+func TestAddKinds(t *testing.T) {
+	has, run, root := sysHas, sysRun, vpnRoot
+	defer func() { sysHas, sysRun, vpnRoot = has, run, root }()
+	vpnRoot = t.TempDir()
+	sysHas = func(string) bool { return true }
+	sysRun = func(string, ...string) (string, error) { return "", errors.New("not in tests") }
+	st, _ := openStore(t.TempDir())
+	a := newApp(st, t.TempDir())
+	first := &Inbound{Kind: "reality-xhttp", Name: "X", Enabled: true, Target: "www.asus.com"}
+	st.edit(func(d *Data) error { d.Settings.ServerAddr, d.Settings.Country = "9.9.9.9", "DE"; return nil })
+	if err := a.prepare(first); err != nil {
+		t.Fatal(err)
+	}
+	st.PutInbound(first)
+	st.edit(func(d *Data) error {
+		d.Groups = []*Group{{ID: 90, Name: "DE", Inbounds: []int64{first.ID}}, {ID: 91, Name: "empty"}}
+		return nil
+	})
+	all := []string{}
+	for _, k := range kindOrder {
+		all = append(all, k.kind)
+	}
+	if len(all) != len(kinds) {
+		t.Fatal("a protocol is missing from the list", len(all), len(kinds))
+	}
+	r, err := a.addKinds(0, all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := st.Inbounds()
+	if len(got)+len(r["skipped"].([]M)) != len(kinds) || len(r["added"].([]M)) != len(got)-1 {
+		t.Fatal(len(got), r)
+	}
+	for i, x := range got {
+		for _, y := range got[i+1:] {
+			if x.Kind == y.Kind || !x.Info().Tunnel && !y.Info().Tunnel && x.clash(y) {
+				t.Fatal("clash", x.Kind, y.Kind, x.Port)
+			}
+		}
+	}
+	g := st.Groups()
+	if len(g[0].Inbounds) != len(got) || len(g[1].Inbounds) != 0 {
+		t.Fatal("groups", g[0].Inbounds, g[1].Inbounds)
+	}
+	if r, _ = a.addKinds(0, all); len(r["added"].([]M)) != 0 {
+		t.Fatal("added twice", r)
+	}
+	u := &User{Token: "tok"}
+	st.edit(func(d *Data) error { d.Settings.DirectSub, d.Settings.SubHost = true, "sub.example.com"; return nil })
+	if l := a.subURL(u); !strings.HasPrefix(l, "http://sub.example.com:") {
+		t.Fatal(l)
+	}
+}

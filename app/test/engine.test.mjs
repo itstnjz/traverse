@@ -120,3 +120,12 @@ test("routes on a Mac cover every address without starting at zero", async () =>
   const { MAC_ROUTES } = await import("../src/engine.js"), v4 = MAC_ROUTES.filter((r) => !r.includes(":")).map((r) => { const [a, b] = r.split("/"), n = a.split(".").reduce((x, y) => x * 256 + +y, 0); return [n, n + 2 ** (32 - b)]; }).sort((a, b) => a[0] - b[0]);
   assert.equal(v4[0][0], 2 ** 24); assert.equal(v4.at(-1)[1], 2 ** 32); v4.slice(1).forEach((r, i) => assert.equal(r[0], v4[i][1])); assert.equal(v4.length, 16);
 });
+
+import { choice, oldChoice, inPlace } from "../src/engine.js";
+test("location and protocol are separate choices", () => {
+  const s = (country, kind, host = "1.1.1.1") => ({ country, kind, host, port: 1 }), all = [s("DE", "Flux"), s("DE", "IKEv2"), s("US", "Flux", "2.2.2.2"), s("US", "Flux", "3.3.3.3"), s(undefined, "XHTTP")];
+  assert.equal(choice(all, "DE", "IKEv2").list.length, 1); assert.equal(choice(all, "auto", "Flux").list.length, 3); assert.equal(choice(all, "auto", "auto").list.length, 5);
+  assert.deepEqual([choice(all, "US", "IKEv2").proto, choice(all, "US", "IKEv2").list.length], ["auto", 2]); // not there: automatic
+  assert.equal(inPlace(all, "US|3.3.3.3").length, 1); assert.equal(inPlace(all, "??").length, 1); assert.equal(inPlace(all, "FR").length, 0);
+  assert.deepEqual(oldChoice("DE|OpenVPN UDP|1.2.3.4:1194"), { sel: "DE", proto: "OpenVPN UDP" }); assert.equal(oldChoice("DE"), null); assert.equal(oldChoice("US|3.3.3.3"), null);
+});

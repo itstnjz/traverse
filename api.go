@@ -29,7 +29,7 @@ var distFS embed.FS
 //go:embed web/dist/qr.js
 var qrJS string
 
-var version = "2.4.2"
+var version = "2.5.0"
 
 type handler func(r *http.Request) (any, error)
 
@@ -161,6 +161,21 @@ func (a *App) buildPanel() {
 			return nil, err
 		}
 		return a.addBest(id(r))
+	})
+	api("POST /servers/{id}/add", true, func(r *http.Request) (any, error) {
+		var b struct{ Kinds []string }
+		if err := body(r, &b); err != nil {
+			return nil, err
+		}
+		if _, err := a.st.Server(id(r)); err != nil {
+			return nil, err
+		}
+		for _, k := range b.Kinds {
+			if _, ok := kinds[k]; !ok {
+				return nil, bad("unknown connection type %q", k)
+			}
+		}
+		return a.addKinds(id(r), b.Kinds)
 	})
 	api("GET /check-target", false, func(r *http.Request) (any, error) {
 		srv, err := a.st.Server(num(r.URL.Query().Get("server")))
@@ -967,14 +982,19 @@ func (a *App) addBest(server int64) ([]M, error) {
 		}
 		made, ids = append(made, portInfo(in)), append(ids, in.ID)
 	}
+	return made, a.shareNew(server, ids)
+}
+
+// shareNew gives new connections to every group that already has one on the same server.
+func (a *App) shareNew(server int64, ids []int64) error {
 	if len(ids) == 0 {
-		return made, nil
+		return nil
 	}
 	at := map[int64]bool{}
 	for _, i := range a.st.Inbounds() {
-		at[i.ID] = i.Server == server
+		at[i.ID] = i.Server == server && !slices.Contains(ids, i.ID)
 	}
-	return made, a.after(a.st.edit(func(d *Data) error {
+	return a.after(a.st.edit(func(d *Data) error {
 		for _, g := range d.Groups {
 			if slices.ContainsFunc(g.Inbounds, func(x int64) bool { return at[x] }) {
 				g.Inbounds = append(slices.Clone(g.Inbounds), ids...)
@@ -982,6 +1002,79 @@ func (a *App) addBest(server int64) ([]M, error) {
 		}
 		return nil
 	}))
+}
+
+// kindOrder is the order in which everything is added: the fast ones get the good ports first.
+var kindOrder = []struct{ kind, name string }{
+	{"flux", "Flux"}, {"reality", "REALITY"}, {"reality-xhttp", "XHTTP"}, {"hysteria2", "Hysteria2"}, {"reality-enc", "XHTTP encrypted"},
+	{"reality-grpc", "gRPC"}, {"trojan-reality", "Trojan REALITY"}, {"ss2022", "Shadowsocks"},
+	{"vless-ws", "WebSocket"}, {"vless-hu", "HTTPUpgrade"}, {"vless-xhttp", "XHTTP Cloudflare"}, {"vmess-ws", "VMess"}, {"trojan-ws", "Trojan"},
+	{"ikev2", "IKEv2"}, {"openvpn-udp", "OpenVPN UDP"}, {"openvpn-tcp", "OpenVPN TCP"},
+}
+
+// addKinds adds the chosen protocols a server does not have yet. All are stored first and applied together, so
+// people who are connected are interrupted once, not once per protocol. One that cannot be added does not stop the rest.
+func (a *App) addKinds(server int64, want []string) (M, error) {
+	added, skipped := []M{}, []M{}
+	skip := func(kind string, err error) { skipped = append(skipped, M{"kind": kind, "why": err.Error()}) }
+	target, news := "", []*Inbound{}
+	for _, k := range kindOrder {
+		if !slices.Contains(want, k.kind) || slices.ContainsFunc(a.st.Inbounds(), func(o *Inbound) bool { return o.Server == server && o.Kind == k.kind }) {
+			continue
+		}
+		in := &Inbound{Server: server, Kind: k.kind, Name: k.name, Enabled: true}
+		if in.Info().Reality {
+			in.Target = target // finding a good site takes seconds; one search serves them all
+		}
+		err := a.prepare(in)
+		if tcp, udp := in.uses(); err == nil && server == 0 && !in.Info().Tunnel && k.kind != "flux" && (tcp && !portFree(in.Port, false) || udp && !portFree(in.Port, true)) {
+			err = bad("port %d is already used by another program on this server", in.Port)
+		}
+		if err == nil {
+			err = a.st.PutInbound(in)
+		}
+		if err != nil {
+			skip(k.kind, err)
+			continue
+		}
+		if in.Info().Reality {
+			target = in.Target
+		}
+		news = append(news, in)
+	}
+	if len(news) == 0 {
+		return M{"added": added, "skipped": skipped}, nil
+	}
+	err := a.Sync()
+	if err == nil && server != 0 {
+		err = a.syncRemote(server, false, false)
+	}
+	if err != nil { // something was refused: take them all back and find out which one it was
+		for _, in := range news {
+			a.st.DeleteInbound(in.ID)
+		}
+		a.Sync()
+		ok := news[:0:0]
+		for _, in := range news {
+			in.ID = 0
+			err := a.putInbound(in, nil)
+			if err != nil && server != 0 && !in.Info().Tunnel && in.Kind != "flux" && in.Kind != "ikev2" && strings.Contains(err.Error(), "port") {
+				in.ID, in.Port = 0, 40000+int(randBytes(1)[0])*70+int(randBytes(1)[0])%70
+				err = a.putInbound(in, nil)
+			}
+			if err != nil {
+				skip(in.Kind, err)
+				continue
+			}
+			ok = append(ok, in)
+		}
+		news = ok
+	}
+	ids := []int64{}
+	for _, in := range news {
+		added, ids = append(added, portInfo(in)), append(ids, in.ID)
+	}
+	return M{"added": added, "skipped": skipped}, a.shareNew(server, ids)
 }
 
 func (a *App) settingsView() M {
@@ -1201,7 +1294,10 @@ func (a *App) changeSettings(f func(n *Settings) error) (any, error) {
 	n.Country = strings.ToUpper(strings.TrimSpace(n.Country))
 	n.EdgePort, n.PanelPort, n.SetupDone = old.EdgePort, old.PanelPort, old.SetupDone
 	n.ServerName = strings.TrimSpace(n.ServerName)
+	n.SubHost = strings.ToLower(strings.TrimSpace(n.SubHost))
 	switch {
+	case n.SubHost != "" && !validAddr(n.SubHost):
+		return nil, bad("the link address must be a host name such as sub.example.com")
 	case n.ServerName == "" || len(n.ServerName) > 60:
 		return nil, bad("give your service a name")
 	case !validAddr(n.ServerAddr):

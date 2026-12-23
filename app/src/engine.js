@@ -107,6 +107,22 @@ export function parseSubscription(text, headers = {}) {
 /** Identifies one server in a subscription, even as the traffic in its name changes. */
 export const skey = (s) => (s.country || "??") + "|" + s.kind + "|" + s.host + ":" + s.port;
 
+/** Every protocol, in the order they are offered. `core` ones are shown even when a subscription lacks them. */
+export const PROTOCOLS = [
+  { k: "Flux", d: "Finds an open route by itself. Best choice", core: 1 }, { k: "REALITY", d: "Fast, looks like a normal website", core: 1 }, { k: "Hysteria2", d: "For weak or mobile internet", core: 1 },
+  { k: "XHTTP", d: "For networks that cut long connections" }, { k: "Shadowsocks", d: "Light and simple" }, { k: "VLESS", d: "Usually through Cloudflare" }, { k: "Trojan", d: "Usually through Cloudflare" }, { k: "VMess", d: "Usually through Cloudflare" },
+  { k: "IKEv2", d: "This device's own VPN", core: 1, vpn: 1 }, { k: "OpenVPN UDP", d: "Opens in the OpenVPN app", core: 1, vpn: 1 }, { k: "OpenVPN TCP", d: "Opens in the OpenVPN app", core: 1, vpn: 1 },
+];
+/** Servers of a place: "auto", a country code, or a country and one address in it ("DE|1.2.3.4"). */
+export const inPlace = (all, at) => { if (at === "auto") return all; const [c, host] = at.split("|"); return all.filter((s) => (s.country || "??") === c && (!host || s.host === host)); };
+/** The servers to use for a place and a protocol. A protocol the place does not have counts as automatic. */
+export function choice(all, at, proto) {
+  const base = inPlace(all, at), l = proto === "auto" ? [] : base.filter((s) => s.kind === proto);
+  return l.length ? { list: l, proto } : { list: base, proto: "auto" };
+}
+/** Saved choices of versions before 2.5 named one server: "DE|IKEv2|1.2.3.4:500". */
+export function oldChoice(sel) { const p = String(sel).split("|"); return p.length === 3 ? { sel: p[0], proto: p[1] } : null; }
+
 export function groups(servers) {
   const m = new Map();
   servers.forEach((s) => { const k = s.country || "??"; m.has(k) || m.set(k, []); m.get(k).push(s); });

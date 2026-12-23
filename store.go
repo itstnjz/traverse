@@ -205,6 +205,7 @@ type Settings struct {
 	VPNCAKey       string          `json:"vpnCAKey,omitempty"`
 	PanelViaTunnel bool            `json:"panelViaTunnel"`
 	DirectSub      bool            `json:"directSub"`
+	SubHost        string          `json:"subHost"` // fixed name for direct subscription links; "" = the tunnel, then ServerAddr
 	SubHours       int             `json:"subHours"`
 	Fingerprint    string          `json:"fingerprint"` // browser the apps imitate
 	BlockTorrent   bool            `json:"blockTorrent"`
