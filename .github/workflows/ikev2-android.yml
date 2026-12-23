@@ -27,7 +27,7 @@ jobs:
           curl -fsSL -o android/app/libs/libv2ray.aar https://github.com/2dust/AndroidLibXrayLite/releases/download/$XRAY/libv2ray.aar
           node scripts/cap.mjs && npx cap sync android > /dev/null; cd android; chmod +x gradlew
           sed -i 's/abiFilters "arm64-v8a", "armeabi-v7a"/abiFilters "x86_64"/' app/build.gradle
-          ./gradlew assembleDebug assembleDebugAndroidTest --no-daemon --console=plain -q; find app/build/outputs -name '*.apk'
+          ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon --console=plain -q; find app/build/outputs -name '*.apk'
       - run: echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules; sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
         with:
