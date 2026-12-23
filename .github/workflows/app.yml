@@ -79,9 +79,10 @@ jobs:
         with: { name: "${{ matrix.name }}", path: "app/dist/*.exe\napp/dist/*.dmg", if-no-files-found: error }
   # Puts the finished installers on the "apps" branch, so they have plain download links.
   publish:
-    needs: [android, desktop]
+    needs: [key, android, desktop]
     # GitHub sometimes has no Mac to lend. Windows and Android are then published anyway, next to the last Mac app.
-    if: ${{ !cancelled() && needs.android.result == 'success' }}
+    # Without the permanent key nothing is published: such apps could never update themselves.
+    if: ${{ !cancelled() && needs.android.result == 'success' && needs.key.outputs.pub != '' }}
     runs-on: ubuntu-latest
     permissions: { contents: write }
     defaults: { run: { working-directory: . } }

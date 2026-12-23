@@ -44,12 +44,24 @@ The apps are not signed with paid certificates. Windows shows a SmartScreen noti
 
 **To remove the Mac warning for everyone**, join the Apple Developer Program, create a *Developer ID Application* certificate, export it as a .p12 file and add these repository secrets: `MAC_CERTIFICATE` (the .p12 as base64), `MAC_CERTIFICATE_PASSWORD`, `APPLE_ID`, `APPLE_APP_PASSWORD` (an app-specific password from account.apple.com) and `APPLE_TEAM_ID`. The next build is then signed and notarised.
 
-**Android updates need a fixed key.** Without one, every build is signed differently and people must uninstall before updating. Before giving the app to customers, run this once, keep the file safe, and add two repository secrets:
+**The key of all releases.** One key signs the Android app and the list of updates, and its public half is built into the Windows and Mac apps. It lives in two repository secrets, `ANDROID_KEYSTORE` (a PKCS12 file as base64, alias `traverse`) and `ANDROID_KEYSTORE_PASSWORD`. Keep the file safe: without it, no installed app can be updated again. Nothing is published while it is missing.
 
 ```
-keytool -genkeypair -keystore traverse.jks -alias traverse -keyalg RSA -keysize 4096 -validity 10000
-base64 -w0 traverse.jks     # paste as ANDROID_KEYSTORE; the password goes in ANDROID_KEYSTORE_PASSWORD
+P=$(openssl rand -hex 16); openssl req -x509 -newkey rsa:4096 -sha256 -nodes -days 10950 -subj /CN=Traverse -keyout k.pem -out c.pem
+openssl pkcs12 -export -name traverse -inkey k.pem -in c.pem -passout pass:$P -out traverse-key.p12; rm k.pem c.pem; echo $P; base64 < traverse-key.p12
 ```
+
+## Updates
+
+To release a new version, change the version in `package.json`, `package-lock.json` and `android/app/build.gradle` (both numbers there), write what is new in `RELEASE.json`, and push to `main`. GitHub builds and signs the apps. Every panel copies them within half an hour, and each app asks its own panel, through the person's subscription link, a few times a day; GitHub is the second source. An app installs only files that the signed list names, and never an older version.
+
+Android 12 and newer install updates silently after the person has switched on *Allow from this source* once; older versions ask each time. Updates download on Wi-Fi and wait while the VPN is on. Windows and Mac install when Traverse closes, or at once with *Install now*.
+
+## Fake location
+
+On Android, every app gets the chosen place through Android's own mock location feature, which the person switches on in Developer options. Windows and macOS have nothing like it, so there Traverse opens Chrome or Edge in a separate profile where websites see the chosen place. City coordinates come from [GeoNames](https://www.geonames.org) (CC BY 4.0).
+
+The IP address on the home screen comes from Cloudflare's `cdn-cgi/trace` page, asked through the VPN while it is on.
 
 ## iPhone
 
