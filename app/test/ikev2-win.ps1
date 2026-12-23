@@ -14,12 +14,13 @@ $root = (wsl -d Ubuntu-24.04 -u root -- wslpath -a ((Resolve-Path ..).Path -repl
 $ip = ((wsl -d Ubuntu-24.04 -u root -- bash -c "ip -4 -o addr show eth0") -replace '.*inet ([0-9.]+)/.*','$1').Trim()
 "server $ip, code $root"
 wsl -d Ubuntu-24.04 -u root -- bash -c "apt-get update -qq; apt-get install -y -qq curl python3 iproute2 kmod >/dev/null 2>&1; bash $root/testdata/real/vpn.sh $root/panel $root/xr $ip $root/links 2>&1 | tail -25"
-$env:TRAVERSE_WSL=1
+wsl -d Ubuntu-24.04 -u root -- bash -c "ip link add d0 type dummy; ip addr add 203.0.113.5/32 dev d0; ip link set d0 up; mkdir -p /srv/t; head -c 5000000 /dev/urandom > /srv/t/index.html; systemd-run -q --working-directory=/srv/t python3 -m http.server 8000 --bind 203.0.113.5; sleep 1; curl -s http://203.0.113.5:8000/ | wc -c"
 node test/ikev2-win.mjs $ip ../links
 $code = $LASTEXITCODE
 if ($code) { wsl -d Ubuntu-24.04 -u root -- bash -c "journalctl -u strongswan --no-pager -n 45 -o cat" }
 "--- again, without asking for anything"
 node test/ikev2-win.mjs $ip ../links
+$code2 = $LASTEXITCODE
 "--- wrong password"
 (Get-Content ../links) -replace '(ikev2://[^:]+:)[^@]+@','$1wrong@' | Set-Content ../bad
 node test/ikev2-win.mjs $ip ../bad
@@ -30,4 +31,5 @@ Get-ChildItem Cert:\LocalMachine\Root | Where-Object { $_.Subject -notmatch 'VPN
 "authorities now: " + (Get-ChildItem Cert:\LocalMachine\Root).Count
 Restart-Service IKEEXT -Force; Start-Sleep 2
 node test/ikev2-win.mjs $ip ../links
-exit $code
+if ($code -or $code2) { exit 1 }
+exit 0

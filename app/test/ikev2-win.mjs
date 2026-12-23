@@ -3,4 +3,7 @@ import fs from "node:fs"; import os from "node:os"; import { createRequire } fro
 const n = createRequire(import.meta.url)("../electron/native.cjs"), f = process.argv[3];
 const s = f ? parseLink(fs.readFileSync(f, "utf8").split("\n").find((l) => l.startsWith("ikev2://")).trim()) : { host: process.argv[2], login: "sara", pass: "se&<cret'\"é" };
 const api = n(fs.mkdtempSync(os.tmpdir() + "/ik-"), (m) => console.log("notice", m)), t = Date.now();
-try { await api.ikev2Start(s); console.log("CONNECTED in", Date.now() - t, "ms; status", await api.ikev2Status()); const r = await (await fetch("https://1.1.1.1/cdn-cgi/trace")).text(); console.log(r.match(/ip=.*/)[0]); await api.ikev2Stop(); console.log("status after stop", await api.ikev2Status()); } catch (e) { console.log("RESULT", e.message, "after", Date.now() - t, "ms"); process.exitCode = f ? 1 : 0; }
+// The page comes from an address that only the server has, so it can arrive only through the VPN.
+try { await api.ikev2Start(s); console.log("CONNECTED in", Date.now() - t, "ms; status", await api.ikev2Status()); if (f) { const r = await fetch("http://203.0.113.5:8000/", { signal: AbortSignal.timeout(20000) }), b = await r.arrayBuffer(); console.log("TRAFFIC", b.byteLength, "bytes through the VPN"); if (b.byteLength !== 5000000) throw new Error("incomplete"); } }
+catch (e) { console.log("RESULT", e.message, "after", Date.now() - t, "ms"); process.exitCode = f ? 1 : 0; }
+finally { await api.ikev2Stop(); await new Promise((r) => setTimeout(r, 1500)); console.log("status after stop", await api.ikev2Status()); }
