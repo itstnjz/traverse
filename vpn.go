@@ -411,7 +411,8 @@ verb 1
 `, s.Port, proto, vpnPool[s.Kind], extra, selfBin(), m.dir, vpnMgmt[s.Kind], c.CA, s.Cert, s.Key, s.TLSCrypt)
 }
 
-const ikeProposals = "aes256-sha256-ecp256,aes128-sha256-ecp256,aes256gcm16-prfsha256-ecp256,aes256-sha256-modp2048,aes128-sha256-modp2048,aes256-sha384-ecp384"
+// The last two are for Android 11 and 12, which offer newer hashes for everything except deriving keys.
+const ikeProposals = "aes256-sha256-ecp256,aes128-sha256-ecp256,aes256gcm16-prfsha256-ecp256,aes256-sha256-modp2048,aes128-sha256-modp2048,aes256-sha384-ecp384,aes256-sha256-prfsha1-modp4096,aes256-sha256-prfsha1-modp2048"
 const espProposals = "aes256gcm16-ecp256,aes256gcm16,aes128gcm16,aes256-sha256-ecp256,aes256-sha256,aes128-sha256"
 
 func (m *vpnMgr) strongswan(c, last *vpnConf) {
@@ -789,11 +790,11 @@ func psEsc(s string) string { return strings.NewReplacer(`"`, "", "`", "", "$", 
 
 // nativeLinks describe IKEv2 and OpenVPN for the Traverse apps, which set them up in the device's own VPN
 // settings. Other apps never receive them.
-func (a *App) nativeLinks(u *User) (out []string) {
+func (a *App) nativeLinks(u *User) (out []string, at []int64) {
 	s, base := a.st.Settings(), a.subURL(u)
 	ca, err := readCert(s.VPNCA)
 	if err != nil {
-		return nil
+		return nil, nil
 	}
 	login, pass := vpnLogins(a.st.Users())[u.ID], vpnPass(u)
 	for _, f := range a.vpnFiles(u) {
@@ -814,12 +815,14 @@ func (a *App) nativeLinks(u *User) (out []string) {
 					q.Set("file", base+"/"+file)
 				}
 				out = append(out, "ikev2://"+who+"@"+f["addr"].(string)+"?"+q.Encode()+"#"+name)
+				at = append(at, sid)
 			case filepath.Ext(file) == ".ovpn":
 				q := url.Values{"proto": {strings.TrimPrefix(in.Kind, "openvpn-")}}
 				if base != "" {
 					q.Set("file", base+"/"+file)
 				}
 				out = append(out, "openvpn://"+who+"@"+net.JoinHostPort(f["addr"].(string), strconv.Itoa(in.Port))+"?"+q.Encode()+"#"+name)
+				at = append(at, sid)
 			}
 		}
 	}

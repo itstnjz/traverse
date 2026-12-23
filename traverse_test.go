@@ -776,8 +776,8 @@ func TestVPN(t *testing.T) {
 			}
 		}
 	}
-	nl := a.nativeLinks(u)
-	if len(nl) != 3 || !strings.HasPrefix(nl[0], "ikev2://sara-m:"+vpnPass(u)+"@9.9.9.9?") || !strings.Contains(nl[1]+nl[2], "proto=tcp") {
+	nl, at := a.nativeLinks(u)
+	if len(nl) != 3 || len(at) != 3 || !strings.HasPrefix(nl[0], "ikev2://sara-m:"+vpnPass(u)+"@9.9.9.9?") || !strings.Contains(nl[1]+nl[2], "proto=tcp") {
 		t.Fatal(nl)
 	}
 	if _, _, _, ok := a.vpnFile(off, "0-1.ovpn"); ok {
@@ -853,5 +853,32 @@ func TestAddKinds(t *testing.T) {
 	st.edit(func(d *Data) error { d.Settings.DirectSub, d.Settings.SubHost = true, "sub.example.com"; return nil })
 	if l := a.subURL(u); !strings.HasPrefix(l, "http://sub.example.com:") {
 		t.Fatal(l)
+	}
+}
+
+func TestCities(t *testing.T) {
+	st, _ := openStore(t.TempDir())
+	a := newApp(st, t.TempDir())
+	st.edit(func(d *Data) error {
+		d.Settings.Country, d.Settings.City = "DE", "Frankfurt"
+		d.Servers = []*Server{{ID: 3, Name: "B", Country: "de", City: "Berlin", Enabled: true}, {ID: 4, Name: "T", Country: "IR", Enabled: true, Bridge: true, Exit: 3}}
+		return nil
+	})
+	s, v, u := st.Settings(), st.Servers(), &User{Name: "x"}
+	for tpl, want := range map[string]string{"{service} | {country} {flag} ({traffic})": "Accountor.ac | DE 🇩🇪 Berlin (", "{city}, {country}": "Berlin, DE", "{country} x": "DE Berlin x", "{user}": "x"} {
+		if n := render(tpl, s, u, v[1], ""); !strings.HasPrefix(n, want) {
+			t.Fatal(tpl, n)
+		}
+	}
+	if n := render("{service} {flag}", s, u, nil, ""); n != "Accountor.ac" {
+		t.Fatal(n)
+	}
+	b, _ := base64.StdEncoding.DecodeString(a.places([]int64{0, 3, 4, 0}))
+	if string(b) != `{"i":[0,1,1,0],"p":[["DE","Frankfurt"],["DE","Berlin"]]}` {
+		t.Fatal(string(b))
+	}
+	long, bar := strings.Repeat("a", 41), "a|b"
+	if (serverInput{City: &long}).apply(&Server{}) == nil || (serverInput{City: &bar}).apply(&Server{}) == nil {
+		t.Fatal("bad city names accepted")
 	}
 }

@@ -69,11 +69,19 @@ func render(tpl string, s Settings, u *User, v *Server, conn string) string {
 	} else if u.StartDays > 0 {
 		days = strconv.FormatInt(u.StartDays, 10)
 	}
-	cc, loc := "", ""
+	cc, loc, city := "", "", ""
 	if v != nil {
-		cc, loc = strings.ToUpper(v.Country), v.Name
+		cc, loc, city = strings.ToUpper(v.Country), v.Name, v.City
 	}
-	t := strings.NewReplacer("{service}", s.ServerName, "{country}", cc, "{flag}", flagEmoji(cc), "{location}", loc, "{connection}", conn,
+	if city != "" && !strings.Contains(tpl, "{city}") { // a pattern from before cities: the city follows the flag, or else the country
+		for _, x := range []string{"{flag}", "{country}"} {
+			if strings.Contains(tpl, x) {
+				tpl = strings.Replace(tpl, x, x+" {city}", 1)
+				break
+			}
+		}
+	}
+	t := strings.NewReplacer("{service}", s.ServerName, "{country}", cc, "{flag}", flagEmoji(cc), "{location}", loc, "{city}", city, "{connection}", conn,
 		"{traffic}", usageText(u), "{left}", left, "{days}", days, "{user}", u.Name).Replace(tpl)
 	return strings.Join(strings.Fields(t), " ")
 }
@@ -392,8 +400,9 @@ func (a *App) serveSub(w http.ResponseWriter, r *http.Request) {
 		h.Set("Content-Type", "application/json")
 		w.Write(singBoxConfig(l))
 	default:
-		links := []string{}
+		links, at := []string{}, []int64{}
 		for _, e := range l {
+			at = append(at, e.Srv)
 			if e.In.Kind == "flux" {
 				links = append(links, e.fluxLink(s.CDNAddrs))
 			} else {
@@ -401,11 +410,39 @@ func (a *App) serveSub(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if app {
-			links = append(links, a.nativeLinks(u)...)
+			n, where := a.nativeLinks(u)
+			links, at = append(links, n...), append(at, where...)
+			h.Set("Traverse-Places", a.places(at))
 		}
 		h.Set("Content-Type", "text/plain; charset=utf-8")
 		fmt.Fprint(w, base64.StdEncoding.EncodeToString([]byte(strings.Join(links, "\n"))))
 	}
+}
+
+// places tells the Traverse apps which country and city each line of the subscription belongs to.
+func (a *App) places(at []int64) string {
+	srv := map[int64]*Server{}
+	for _, v := range a.st.Servers() {
+		srv[v.ID] = v
+	}
+	list, seen, idx := [][2]string{}, map[[2]string]int{}, []int{}
+	for _, id := range at {
+		v := srv[id]
+		if v != nil && v.Bridge && srv[v.Exit] != nil { // a bridge counts as the place its traffic comes out in
+			v = srv[v.Exit]
+		}
+		p := [2]string{}
+		if v != nil {
+			p = [2]string{strings.ToUpper(v.Country), v.City}
+		}
+		if _, ok := seen[p]; !ok {
+			seen[p] = len(list)
+			list = append(list, p)
+		}
+		idx = append(idx, seen[p])
+	}
+	b, _ := json.Marshal(M{"p": list, "i": idx})
+	return base64.StdEncoding.EncodeToString(b)
 }
 
 //go:embed web/user.html

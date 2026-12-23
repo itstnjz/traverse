@@ -1117,6 +1117,7 @@ type serverInput struct {
 	Code    string  `json:"code"`
 	Name    *string `json:"name"`
 	Country *string `json:"country"`
+	City    *string `json:"city"`
 	Addr    *string `json:"addr"`
 	Enabled *bool   `json:"enabled"`
 	Bridge  *bool   `json:"bridge"`
@@ -1129,11 +1130,15 @@ type serverInput struct {
 }
 
 func (in serverInput) apply(v *Server) error {
-	for _, p := range []struct{ from, to *string }{{in.Name, &v.Name}, {in.Country, &v.Country}, {in.Addr, &v.Addr}, {in.TunnelMode, &v.TunnelMode},
+	for _, p := range []struct{ from, to *string }{{in.Name, &v.Name}, {in.Country, &v.Country}, {in.City, &v.City}, {in.Addr, &v.Addr}, {in.TunnelMode, &v.TunnelMode},
 		{in.TunnelToken, &v.TunnelToken}, {in.TunnelHost, &v.TunnelHost}, {in.TunnelProto, &v.TunnelProto}} {
 		if p.from != nil {
 			*p.to = strings.TrimSpace(*p.from)
 		}
+	}
+	v.City = strings.Join(strings.Fields(v.City), " ")
+	if len([]rune(v.City)) > 40 || strings.ContainsAny(v.City, "|/#") {
+		return bad("the city name can have up to 40 letters, without | / or #")
 	}
 	if in.Enabled != nil {
 		v.Enabled = *in.Enabled
@@ -1204,11 +1209,11 @@ func (a *App) patchServer(r *http.Request) (any, error) {
 	if id(r) == 0 {
 		in.Enabled = nil
 		_, err := a.changeSettings(func(n *Settings) error {
-			v := &Server{Name: n.LocationName, Country: n.Country, Addr: n.ServerAddr, TunnelConf: n.TunnelConf}
+			v := &Server{Name: n.LocationName, Country: n.Country, City: n.City, Addr: n.ServerAddr, TunnelConf: n.TunnelConf}
 			if err := in.apply(v); err != nil {
 				return err
 			}
-			n.LocationName, n.Country, n.ServerAddr, n.TunnelConf = v.Name, v.Country, v.Addr, v.TunnelConf
+			n.LocationName, n.Country, n.City, n.ServerAddr, n.TunnelConf = v.Name, v.Country, v.City, v.Addr, v.TunnelConf
 			return nil
 		})
 		return nil, err

@@ -73,7 +73,7 @@ function App() {
       await bridge.stop().catch(() => {}); await bridge.ikev2.start(s); if (!live()) return;
       nat.current = s; used.current = [{ c: s.country || "??", route: "ikev2", port: 500 }]; save("used", []);
       setStat({ up: 0, down: 0, best: 0 }); setSince(Date.now()); setSt("on"); navigator.vibrate?.(18);
-    } catch (e) { if (live()) { setErr(e.message); setSt("error"); } }
+    } catch (e) { if (live()) { setErr(t(e.message)); setSt("error"); } }
   };
   /** Goes through sets of doors until one carries a real request. After a drop it keeps looking until told to stop. */
   const connect = async (to = cur, o = opt, lost = false, wish = want) => {
@@ -123,7 +123,7 @@ function App() {
   useEffect(() => {
     if (st !== "on") return; let off = false, dead = 0;
     if (nat.current) { // the device's own VPN: only watch whether it is still up
-      (async () => { let miss = 0; while (!off) { await sleep(3000); if (off) return; miss = (await bridge.ikev2.status().catch(() => true)) ? 0 : miss + 1; if (miss >= 2 && !off) { nat.current = null; setSt("off"); return; } } })();
+      (async () => { let miss = 0; while (!off) { await sleep(3000); if (off) return; miss = (await bridge.ikev2.status().catch(() => true)) ? 0 : miss + 1; if (miss >= 2 && !off) { await stopNative(); setErr(t("IKEv2 stopped working, so it was switched off to give your internet back. Choose another protocol.")); setSt("error"); return; } } })();
       return () => { off = true; };
     }
     (async () => { while (!off) { { const m = await metrics(), n = performance.now(), p = prev.current; if (m && !off) {

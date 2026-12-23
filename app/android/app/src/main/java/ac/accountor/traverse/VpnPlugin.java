@@ -205,6 +205,11 @@ public class VpnPlugin extends Plugin {
     }
 
     // IKEv2 runs in Android's own VPN (Android 11 and newer). Android asks the person once to allow it.
+    private final java.util.concurrent.atomic.AtomicInteger ike = new java.util.concurrent.atomic.AtomicInteger();
+    private volatile boolean ikeOn;
+    private volatile int ikeMiss;
+    private volatile long ikeSeen;
+
     @PluginMethod
     public void ikev2Start(PluginCall call) {
         if (Build.VERSION.SDK_INT < 30) {
@@ -212,7 +217,6 @@ public class VpnPlugin extends Plugin {
             return;
         }
         try {
-            getContext().stopService(new Intent(getContext(), TunnelService.class));
             Intent ask = Ikev2.provision(getContext(), call.getString("host"), call.getString("login"), call.getString("pass"), call.getString("ca", ""));
             if (ask != null) startActivityForResult(call, ask, "ikeAllowed");
             else ikeGo(call);
@@ -229,26 +233,37 @@ public class VpnPlugin extends Plugin {
     }
 
     private void ikeGo(PluginCall call) {
-        try {
-            ((android.net.VpnManager) getContext().getSystemService(Context.VPN_MANAGEMENT_SERVICE)).startProvisionedVpnProfile();
-            call.resolve();
-        } catch (Exception e) {
-            call.reject(String.valueOf(e.getMessage()));
-        }
+        final int me = ike.incrementAndGet();
+        if (Build.VERSION.SDK_INT >= 30) pool.execute(() -> {
+            try {
+                Ikev2.connect(getContext(), () -> ike.get() == me);
+                ikeMiss = 0; ikeSeen = System.currentTimeMillis(); ikeOn = true;
+                call.resolve();
+            } catch (Exception e) {
+                call.reject(String.valueOf(e.getMessage()));
+            }
+        });
     }
 
     @PluginMethod
     public void ikev2Stop(PluginCall call) {
-        if (Build.VERSION.SDK_INT >= 30) try { ((android.net.VpnManager) getContext().getSystemService(Context.VPN_MANAGEMENT_SERVICE)).stopProvisionedVpnProfile(); } catch (Exception ignored) { }
-        call.resolve();
+        ike.incrementAndGet();
+        ikeOn = false;
+        if (Build.VERSION.SDK_INT >= 30) pool.execute(() -> { Ikev2.stop(getContext()); call.resolve(); });
+        else call.resolve();
     }
 
-    /** Whether a VPN is carrying the phone's traffic. */
+    /** Whether the VPN is up and data still passes. Every 15 seconds it is really tried; three misses in a row count as gone. */
     @PluginMethod
     public void ikev2Status(PluginCall call) {
-        android.net.ConnectivityManager cm = (android.net.ConnectivityManager) getContext().getSystemService(Context.CONNECTIVITY_SERVICE);
-        android.net.NetworkCapabilities c = cm.getNetworkCapabilities(cm.getActiveNetwork());
-        call.resolve(new JSObject().put("connected", c != null && c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN)));
+        if (Build.VERSION.SDK_INT < 30) { call.resolve(new JSObject().put("connected", false)); return; }
+        pool.execute(() -> {
+            boolean up = Ikev2.up(getContext());
+            if (up && ikeOn && System.currentTimeMillis() - ikeSeen > 15000) {
+                if (Ikev2.online(6000)) { ikeMiss = 0; ikeSeen = System.currentTimeMillis(); } else ikeMiss++;
+            }
+            call.resolve(new JSObject().put("connected", up && ikeMiss < 3));
+        });
     }
 
     /** Hands an OpenVPN profile to the OpenVPN app. */

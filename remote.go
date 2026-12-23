@@ -293,7 +293,7 @@ func (a *App) serversView() []M {
 	}
 	out := []M{}
 	for _, v := range a.st.Servers() {
-		m := M{"id": v.ID, "name": v.Name, "country": strings.ToUpper(v.Country), "addr": v.Addr, "enabled": v.Enabled, "bridge": v.Bridge, "exit": v.Exit, "connections": conns[v.ID],
+		m := M{"id": v.ID, "name": v.Name, "country": strings.ToUpper(v.Country), "city": v.City, "addr": v.Addr, "enabled": v.Enabled, "bridge": v.Bridge, "exit": v.Exit, "connections": conns[v.ID],
 			"activeUsers": users[v.ID], "up": rate[v.ID].Up, "down": rate[v.ID].Down, "tunnel": a.tunnelStatus(v),
 			"tunnelMode": v.TunnelMode, "tunnelHost": v.TunnelHost, "tunnelProto": v.TunnelProto, "hasTunnelToken": v.TunnelToken != ""}
 		if v.ID == 0 {

@@ -99,9 +99,10 @@ type Server struct {
 	ID          int64  `json:"id"`
 	Name        string `json:"name"`
 	Country     string `json:"country"` // two letters
-	Addr        string `json:"addr"`    // address users connect to
-	Port        int    `json:"port"`    // agent port
-	Host        string `json:"host"`    // agent address
+	City        string `json:"city,omitempty"`
+	Addr        string `json:"addr"` // address users connect to
+	Port        int    `json:"port"` // agent port
+	Host        string `json:"host"` // agent address
 	Fingerprint string `json:"fingerprint,omitempty"`
 	Token       string `json:"token,omitempty"`
 	Enabled     bool   `json:"enabled"`
@@ -195,6 +196,7 @@ type Settings struct {
 	SubName      string `json:"subName"`    // name of the subscription
 	LocationName string `json:"locationName"`
 	Country      string `json:"country"`
+	City         string `json:"city"`
 	ServerAddr   string `json:"serverAddr"`
 	PanelPort    int    `json:"panelPort"`
 	EdgePort     int    `json:"edgePort"`
@@ -573,7 +575,7 @@ func (s *Store) Servers() []*Server {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	c := s.d.Settings
-	out := []*Server{{Name: c.LocationName, Country: c.Country, Addr: c.ServerAddr, Host: c.ServerAddr, Port: c.PanelPort, Enabled: true, TunnelConf: c.TunnelConf}}
+	out := []*Server{{Name: c.LocationName, Country: c.Country, City: c.City, Addr: c.ServerAddr, Host: c.ServerAddr, Port: c.PanelPort, Enabled: true, TunnelConf: c.TunnelConf}}
 	for _, v := range s.d.Servers {
 		n := *v
 		out = append(out, &n)
