@@ -33,7 +33,7 @@ last=0; seg=0; k=0
 for r in rows:
     if r[0]-last>1.2 or not last: seg+=1; k=0; print('gap',round(r[0]-last,1))
     last=r[0]; k+=1
-    if k<130: print(*r)
+    if k<40: print(*r)
 P
 echo "--- end"; sudo cat /proc/net/stat/nf_conntrack; sudo iptables -t raw -S; sudo iptables -t mangle -S; ip rule; sysctl net.ipv4.conf.all.rp_filter net.ipv4.conf.eth0.rp_filter
 echo "--- Android"; adb logcat -d -v time | grep -iE "ikev2|IkeSession|ike:|VpnRunner|Vpn *:|xfrm|ipsec|NetworkMonitor|ConnectivityService.*vpn" | grep -v IKETEST | cut -c1-420 | grep -v "NetworkMonitor\|bandwidth" | head -20

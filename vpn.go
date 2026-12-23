@@ -344,11 +344,17 @@ func (m *vpnMgr) apply(c *vpnConf) {
 	m.signOut(users)
 }
 
+// vpnDNS are the name servers that VPN clients are given, and where their questions really go. The addresses exist only
+// inside the VPN. Android opens its encrypted DNS connection a moment before the tunnel carries traffic; with a public
+// address that connection starts on the Wi-Fi, moves into the tunnel with the wrong sender and hangs, and the phone looks
+// offline. An address that cannot be reached outside the VPN rules that out.
+var vpnDNS = [][2]string{{"10.66.255.53", "1.1.1.1"}, {"10.66.255.54", "8.8.8.8"}}
+
 // network lets VPN clients out to the internet, but not into the server's private networks.
 func (m *vpnMgr) network() {
 	m.write(m.path("etc/sysctl.d/90-traverse-vpn.conf"), "net.ipv4.ip_forward = 1\n", 0o644)
 	sysRun("sysctl", "-q", "-w", "net.ipv4.ip_forward=1")
-	for _, r := range [][]string{
+	rules := [][]string{
 		{"-t", "nat", "POSTROUTING", "-s", vpnNet, "!", "-d", vpnNet, "-j", "MASQUERADE"},
 		// The VPN's own wrapping leaves less room in each packet. Both ends of every connection are told so, because many
 		// sites ignore the network's "packet too big" replies and would hang.
@@ -357,7 +363,15 @@ func (m *vpnMgr) network() {
 		{"FORWARD", "-d", vpnNet, "-m", "conntrack", "--ctstate", "RELATED,ESTABLISHED", "-j", "ACCEPT"},
 		{"FORWARD", "-s", vpnNet, "-j", "ACCEPT"},
 		{"FORWARD", "-s", vpnNet, "-d", "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,169.254.0.0/16,100.64.0.0/10", "-j", "DROP"},
-	} {
+		// Refused at once, so that phones trying encrypted DNS on these addresses go on to ordinary DNS without waiting.
+		{"FORWARD", "-s", vpnNet, "-d", "10.66.255.0/24", "-j", "REJECT"},
+	}
+	for _, d := range vpnDNS {
+		for _, p := range []string{"udp", "tcp"} {
+			rules = append(rules, []string{"-t", "nat", "PREROUTING", "-s", vpnNet, "-d", d[0], "-p", p, "--dport", "53", "-j", "DNAT", "--to-destination", d[1]})
+		}
+	}
+	for _, r := range rules {
 		table, rule := []string{}, r
 		if r[0] == "-t" {
 			table, rule = r[:2], r[2:]
@@ -381,8 +395,8 @@ dev-type tun
 topology subnet
 server %s
 push "redirect-gateway def1 bypass-dhcp"
-push "dhcp-option DNS 1.1.1.1"
-push "dhcp-option DNS 8.8.8.8"
+push "dhcp-option DNS 10.66.255.53"
+push "dhcp-option DNS 10.66.255.54"
 push "block-outside-dns"
 keepalive 10 60
 data-ciphers AES-128-GCM:AES-256-GCM:CHACHA20-POLY1305
@@ -467,7 +481,7 @@ connections {
 pools {
   traverse-pool {
     addrs = %s
-    dns = 1.1.1.1, 8.8.8.8
+    dns = 10.66.255.53, 10.66.255.54
   }
 }
 secrets {

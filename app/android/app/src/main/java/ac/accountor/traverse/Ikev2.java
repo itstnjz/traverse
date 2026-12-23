@@ -87,7 +87,8 @@ final class Ikev2 {
             if (!waitFor(() -> up(c) || !wanted.getAsBoolean(), 25000)) why = "The server did not answer over IKEv2. Your network may block it. Choose another protocol.";
             else if (wanted.getAsBoolean()) {
                 boolean ok = false;
-                for (int i = 0; i < 4 && !ok && wanted.getAsBoolean(); i++) { ok = online(5000); if (!ok) Thread.sleep(500); }
+                // Up to half a minute: with older servers Android's encrypted DNS can hang for the first 15 seconds.
+                for (int i = 0; i < 6 && !ok && wanted.getAsBoolean(); i++) { ok = online(5000); if (!ok) Thread.sleep(500); }
                 if (!ok) why = "IKEv2 connected, but no data came through, so it was switched off. Choose another protocol.";
             }
         } catch (Exception e) {
