@@ -18,7 +18,7 @@ sudo iptables -t mangle -I POSTROUTING -d 10.66.128.0/18 -m length --length 0:40
 (for i in $(seq 600); do adb logcat -d -s IKETEST:V | grep -q "lets nothing through" && { sudo iptables -I FORWARD -s 10.66.128.0/18 -j DROP; break; }; sleep 1; done) &
 adb shell am instrument -w -e class $P.Ikev2Test -e host "$H" -e login "$L" -e pass "$W" -e ca "$C" $P.test/androidx.test.runner.AndroidJUnitRunner | tee /tmp/out
 echo "--- app"; adb logcat -d -s IKETEST:V -v time | cut -c1-900
-echo "--- samples"; head -60 /tmp/samples; echo "--- packets $(wc -l < /tmp/kern)"
+echo "--- crash"; adb logcat -d -b crash -v time | tail -60 | cut -c1-300; adb logcat -d -v time | grep -E "ac.accountor.traverse.*(died|crash|Killing|has died)|Process: ac|am_crash|ANR in" | head; echo "--- samples"; head -60 /tmp/samples; echo "--- packets $(wc -l < /tmp/kern)"
 python3 - <<'P'
 import re,collections
 n=0; rows=[]
