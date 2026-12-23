@@ -5,10 +5,19 @@ Add-VpnConnection -AllUserConnection -Name 'Traverse 192.0.2.1' -ServerAddress '
 rasdial 'Traverse 192.0.2.1' sara secret | Select-String error
 "--- with it:"
 node test/ikev2-win.mjs 192.0.2.1
-foreach($b in "$env:ProgramData\Microsoft\Network\Connections\Pbk\rasphone.pbk","$env:APPDATA\Microsoft\Network\Connections\Pbk\rasphone.pbk"){ $b; Test-Path $b; if(Test-Path $b){ Get-Content $b | Select-String '^\[|CustomAuth|VpnStrategy|PhoneNumber|AutoLogon|CacheCred' | Select-Object -First 14 } }
-Get-VpnConnection -AllUserConnection | Format-List Name,ServerAddress,Guid
-$t=Get-Content electron/ikev2-win.cjs -Raw
-foreach($v in 'null','path'){ "book $v"
- $x=$t.Substring($t.IndexOf('$ErrorAction')); $x=$x.Substring(0,$x.LastIndexOf('`')); if($v -eq 'null'){$x=$x.Replace('RasDialW(x, book,','RasDialW(x, null,')}
- Set-Content x.ps1 $x -Encoding UTF8; $env:TRAVERSE_NAME='Traverse 192.0.2.1'; $env:TRAVERSE_USER='sara'; $env:TRAVERSE_PASS='secret'; powershell -NoProfile -ExecutionPolicy Bypass -File x.ps1 }
-exit 0
+"--- a real panel in WSL"
+wsl --install Ubuntu-24.04 --no-launch --web-download 2>&1 | Out-Null
+wsl -d Ubuntu-24.04 -u root -- bash -c "printf '[boot]\nsystemd=true\n' > /etc/wsl.conf"
+wsl --shutdown; Start-Sleep 3
+Start-Process wsl -ArgumentList '-d Ubuntu-24.04 -u root -- sleep 3000' -WindowStyle Hidden; Start-Sleep 8
+$root = (wsl -d Ubuntu-24.04 -u root -- wslpath -a ((Resolve-Path ..).Path -replace '\\','/')).Trim()
+$ip = ((wsl -d Ubuntu-24.04 -u root -- bash -c "ip -4 -o addr show eth0") -replace '.*inet ([0-9.]+)/.*','$1').Trim()
+"server $ip, code $root"
+wsl -d Ubuntu-24.04 -u root -- bash -c "apt-get update -qq; apt-get install -y -qq curl python3 iproute2 kmod >/dev/null 2>&1; bash $root/testdata/real/vpn.sh $root/panel $root/xr $ip $root/links 2>&1 | tail -25"
+$env:TRAVERSE_WSL=1
+node test/ikev2-win.mjs $ip ../links
+$code = $LASTEXITCODE
+if ($code) { wsl -d Ubuntu-24.04 -u root -- bash -c "journalctl -u strongswan --no-pager -n 45 -o cat" }
+"--- again, without asking for anything"
+node test/ikev2-win.mjs $ip ../links
+exit $code

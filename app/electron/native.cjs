@@ -2,7 +2,7 @@
 // Windows asks for administrator permission once, to trust the VPN's certificate and add the connection.
 // macOS asks the person to approve a VPN profile once, and to switch the VPN on in System Settings.
 const { execFile } = require("node:child_process"), fs = require("node:fs"), path = require("node:path"), os = require("node:os"), crypto = require("node:crypto");
-const run = (cmd, args, opt = {}) => new Promise((ok) => execFile(cmd, args, { windowsHide: true, timeout: opt.timeout || 60000 }, (err, out, e) => ok({ code: err ? (typeof err.code === "number" ? err.code : 1) : 0, out: String(out) + String(e) })));
+const run = (cmd, args, opt = {}) => new Promise((ok) => execFile(cmd, args, { windowsHide: true, timeout: opt.timeout || 60000, ...(opt.env ? { env: opt.env } : {}) }, (err, out, e) => ok({ code: err ? (typeof err.code === "number" ? err.code : 1) : 0, out: String(out) + String(e) })));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const nameOf = (s) => "Traverse " + String(s.host).replace(/[^A-Za-z0-9.:-]/g, "");
 const der = (s) => Buffer.from(String(s.ca).replace(/-/g, "+").replace(/_/g, "/"), "base64");
