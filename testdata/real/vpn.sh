@@ -2,7 +2,7 @@
 # Linux with systemd and Docker, as root: runs the real panel with real strongSwan and OpenVPN, and connects to it from
 # a container the way phones and computers do. Usage: vpn.sh PANEL_BINARY XRAY_FOLDER
 set -euo pipefail
-A=/opt/traverse; D=/var/lib/traverse; IP=172.17.0.1; W=$(mktemp -d); mkdir -p $A/bin; cp "$1" $A/traverse; cp "$2"/* $A/bin/
+A=/opt/traverse; D=/var/lib/traverse; IP=${3:-172.17.0.1}; W=$(mktemp -d); mkdir -p $A/bin; cp "$1" $A/traverse; cp "$2"/* $A/bin/
 O=$($A/traverse init -data $D -port 24443 -addr $IP); PW=$(sed -n 's/.*Password  *//p' <<<"$O"); B=$(grep -o 'https://[^ ]*' <<<"$O" | head -1); B=https://127.0.0.1:24443/$(cut -d/ -f4 <<<"$B")
 systemd-run -q -u traverse -p LimitNOFILE=1048576 $A/traverse serve -data $D -bin $A/bin; trap 'journalctl -u traverse -u strongswan -u "openvpn-server@*" --no-pager -n 60 | tail -80' ERR
 for i in $(seq 40); do curl -ks "$B/" -o /dev/null && break; sleep .5; done
@@ -41,6 +41,7 @@ secrets {{ eap-x {{ id={p.username}
 '''); open(W+'/auth','w').write(p.username+'\n'+u.unquote(p.password)+'\n')
 P
 for f in $(curl -s -H 'Accept: text/html' "http://127.0.0.1:$E/s/$T" | grep -o '[0-9]*-[0-9]*\.ovpn' | sort -u); do curl -s "http://127.0.0.1:$E/s/$T/$f" > $W/x; if grep -q '^proto udp' $W/x; then mv $W/x $W/udp.ovpn; else mv $W/x $W/tcp.ovpn; fi; done; ls $W
+if [ -n "${4:-}" ]; then cp $W/links "$4"; echo "panel ready on $IP"; exit 0; fi
 docker build -q -t vpnclient - <<'F' > /dev/null
 FROM ubuntu:24.04
 RUN apt-get update -qq && apt-get install -y -qq charon-systemd strongswan-swanctl libcharon-extauth-plugins libcharon-extra-plugins libstrongswan-extra-plugins openvpn curl iproute2 iputils-ping >/dev/null
