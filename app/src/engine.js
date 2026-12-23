@@ -95,8 +95,11 @@ export function parseLink(link) {
 export function parseSubscription(text, headers = {}) {
   let t = text.trim();
   if (!/^[a-z0-9]+:\/\//i.test(t)) try { t = b64(t); } catch {}
-  const servers = t.split(/\r?\n/).map((l) => l.trim() && parseLink(l)).filter(Boolean), h = {};
+  const h = {};
   for (const k in headers) h[k.toLowerCase()] = headers[k];
+  // The panel says which country and city each line belongs to. Links of other panels carry only a flag in their name.
+  let pl = null; try { pl = JSON.parse(b64(h["traverse-places"] || "")); } catch {}
+  const servers = t.split(/\r?\n/).map((l, i) => { const s = l.trim() && parseLink(l), at = pl?.p?.[pl.i?.[i]]; if (s && at) { if (/^[A-Z]{2}$/.test(at[0])) s.country = at[0]; if (typeof at[1] === "string" && at[1]) s.city = at[1].slice(0, 40); } return s; }).filter(Boolean);
   let title = h["profile-title"] || "";
   if (title.startsWith("base64:")) try { title = b64(title.slice(7)); } catch {}
   const i = Object.fromEntries((h["subscription-userinfo"] || "").split(";").map((x) => x.trim().split("=")).filter((x) => x[1]).map(([k, v]) => [k, +v]));
@@ -113,8 +116,11 @@ export const PROTOCOLS = [
   { k: "XHTTP", d: "For networks that cut long connections" }, { k: "Shadowsocks", d: "Light and simple" }, { k: "VLESS", d: "Usually through Cloudflare" }, { k: "Trojan", d: "Usually through Cloudflare" }, { k: "VMess", d: "Usually through Cloudflare" },
   { k: "IKEv2", d: "This device's own VPN", core: 1, vpn: 1 }, { k: "OpenVPN UDP", d: "Opens in the OpenVPN app", core: 1, vpn: 1 }, { k: "OpenVPN TCP", d: "Opens in the OpenVPN app", core: 1, vpn: 1 },
 ];
-/** Servers of a place: "auto", a country code, or a country and one address in it ("DE|1.2.3.4"). */
-export const inPlace = (all, at) => { if (at === "auto") return all; const [c, host] = at.split("|"); return all.filter((s) => (s.country || "??") === c && (!host || s.host === host)); };
+/** Servers of a place: "auto", a country ("DE"), a city in it ("DE/Berlin"), or one address in it ("DE|1.2.3.4"). */
+export const inPlace = (all, at) => { if (at === "auto") return all; const [area, host] = at.split("|"), [c, city] = area.split("/"); return all.filter((s) => (s.country || "??") === c && (!city || s.city === city) && (!host || s.host === host)); };
+export const countryIn = (at) => at.split(/[|/]/)[0];
+/** The cities of a list of servers, in the order they appear. */
+export const citiesIn = (l) => [...new Set(l.map((s) => s.city).filter(Boolean))];
 /** The servers to use for a place and a protocol. A protocol the place does not have counts as automatic. */
 export function choice(all, at, proto) {
   const base = inPlace(all, at), l = proto === "auto" ? [] : base.filter((s) => s.kind === proto);

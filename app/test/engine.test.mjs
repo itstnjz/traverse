@@ -129,3 +129,12 @@ test("location and protocol are separate choices", () => {
   assert.equal(inPlace(all, "US|3.3.3.3").length, 1); assert.equal(inPlace(all, "??").length, 1); assert.equal(inPlace(all, "FR").length, 0);
   assert.deepEqual(oldChoice("DE|OpenVPN UDP|1.2.3.4:1194"), { sel: "DE", proto: "OpenVPN UDP" }); assert.equal(oldChoice("DE"), null); assert.equal(oldChoice("US|3.3.3.3"), null);
 });
+
+import { citiesIn, countryIn } from "../src/engine.js";
+test("cities", () => {
+  const places = B(JSON.stringify({ p: [["DE", "Berlin"], ["DE", "Frankfurt"], ["US", ""]], i: [0, 0, 1, 2, 2, 2, 2, 2] }));
+  const all = parseSubscription(B("junk\n" + L.join("\n")), { "Traverse-Places": places }).servers;
+  assert.deepEqual(all.slice(0, 3).map((s) => [s.country, s.city]), [["DE", "Berlin"], ["DE", "Frankfurt"], ["US", undefined]]); // an unreadable line does not shift the rest
+  assert.equal(inPlace(all, "DE/Berlin").length, 1); assert.equal(inPlace(all, "DE").length, 2); assert.deepEqual(citiesIn(all), ["Berlin", "Frankfurt"]); assert.equal(countryIn("DE/Berlin"), "DE"); assert.equal(countryIn("US|1.2.3.4"), "US");
+  assert.equal(parseSubscription(B(L[0]), { "traverse-places": "%%%" }).servers[0].country, "US");
+});

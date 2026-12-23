@@ -1,12 +1,12 @@
 import { h, render, Fragment } from "preact";
 import { useEffect, useRef, useState, useCallback } from "preact/hooks";
 import { bridge } from "./bridge.js";
-import { parseSubscription, parseLink, groups, inPlace, choice, oldChoice, buildConfig, readMetrics, preferRoute, DEFAULTS, dnsIp } from "./engine.js";
+import { parseSubscription, parseLink, groups, inPlace, countryIn, choice, oldChoice, buildConfig, readMetrics, preferRoute, DEFAULTS, dnsIp } from "./engine.js";
 import { Toggle, Row, ConnSheet, DnsSheet, AppsSheet, Mine, summary, OvpnSheet, DataSheet, SitesSheet } from "./settings.jsx";
 import { tries, learn, settle, settleBySpeed, racers, keyOf } from "./flux.js";
 import { startSky } from "./sky.js";
 import { mode, setTheme, onTheme } from "./theme.js";
-import { t, N, lang, setLang, load, save, country, size, mbps } from "./i18n.js";
+import { t, N, lang, setLang, load, save, country, placeName, size, mbps } from "./i18n.js";
 import { I, Num, Speed, Tabs, Seg, LangSeg, Sheet, Logo } from "./ui.jsx";
 import { Rail, Places, ProtoSheet } from "./places.jsx";
 import { Start } from "./start.jsx";
@@ -39,13 +39,13 @@ function App() {
   const run = useRef(0), used = useRef([]), prev = useRef(null), S = useRef({}); S.current = { st, page, ask, sheet }; const closeRef = useRef();
   document.documentElement.lang = lang; document.documentElement.dir = lang === "fa" ? "rtl" : "ltr";
   const toast = (m, bad, ms = 3600) => { const k = Math.random(); setMsg({ m, bad, k }); setTimeout(() => setMsg((x) => (x?.k === k ? null : x)), ms); };
-  const all = sub ? [...sub.servers, ...(sub.mine || []).map(parseLink).filter(Boolean)] : [], gs = groups(all), cur = sel === "auto" || inPlace(all, sel).length ? sel : inPlace(all, sel.split("|")[0]).length ? sel.split("|")[0] : "auto", code = cur.split("|")[0], proto = choice(all, cur, want).proto;
+  const all = sub ? [...sub.servers, ...(sub.mine || []).map(parseLink).filter(Boolean)] : [], gs = groups(all), cur = sel === "auto" || inPlace(all, sel).length ? sel : inPlace(all, countryIn(sel)).length ? countryIn(sel) : "auto", code = countryIn(cur), proto = choice(all, cur, want).proto;
   const put = (s) => { setSub(s); save("sub", s); };
   const test = useCallback(async (s = sub) => {
     if (!s) return; setBusy(true); s = { servers: [...s.servers, ...(s.mine || []).map(parseLink).filter(Boolean)].filter((x) => !x.native) };
     // A server counts as reachable if any of its direct ports opens.
-    const l = s.servers.flatMap((x) => (x.doors ? x.doors.filter((d) => d.route === "tcp").slice(0, 3) : [x]).map((d) => ({ host: d.host, port: d.port, udp: !!d.udp, c: x.country || "??", more: !!x.doors })));
-    try { const r = await bridge.ping(l.map(({ host, port, udp }) => ({ host, port, udp }))), o = {}; l.forEach(({ c, udp, more }, i) => { const v = r[i]; if (v > 0) o[c] = o[c] > 0 ? Math.min(o[c], v) : v; else if (!udp && !more && !(c in o)) o[c] = -1; }); setPings(o); } catch {}
+    const l = s.servers.flatMap((x) => (x.doors ? x.doors.filter((d) => d.route === "tcp").slice(0, 3) : [x]).map((d) => ({ host: d.host, port: d.port, udp: !!d.udp, c: x.country || "??", city: x.city, more: !!x.doors })));
+    try { const r = await bridge.ping(l.map(({ host, port, udp }) => ({ host, port, udp }))), o = {}; l.forEach(({ c, city, udp, more }, i) => { const v = r[i]; for (const k of city ? [c, c + "/" + city] : [c]) if (v > 0) o[k] = o[k] > 0 ? Math.min(o[k], v) : v; else if (!udp && !more && !(k in o)) o[k] = -1; }); setPings(o); } catch {}
     setBusy(false);
   }, [sub]);
   const updRef = useRef(); updRef.current = (q) => update(q);
@@ -77,11 +77,11 @@ function App() {
   };
   /** Goes through sets of doors until one carries a real request. After a drop it keeps looking until told to stop. */
   const connect = async (to = cur, o = opt, lost = false, wish = want) => {
-    const { list: base, proto: kind } = choice(all, to, wish), c = to.split("|")[0], xr = base.filter((s) => !s.native), ms = (s) => (pings[s.country || "??"] > 0 ? pings[s.country || "??"] : 9e5);
+    const { list: base, proto: kind } = choice(all, to, wish), xr = base.filter((s) => !s.native), ms = (s) => { const c = s.country || "??", v = pings[s.city ? c + "/" + s.city : c] ?? pings[c]; return v > 0 ? v : 9e5; };
     if (!xr.length && base.length) return connectNative([...base].sort((a, b) => ms(a) - ms(b))[0]);
     await stopNative();
     const id = ++run.current, live = () => run.current === id; setSt("connecting"); setSeek(lost ? 2 : 1); setErr(""); setStat({ up: 0, down: 0, best: -1 }); prev.current = null;
-    const servers = preferRoute(xr, o.route), title = (to === "auto" ? t("Fastest location") : country(c)) + (kind === "auto" ? "" : " · " + kind);
+    const servers = preferRoute(xr, o.route), title = placeName(to) + (kind === "auto" ? "" : " · " + kind);
     let geo = o.ads || o.bypass, why = "";
     const pass = Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2), turbo = o.turbo && !!bridge.race;
     const attempt = async (doors, wait, backup = [], more = {}) => {
@@ -134,7 +134,7 @@ function App() {
     return () => { off = true; };
   }, [st]);
   S.current.connect = connect;
-  const choose = (c) => { setSel(c); save("sel", c); setP(HOME); if (want !== "auto" && choice(all, c, want).proto === "auto") toast(t("{0} is not available in {1}, so Automatic is used there.", want, country(c.split("|")[0]))); if (c !== cur && (st === "on" || st === "connecting")) connect(c); };
+  const choose = (c) => { setSel(c); save("sel", c); setP(HOME); if (want !== "auto" && choice(all, c, want).proto === "auto") toast(t("{0} is not available in {1}, so Automatic is used there.", want, placeName(c))); if (c !== cur && (st === "on" || st === "connecting")) connect(c); };
   const setProto = (k) => { const was = proto; setWant(k); save("proto", k); if (k !== was && (st === "on" || st === "connecting")) connect(cur, opt, false, k); };
   const option = (k) => (v) => { setOpt((p) => { const o = { ...p, [k]: v }; save("opt", o); return o; }); changed.current = true; }, again = () => force(Math.random());
   // Settings take effect at once: when a sheet closes after a change, a live connection is rebuilt with them.
