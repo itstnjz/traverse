@@ -20,4 +20,14 @@ $code = $LASTEXITCODE
 if ($code) { wsl -d Ubuntu-24.04 -u root -- bash -c "journalctl -u strongswan --no-pager -n 45 -o cat" }
 "--- again, without asking for anything"
 node test/ikev2-win.mjs $ip ../links
+"--- wrong password"
+(Get-Content ../links) -replace '(ikev2://[^:]+:)[^@]+@','$1wrong@' | Set-Content ../bad
+node test/ikev2-win.mjs $ip ../bad
+"--- an older panel, and a home computer's usual number of authorities"
+wsl -d Ubuntu-24.04 -u root -- bash -c "rm /etc/strongswan.d/traverse.conf; systemctl restart strongswan; sleep 3; swanctl --load-all --noprompt | tail -1"
+"authorities before: " + (Get-ChildItem Cert:\LocalMachine\Root).Count
+Get-ChildItem Cert:\LocalMachine\Root | Where-Object { $_.Subject -notmatch 'VPN|Microsoft|DigiCert|Sectigo|USERTrust|GlobalSign|ISRG|SSL\.com|Cloudflare|Google' } | Select-Object -Skip 25 | Remove-Item -ErrorAction SilentlyContinue
+"authorities now: " + (Get-ChildItem Cert:\LocalMachine\Root).Count
+Restart-Service IKEEXT -Force; Start-Sleep 2
+node test/ikev2-win.mjs $ip ../links
 exit $code

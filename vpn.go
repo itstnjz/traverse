@@ -477,6 +477,11 @@ secrets {
 	ch = m.write(m.path("etc/swanctl/x509ca/traverse-ca.pem"), c.CA, 0o644) || ch
 	ch = m.write(conf, text, 0o600) || ch
 	if !last.has("ikev2") {
+		// Windows names every authority it trusts in one message, which passes strongSwan's usual limit of 10,000 bytes on
+		// some computers. The setting is read only when strongSwan starts.
+		if m.write(m.path("etc/strongswan.d/traverse.conf"), "charon {\n    max_packet = 65000\n}\ncharon-systemd {\n    max_packet = 65000\n}\n", 0o644) {
+			sysRun("systemctl", "try-restart", "strongswan")
+		}
 		if _, err := sysRun("systemctl", "enable", "--now", "strongswan"); err != nil {
 			sysRun("systemctl", "enable", "--now", "strongswan-swanctl")
 		}
