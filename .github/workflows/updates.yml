@@ -37,7 +37,7 @@ jobs:
           sed -i 's/abiFilters "arm64-v8a", "armeabi-v7a"/abiFilters "x86_64"/' app/build.gradle
           for v in 0 1 2; do sed -i "s/versionCode [0-9]*/versionCode 2070$v/; s/versionName \"[0-9.]*\"/versionName \"2.7.$v\"/" app/build.gradle
             for i in 1 2 3; do ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon --console=plain -q && break; [ $i = 3 ] && exit 1; sleep 40; done; cp app/build/outputs/apk/debug/app-debug.apk ../out/2.7.$v.apk; done
-          cp app/build/outputs/apk/androidTest/debug/*.apk ../out/test.apk; keytool -importkeystore -srckeystore ~/.android/debug.keystore -srcstorepass android -destkeystore ../k12 -deststoretype pkcs12 -deststorepass android; openssl pkcs12 -in ../k12 -passin pass:android -nocerts -nodes | openssl pkey > ../out/key.pem
+          cp app/build/outputs/apk/androidTest/debug/*.apk ../out/test.apk; KS=$(sudo find / -name debug.keystore -not -path '/proc/*' 2>/dev/null | head -1); echo "$KS"; keytool -importkeystore -srckeystore $KS -srcstorepass android -destkeystore ../k12 -deststoretype pkcs12 -deststorepass android; openssl pkcs12 -in ../k12 -passin pass:android -nocerts -nodes | openssl pkey > ../out/key.pem
       - uses: actions/upload-artifact@v4
         with: { name: apks, path: app/out, retention-days: 1 }
   phone:
