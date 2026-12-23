@@ -36,7 +36,16 @@ const win = {
     const r = await run("powershell", ["-NoProfile", "-Command", `try { Start-Process powershell -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList '-NoProfile -ExecutionPolicy Bypass -File "${ps}"' } catch { exit 5 }`], { timeout: 180000 });
     if (r.code === 5 || !(await win.ready(name))) throw fail("Windows needs your permission to add the VPN. Choose Yes when Windows asks.", "DENIED");
   },
-  async start(s, name) { const r = await run("rasdial", [name, s.login, s.pass], { timeout: 45000 }); if (r.code) throw fail("Windows could not connect: " + (r.out.trim().split(/\r?\n/).find((l) => /error|\d{3}/i.test(l)) || r.out.trim()).slice(0, 180)); },
+  async start(s, name, dir) {
+    const f = path.join(dir, "ikev2-connect.ps1"); fs.writeFileSync(f, "\ufeff" + require("./ikev2-win.cjs").script);
+    const r = await run("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", f], { timeout: 90000, env: { ...process.env, TRAVERSE_NAME: name, TRAVERSE_USER: s.login, TRAVERSE_PASS: s.pass } });
+    fs.rmSync(f, { force: true }); if (!r.code) return;
+    const why = r.out.trim().split(/\r?\n/).pop().trim(), code = +(why.match(/^\d+/) || [0])[0];
+    // 809 and 868: nothing answered. 13801 and 13806: the certificate. 691 and 13843: the sign-in.
+    if ([809, 868, 718, 678, 789].includes(code)) throw fail("The IKEv2 server did not answer. IKEv2 is often blocked in Iran and Russia: choose Automatic there.", "NOANSWER");
+    if (code === 691 || code === 812) throw fail("The IKEv2 server refused the user name or password. Refresh the subscription and try again.", "LOGIN");
+    throw fail("Windows could not connect: " + why.slice(0, 180), "WINDOWS");
+  },
   stop: (name) => run("rasdial", [name, "/disconnect"]),
   async status(name) { return (await run("rasdial", [])).out.includes(name); },
 };
@@ -78,7 +87,7 @@ module.exports = (dir, notify) => {
         cur = name; return;
       }
       if (!(await sys.ready(name))) await sys.setup(s, name, dir, () => notify("approve"));
-      await sys.start(s, name); cur = name;
+      await sys.start(s, name, dir); cur = name;
     },
     /** Opens the profile again, for someone who removed it. */
     async ikev2Install(s) { if (sys?.manual) await mac.setup(s, nameOf(s), dir, () => notify("approve")); },

@@ -1,0 +1,13 @@
+name: IKEv2 on Windows
+on: { push: { branches: [ikev2] }, workflow_dispatch: {} }
+permissions: { contents: read }
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: cd app; powershell -NoProfile -ExecutionPolicy Bypass -File test/ikev2-win.ps1
+        shell: pwsh
