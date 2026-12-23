@@ -1,0 +1,38 @@
+name: IKEv2 on Android
+on: { workflow_dispatch: {}, push: { branches: [main, android-ike], paths: ["app/android/app/src/**/Ikev2*", "vpn.go", ".github/workflows/ikev2-android.yml"] } }
+permissions: { contents: read }
+env: { XRAY: v26.10.31, ELECTRON_SKIP_BINARY_DOWNLOAD: 1 }
+defaults: { run: { shell: bash } }
+jobs:
+  phone:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy: { fail-fast: false, matrix: { api: [30, 33, 35] } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/setup-go@v5
+        with: { go-version: "1.24", cache: false }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - name: A real panel with real strongSwan
+        run: |
+          sh web/build.sh > /dev/null; CGO_ENABLED=0 go build -o /tmp/panel .
+          (cd app; bash scripts/xray.sh linux-64 /tmp/x > /dev/null)
+          sudo bash testdata/real/vpn.sh /tmp/panel /tmp/x 172.17.0.1 /tmp/links | tail -5; sudo chmod 644 /tmp/links
+      - name: The app and its test
+        run: |
+          cd app; npm ci > /dev/null; npm run build > /dev/null; mkdir -p android/app/libs android/app/src/main/assets
+          curl -fsSL -o android/app/libs/libv2ray.aar https://github.com/2dust/AndroidLibXrayLite/releases/download/$XRAY/libv2ray.aar
+          node scripts/cap.mjs && npx cap sync android > /dev/null; cd android; chmod +x gradlew
+          sed -i 's/abiFilters "arm64-v8a", "armeabi-v7a"/abiFilters "x86_64"/' app/build.gradle
+          ./gradlew assembleDebug assembleDebugAndroidTest --no-daemon --console=plain -q; find app/build/outputs -name '*.apk'
+      - run: echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules; sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: bash app/test/ikev2-android.sh

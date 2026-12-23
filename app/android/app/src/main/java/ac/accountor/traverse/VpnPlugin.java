@@ -213,12 +213,7 @@ public class VpnPlugin extends Plugin {
         }
         try {
             getContext().stopService(new Intent(getContext(), TunnelService.class));
-            byte[] der = android.util.Base64.decode(call.getString("ca", ""), android.util.Base64.URL_SAFE | android.util.Base64.NO_WRAP | android.util.Base64.NO_PADDING);
-            java.security.cert.X509Certificate ca = (java.security.cert.X509Certificate) java.security.cert.CertificateFactory.getInstance("X.509").generateCertificate(new java.io.ByteArrayInputStream(der));
-            String host = call.getString("host"), login = call.getString("login");
-            android.net.Ikev2VpnProfile p = new android.net.Ikev2VpnProfile.Builder(host, login).setAuthUsernamePassword(login, call.getString("pass"), ca).setMaxMtu(1360).build();
-            android.net.VpnManager vm = (android.net.VpnManager) getContext().getSystemService(Context.VPN_MANAGEMENT_SERVICE);
-            Intent ask = vm.provisionVpnProfile(p);
+            Intent ask = Ikev2.provision(getContext(), call.getString("host"), call.getString("login"), call.getString("pass"), call.getString("ca", ""));
             if (ask != null) startActivityForResult(call, ask, "ikeAllowed");
             else ikeGo(call);
         } catch (Exception e) {
