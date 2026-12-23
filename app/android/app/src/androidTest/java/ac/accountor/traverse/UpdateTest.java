@@ -30,7 +30,7 @@ public class UpdateTest {
         assertEquals("", Updater.version);
         Updater.prefs(c()).edit().putString("sources", "[\"" + base + "forged/\",\"" + base + "app/\"]").commit();
         Updater.check(c());
-        say("now " + Updater.installed(c()) + ", offered " + Updater.version + " " + Updater.state + ", own installer " + Updater.mine(c()));
+        say("now " + Updater.installed(c()) + ", offered " + Updater.version + " " + Updater.state);
         assertEquals(Updater.FOUND, Updater.state);
         assertTrue(Updater.download(c()));
         say("downloaded " + Updater.percent + "%");

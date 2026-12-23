@@ -200,7 +200,7 @@ final class Updater {
         }
     }
 
-    /** Hands the file to Android. The first time, Android asks the person; later updates it installs by itself (Android 12+). */
+    /** Hands the file to Android. Android 12 and newer install it without a question; older ones ask the person. */
     static void install(Context c) {
         synchronized (lock) {
             if (!state.equals(READY)) return;
@@ -250,19 +250,10 @@ final class Updater {
         if (state.equals(FOUND) && auto(c) && free(c)) download(c);
         if (!state.equals(FOUND) && !state.equals(READY)) return;
         boolean vpn = TunnelService.running || (Build.VERSION.SDK_INT >= 30 && Ikev2.up(c));
-        if (state.equals(READY) && auto(c) && Build.VERSION.SDK_INT >= 31 && !vpn && !visible() && mine(c)) { install(c); return; }
+        if (state.equals(READY) && auto(c) && Build.VERSION.SDK_INT >= 31 && !vpn && !visible()) { install(c); return; }
         if (visible() || version.equals(prefs(c).getString("told", ""))) return;
         prefs(c).edit().putString("told", version).apply();
         note(c, c.getString(R.string.update_title, version), c.getString(state.equals(READY) ? R.string.update_ready : R.string.update_found), open(c));
-    }
-
-    /** Whether Traverse installed the current version itself. Only then does Android let it update without asking. */
-    static boolean mine(Context c) {
-        try {
-            return Build.VERSION.SDK_INT >= 30 && c.getPackageName().equals(c.getPackageManager().getInstallSourceInfo(c.getPackageName()).getInstallingPackageName());
-        } catch (Exception e) {
-            return false;
-        }
     }
 
     static PendingIntent open(Context c) {
