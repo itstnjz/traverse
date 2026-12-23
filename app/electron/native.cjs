@@ -43,7 +43,7 @@ const win = {
     const why = r.out.trim().split(/\r?\n/).pop().trim(), code = +(why.match(/^\d+/) || [0])[0];
     // 809 and 868: nothing answered. 13801 and 13806: the certificate. 691 and 13843: the sign-in.
     if ([809, 868, 718, 678, 789].includes(code)) throw fail("The IKEv2 server did not answer. IKEv2 is often blocked in Iran and Russia: choose Automatic there.", "NOANSWER");
-    if (code === 691 || code === 812) throw fail("The IKEv2 server refused the user name or password. Refresh the subscription and try again.", "LOGIN");
+    if ([691, 812, 645].includes(code)) throw fail("The IKEv2 server refused the user name or password. Refresh the subscription and try again.", "LOGIN");
     throw fail("Windows could not connect: " + why.slice(0, 180), "WINDOWS");
   },
   stop: (name) => run("rasdial", [name, "/disconnect"]),

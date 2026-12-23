@@ -1,5 +1,5 @@
 name: IKEv2 on Windows
-on: { push: { branches: [ikev2] }, workflow_dispatch: {} }
+on: { workflow_dispatch: {} }
 permissions: { contents: read }
 jobs:
   windows:
