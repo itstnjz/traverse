@@ -110,11 +110,13 @@ public class UpdateTest {
         say("SHOW");
         Thread.sleep(9000);
         android.accessibilityservice.AccessibilityServiceInfo a = i().getUiAutomation().getServiceInfo();
-        a.flags |= android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS;
+        a.flags |= android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS | android.accessibilityservice.AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS;
         i().getUiAutomation().setServiceInfo(a);
         for (android.view.accessibility.AccessibilityWindowInfo w : i().getUiAutomation().getWindows()) if (w.getRoot() != null)
             for (AccessibilityNodeInfo n : w.getRoot().findAccessibilityNodeInfosByText("Las Vegas"))
                 for (AccessibilityNodeInfo x = n; x != null; x = x.getParent()) if (x.getActionList().contains(AccessibilityNodeInfo.AccessibilityAction.ACTION_EXPAND)) { x.performAction(AccessibilityNodeInfo.ACTION_EXPAND); say("expanded"); break; }
+        if (android.os.Build.VERSION.SDK_INT < 35) for (android.view.accessibility.AccessibilityWindowInfo w : i().getUiAutomation().getWindows()) if (w.getRoot() != null)
+            for (AccessibilityNodeInfo n : w.getRoot().findAccessibilityNodeInfosByViewId("android:id/expand_button")) { say("button " + n.isClickable()); for (AccessibilityNodeInfo x = n; x != null; x = x.getParent()) if (x.isClickable()) { x.performAction(AccessibilityNodeInfo.ACTION_CLICK); break; } }
         Thread.sleep(12000);
         c().startService(new Intent(c(), TunnelService.class).setAction(TunnelService.STOP));
         Thread.sleep(3000);
