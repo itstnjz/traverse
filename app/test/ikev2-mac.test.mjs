@@ -1,5 +1,6 @@
 // The Mac's IKEv2 with a stand-in for traverse-vpn: switched on and off without a hand, asked for once, and the old way when macOS refuses.
-import test from "node:test"; import assert from "node:assert"; import fs from "node:fs"; import os from "node:os"; import path from "node:path"; import { createRequire } from "node:module";
+import { test as run } from "node:test"; import assert from "node:assert"; import fs from "node:fs"; import os from "node:os"; import path from "node:path"; import { createRequire } from "node:module";
+const test = (n, f) => run(n, { skip: process.platform === "win32" && "the stand-in is a script with a #! line", timeout: 90000 }, f);
 const N = createRequire(import.meta.url)("../electron/native.cjs"), wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const srv = (h, pass = "p<&w") => ({ host: h, login: "sara", pass, ca: Buffer.from("ca").toString("base64"), cn: "Traverse CA", native: "ikev2" });
 function world(mode = "ok") {
