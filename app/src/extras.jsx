@@ -9,9 +9,6 @@ import { GEO } from "./geo.js";
 
 /** What Cloudflare's trace page says about a connection: its address and country. */
 export const readTrace = (s) => { const g = (k) => (String(s).match(new RegExp("^" + k + "=(.+)$", "m")) || [])[1]?.trim(), ip = g("ip"), c = g("loc"); return ip && /^[\da-fA-F.:]{3,45}$/.test(ip) ? { ip, c: /^[A-Z]{2}$/.test(c || "") && c !== "XX" ? c : "" } : null; };
-export function IpPill({ ip, fake, tap }) {
-  return <button class={"ip" + (ip ? "" : " wait")} onClick={tap} aria-haspopup="dialog" aria-label={t("Connection details") + (ip ? ", " + ip.ip : "")}>{ip?.c && <img src={`flags/${ip.c}.svg`} alt={country(ip.c)} />}<span class="mute">IP</span><b class="ltr">{ip ? ip.ip : "…"}</b>{fake && <span class="pin" title={t("Fake location")}><I n="pin" />{placeName(fake)}</span>}<I n="next" c={lang === "fa" ? "flip" : ""} /></button>;
-}
 
 const plain = (s) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase(), TABLE = {};
 const places = (c) => (TABLE[c] ||= (GEO[c] || "").split(";").filter(Boolean).map((x) => { const [n, la, lo] = x.split("|"); return { c, n, lat: +la, lon: +lo }; }));

@@ -9,7 +9,7 @@ const app = await _electron.launch({ executablePath: "node_modules/electron/dist
 await p.waitForSelector(".slide"); await p.click(".slide"); await wait(800); await p.fill(".field input", `http://127.0.0.1:${srv.address().port}/s/x`); await p.click(".btn"); await p.waitForSelector(".power"); assert.match(ua, /^Traverse\/2/);
 await p.click(".power"); await p.waitForSelector(".power.on", { timeout: 40000 }); let l = log();
 assert.equal(l.length, 3, "the second set connects, then is narrowed"); assert.equal(l[0].length, 16); assert.ok(l[2].length <= 4 && new Set(l[2].map((d) => d[0])).size === 1, "one kind of route carries traffic"); assert.ok(l[0].some((d) => d[0] === "hysteria") && l[0].some((d) => d[0] === "vless")); console.log("ok   first doors blocked, moved to others, kept the fastest kind:", JSON.stringify(l[2]));
-await wait(2500); console.log("     " + (await p.textContent(".rates")));
+await wait(2500); console.log("     " + (await p.textContent(".usage .ut")));
 fs.writeFileSync(D + "/shut", ""); await p.waitForSelector(".power.connecting", { timeout: 25000 }); console.log("ok   every door closed: noticed, searching again"); await wait(9000); fs.rmSync(D + "/shut"); await p.waitForSelector(".power.on", { timeout: 60000 }); console.log("ok   back online without a tap, after", log().length - 3, "more starts");
 // The tray window: shows the connection, and its button disconnects and connects while the main window is hidden.
 await app.evaluate(() => globalThis.traverseTray()); let tw; for (let i = 0; i < 40 && !(tw = app.windows().find((w) => w.url().endsWith("tray.html"))); i++) await wait(100);
