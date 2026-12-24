@@ -1,4 +1,4 @@
 {
-  "en": "Locations keep working after you change the connection settings.\nMac: IKEv2 switches on and off by itself. macOS asks once to install the VPN profile.\nOne simple location field on the home screen.\nThe app icon takes the colors you choose.\nWindows and Mac: speed and ping also with IKEv2, and a note when the app keeps running after you close it.",
-  "fa": "پس از تغییر تنظیمات اتصال، لوکیشن‌ها همچنان کار می‌کنند.\nمک: IKEv2 خودش روشن و خاموش می‌شود. مک فقط یک بار برای نصب پروفایل VPN اجازه می‌گیرد.\nیک فیلد سادهٔ لوکیشن در صفحهٔ اصلی.\nآیکون برنامه رنگی را که انتخاب می‌کنید می‌گیرد.\nویندوز و مک: نمایش سرعت و پینگ با IKEv2 هم، و پیامی که می‌گوید برنامه پس از بستن پنجره روشن می‌ماند."
+  "en": "A living Earth on the home screen. It turns to your location, and a line of light flies there.\nA new app icon in all 24 colors.\nColors have their own sheet, so Settings is tidy.",
+  "fa": "کرهٔ زمین زنده در صفحهٔ اصلی؛ می‌چرخد و لوکیشن شما را نشان می‌دهد و خطی از نور به آنجا می‌رود.\nآیکون تازهٔ برنامه در هر ۲۴ رنگ.\nرنگ‌ها صفحهٔ جداگانه دارند و تنظیمات مرتب‌تر شده است."
 }

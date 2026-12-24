@@ -1,7 +1,7 @@
 {
   "name": "traverse-app",
   "productName": "Traverse",
-  "version": "2.10.1",
+  "version": "2.11.0",
   "private": true,
   "type": "module",
   "description": "Traverse client",
@@ -56,7 +56,7 @@
           ]
         }
       ],
-      "icon": "assets/icon.png",
+      "icon": "assets/icon-mac.png",
       "identity": "-",
       "hardenedRuntime": false,
       "category": "public.app-category.utilities"

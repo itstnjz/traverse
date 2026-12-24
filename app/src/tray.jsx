@@ -1,12 +1,13 @@
 // The window that opens from the tray icon.
 import { h, render } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
+import { MARK } from "./mark.js";
 import { readMetrics } from "./engine.js";
 const T = globalThis.traverse;
 const Stat = ({ a, v, u }) => <div><small>{a}</small><b dir="ltr">{v}<i> {u}</i></b></div>;
 const look = ({ lang, colors: c }) => ({ dir: lang === "fa" ? "rtl" : "ltr", lang, style: { "--page": c.page, "--card": c.card, "--ink": c.ink, "--mute": c.mute, "--accent": c.accent, "--deep": c.deep, "--on": c.on, "--glow": c.mid, "--rim": c.rim } });
 /** Says, when the window closes, that the VPN goes on. */
-const Bye = ({ d }) => <main {...look(d)} class="bye on" role="status"><div class="head"><svg class="tile" viewBox="0 0 34 34" aria-hidden="true"><path transform="translate(1 .5)" d="M1.5 5h9.4l-2.07 6.8H1.5zM14.2 5h7.2l-7 23H7.2zM24.7 5H31l-2.07 6.8h-6.3z" /></svg><div><h1>{d.words.bye}</h1><p class="addr">{d.words.state}: <span>{d.title}</span></p></div></div><p class="say">{d.words.stay}</p><div class="two"><button class="act" onClick={() => T.trayDo("hide")}>{d.words.okay}</button><button class="act soft" onClick={() => T.trayDo("quit")}>{d.words.quit}</button></div></main>;
+const Bye = ({ d }) => <main {...look(d)} class="bye on" role="status"><div class="head"><svg class="tile" viewBox="0 0 34 34" aria-hidden="true">{MARK.map((d) => <path key={d} transform="translate(1 .8)" d={d} />)}</svg><div><h1>{d.words.bye}</h1><p class="addr">{d.words.state}: <span>{d.title}</span></p></div></div><p class="say">{d.words.stay}</p><div class="two"><button class="act" onClick={() => T.trayDo("hide")}>{d.words.okay}</button><button class="act soft" onClick={() => T.trayDo("quit")}>{d.words.quit}</button></div></main>;
 function Card() {
   const [d, set] = useState(null), [m, setM] = useState({ up: 0, down: 0, ms: 0 }), last = useRef(null);
   useEffect(() => { T.onCard((x) => set(x)); T.trayReady(); addEventListener("keydown", (e) => e.key === "Escape" && T.trayDo("hide")); }, []);

@@ -1,3 +1,4 @@
+import { MARK } from "./mark.js";
 import { h, Fragment } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Spring, calm } from "./spring.js";
@@ -18,7 +19,7 @@ const S = {
   home: "M10.700 2.900 3.600 8.200A2.400 2.400 0 0 0 2.700 10.900l2.400 8.600A2.400 2.400 0 0 0 7.400 21.200h9.200a2.400 2.400 0 0 0 2.300-1.700l2.400-8.600a2.400 2.400 0 0 0-.9-2.700l-7.100-5.300a2.200 2.200 0 0 0-2.600 0Z", gear: "M10 2h4l.6 2.800 2 .9 2.500-1.500 2.800 2.800-1.500 2.400.9 2.100 2.700.5v4l-2.700.6-.9 2 1.500 2.500-2.800 2.800-2.500-1.500-2 .9L14 26h-4l-.6-2.700-2-.9-2.500 1.500-2.800-2.800 1.500-2.500-.9-2L0 16v-4l2.700-.5.9-2.100L2.100 7l2.800-2.800 2.500 1.500 2-.9Z", speed: "M13.700 1.900 4.300 12.800c-.6.700-.1 1.800.8 1.800h5.100l-1.100 7c-.2 1 1.100 1.600 1.800.8l8.900-11.200c.6-.7.1-1.800-.8-1.800h-4.800l1.300-6.700c.2-1-1.100-1.600-1.800-.8Z",
 };
 const Solid = ({ n }) => <svg class="so" viewBox={n === "gear" ? "0 1 24 26" : "0 0 24 24"} aria-hidden="true"><path d={S[n]} />{n === "home" && <path class="cut" d="M8 12.600a5.800 5.800 0 0 1 8 0M10 15.200a2.900 2.900 0 0 1 4 0" />}{n === "gear" && <circle class="hole" cx="12" cy="14" r="4" />}</svg>;
-export const Mark = () => <svg class="m" viewBox="0 0 32 32" aria-hidden="true"><path d="M1.500 5h9.400l-2.070 6.800H1.500zM14.200 5h7.200l-7 23H7.200zM24.700 5H31l-2.070 6.800h-6.300z" /></svg>;
+export const Mark = () => <svg class="m" viewBox="0 0 32 32" aria-hidden="true">{MARK.map((d) => <path key={d} d={d} />)}</svg>;
 export const Logo = () => <div class="logo" dir="ltr" role="img" aria-label="Traverse by Accountor"><Mark /><b>Traverse</b><small>by Accountor</small></div>;
 
 /* A number that glides to its next value without re-rendering the page. */

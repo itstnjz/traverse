@@ -1,6 +1,6 @@
 import { h, Fragment } from "preact";
 import { useState, useEffect } from "preact/hooks";
-import { t, N } from "./i18n.js";
+import { t, N, lang } from "./i18n.js";
 import { I, Seg, Sheet } from "./ui.jsx";
 import { DNS, LOCAL_DNS, dnsAddress, parseLink, countryOf, site } from "./engine.js";
 import { bridge } from "./bridge.js";
@@ -117,11 +117,14 @@ export function OvpnSheet({ s, close, toast }) {
 export const DataNote = () => <div class="note"><p>{t("On this phone: Traverse keeps your subscription link, settings and speed tests. It has no ads and no tracking, and sends no reports about you.")}</p><p>{t("Your provider: the server you connect to counts how much data you use, for your plan. Like any VPN, it can see which addresses you connect to, but not what is inside encrypted pages.")}</p><p>{t("Speed tests use Cloudflare, which sees your IP address during a test.")}</p></div>;
 export const DataSheet = ({ open, close }) => <Sheet open={open} close={close} title={t("Your data")}><DataNote /></Sheet>;
 
-/** A small picture of the app in the colors of one palette. */
-const Swatch = ({ p, dark, on, set }) => { const c = colors(p, dark); return <button class="swatch" aria-pressed={on} onClick={set}><span class="pic" style={{ background: c.page }}><svg viewBox="0 0 80 64" aria-hidden="true"><circle cx="40" cy="46" r="44" fill={c.back} opacity=".55" /><circle cx="40" cy="46" r="31" fill={c.mid} opacity=".8" /><circle cx="40" cy="46" r="21" fill={c.rim} opacity=".75" /><path d="M0 46h80v18H0z" fill={c.card} /><circle cx="40" cy="46" r="12" fill={c.card} /><path d="M40 40.500v5M43.800 42.700a5.400 5.400 0 1 1-7.600 0" fill="none" stroke={c.accent} stroke-width="1.800" stroke-linecap="round" /></svg>{on && <span class="tick" style={{ background: c.deep, color: c.on }}><I n="check" /></span>}</span><span class="small one">{t(p.n)}</span></button>; };
-/** Light and dark palettes, each in its own section. */
-export function Looks({ mode, pick, dark, choose, auto }) {
-  const shown = (d) => mode === "auto" || dark === d;
-  const part = (list, d, name, note) => <section class="card look"><h3>{t(name)}</h3>{mode === "auto" && <p class="mute small">{t(note)}</p>}<div class="swatches">{list.map((p) => <Swatch key={p.k} p={p} dark={d} on={shown(d) && pick[d ? "dark" : "light"] === p.k} set={() => choose(p.k, d)} />)}</div></section>;
-  return <><h2 class="part">{t("Colors")}</h2>{part(LIGHT, false, "Light colors", "Used in the day")}{part(DARK, true, "Dark colors", "Used at night")}<div class="card list"><Toggle v={mode === "auto"} set={auto} a={t("Follow my device")} b={t("Your light colors by day and your dark colors at night")} /></div></>;
+/** A small picture of the home screen in the colors of one palette: the edge of the planet and the button. */
+const Swatch = ({ p, dark, on, set }) => { const c = colors(p, dark), g = "g" + p.k; return <button class="swatch" aria-pressed={on} onClick={set}><span class="pic"><svg viewBox="0 0 80 72" aria-hidden="true"><defs><linearGradient id={g} x1="0" y1="0" x2="0" y2="1"><stop stop-color={dark ? c.page : c.back} /><stop offset="1" stop-color={dark ? c.back : c.rim} /></linearGradient><radialGradient id={g + "r"} cx=".5" cy=".5" r=".5"><stop offset=".78" stop-color={dark ? c.page : c.accent} /><stop offset=".97" stop-color={c.mid} /><stop offset="1" stop-color={c.rim} /></radialGradient></defs><path fill={`url(#${g})`} d="M0 0h80v72H0z" /><circle cx="40" cy="68" r="47" fill={c.accent} opacity=".18" /><circle cx="40" cy="68" r="42" fill={`url(#${g}r)`} /><path d="M0 54h80v18H0z" fill={c.card} /><circle cx="40" cy="54" r="12.500" fill={c.card} /><path d="M40 48v5.500M44 50.300a5.800 5.800 0 1 1-8 0" fill="none" stroke={c.accent} stroke-width="2" stroke-linecap="round" /></svg>{on && <span class="tick" style={{ background: c.deep, color: c.on }}><I n="check" /></span>}</span><span class="small one">{t(p.n)}</span></button>; };
+/** One line in the settings, with the colors in use. */
+export const LooksRow = ({ dark, pick, mode, go }) => { const p = (dark ? DARK : LIGHT).find((x) => x.k === pick[dark ? "dark" : "light"]) || LIGHT[0], c = colors(p, dark); return <button class="row" onClick={go} aria-haspopup="dialog"><span class="ri dots" style={{ background: `linear-gradient(135deg,${c.accent},${c.mid} 55%,${c.back})` }} /><span class="grow"><span class="b">{t("Colors")}</span><br /><span class="mute small one">{t(p.n)}{mode === "auto" ? (lang === "fa" ? "، " : ", ") + t("follows my device") : ""}</span></span><I n="next" c="chev" /></button>; };
+/** All palettes, light and dark apart, in one sheet. A tap shows the colors at once, behind the sheet. */
+export function LooksSheet({ open, close, mode, pick, dark, choose, auto }) {
+  const [tab, setTab] = useState(dark ? "d" : "l"), d = tab === "d"; useEffect(() => { if (open) setTab(dark ? "d" : "l"); }, [open]);
+  return <Sheet open={open} close={close} title={t("Colors")} c="tall"><Seg label={t("Colors")} list={[["l", t("Light colors")], ["d", t("Dark colors")]]} on={tab} set={setTab} />
+    <div class="swatches" key={tab}>{(d ? DARK : LIGHT).map((p) => <Swatch key={p.k} p={p} dark={d} on={(mode === "auto" || dark === d) && pick[d ? "dark" : "light"] === p.k} set={() => choose(p.k, d)} />)}</div>
+    <div class="card list" style="margin-top:18px"><Toggle v={mode === "auto"} set={(v) => { auto(v); }} a={t("Follow my device")} b={t("Your light colors by day and your dark colors at night")} /></div></Sheet>;
 }
