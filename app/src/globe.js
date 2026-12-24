@@ -154,7 +154,7 @@ export function startGlobe(canvas, onPin = () => {}) {
     if (state === "on" && to && (!land || land.k > 0.42)) { if (head < 1) head = Math.min(1, head + dt / (0.75 + far * 0.5)); if (head > 0.86 || !far) pin.to = 1; }
     if (far > 0.03 && head > 0) { base(line); const e = 1 - Math.pow(1 - head, 2.4); one(line, { uHead: head >= 1 ? 1.02 : e, uH: Math.min(0.55, 0.14 + far * 0.24), uW: 9.5 * k, uA: Math.min(1, life.x * 1.4) }); gl.bindVertexArray(vL); gl.drawArrays(gl.TRIANGLE_STRIP, 0, (N + 1) * 2); }
     if (to && pin.x > 0.004) { const mx = T[0] * cam[1] - T[2] * cam[0], mz = T[0] * cam[0] + T[2] * cam[1], y = T[1] * cam[3] - mz * cam[2], zz = T[1] * cam[2] + mz * cam[3]; onPin((cx + mx * R) / k, (H - cy - y * R) / k, zz > 0.05 ? pin.x : 0); } else onPin(0, 0, 0);
-    const still = state !== "on" && state !== "connecting" ? !move || (Math.abs(turn.x) < 0.02 && idle) : !move && idle; if (!still) wake(); else last = 0;
+    const still = idle && (!move || (state !== "on" && state !== "connecting" && Math.abs(turn.x) < 0.02)); if (!still) wake(); else last = 0;
   };
   let rest = { lon: 0, t: 0 };
   const wake = () => { if (!raf && !dead && shown && !document.hidden) raf = requestAnimationFrame(frame); }, tint = () => { pick(state).forEach((x, i) => (col[i].to = x)); wake(); };
