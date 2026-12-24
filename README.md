@@ -97,7 +97,7 @@ Hysteria2 uses the server's own certificate. Apps check it by its fingerprint, w
 Choose **Free address** for a location on the Cloudflare page. No account, domain or open port is needed. Know the limits first:
 
 - **Terms.** Section 2.2.1 of Cloudflare's terms does not allow using its services to provide a VPN or similar proxy. A tunnel or account can be stopped. Keep a direct connection as well.
-- **The address is temporary.** It survives panel restarts, but changes when the server reboots or cloudflared restarts. The main server's address is also in every subscription link, so users then need a new link. Other locations' addresses reach users with their next update.
+- **The address is temporary.** It survives panel restarts, but changes when the server reboots or cloudflared restarts. The main server's address is also in subscription links, unless you use the permanent link: **Settings → Subscriptions → Permanent link**. It uses the server's own IP (or your domain) with a free Let's Encrypt certificate that renews itself, and needs port 80 open. Traverse apps from 2.8 find a changed address by themselves. Other locations' addresses reach users with their next update.
 - **200 requests at a time**, with no uptime promise.
 
 A tunnel on your own domain removes the last two limits, not the first. Point its hostname to `http://localhost:30080`.
