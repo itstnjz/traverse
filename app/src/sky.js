@@ -1,6 +1,6 @@
 // The sky behind the connect button: domes of light that rise when connected. One small shader for all of it.
 import { Spring, calm } from "./spring.js";
-import { isDark } from "./theme.js";
+import { isDark, sky as tones } from "./theme.js";
 const V = "attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}";
 const F = `precision highp float;uniform vec2 uO;uniform float uS,uT,uOpen,uSeek,uPush,uAA;uniform vec3 uBack,uDeep,uRim,uPage;
 float n(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}
@@ -24,7 +24,7 @@ const COLORS = {
 for (const t in COLORS) for (const s in COLORS[t]) COLORS[t][s] = COLORS[t][s].map(hex).flat();
 
 export function startSky(canvas) {
-  const pick = (s) => COLORS[isDark() ? "dark" : "light"][s === "on" || s === "connecting" ? "on" : s];
+  const memo = {}, own = (l) => (memo[l.join()] ||= l.map(hex).flat()), pick = (s) => { const k = s === "on" || s === "connecting" ? "on" : s, p = tones(); return p ? own(p[k]) : COLORS[isDark() ? "dark" : "light"][k]; };
   const gl = canvas.getContext("webgl", { alpha: false, antialias: false, powerPreference: "low-power" });
   if (!gl) { // no graphics acceleration: the same picture, standing still
     let s = "off", at = "50% 100%"; const css = (c, i) => `rgb(${c.slice(i * 3, i * 3 + 3).map((x) => Math.round(x * 255))})`, draw = () => { const c = pick(s); canvas.style.background = `radial-gradient(circle at ${at}, ${css(c, 1)}, ${css(c, 2)} 150px, ${css(c, 1)} 152px, ${css(c, 0)} 270px, ${css(c, 3)} 520px)`; };

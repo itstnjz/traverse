@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/root" android:layout_width="match_parent" android:layout_height="178dp">
+    <ImageView android:id="@+id/fill" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitXY" android:src="@drawable/note_fill" />
+    <ImageView android:id="@+id/glow" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitXY" android:src="@drawable/note_glow" />
+    <ImageView android:id="@+id/line" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitXY" android:src="@drawable/note_line" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:paddingStart="16dp" android:paddingEnd="16dp" android:paddingTop="13dp" android:paddingBottom="13dp">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="40dp" android:gravity="center_vertical" android:orientation="horizontal">
+            <ImageView android:id="@+id/flag" android:layout_width="38dp" android:layout_height="38dp" android:layout_marginEnd="11dp" />
+            <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+                <TextView android:id="@+id/title" style="@style/Note.Title" />
+                <TextView android:id="@+id/addr" style="@style/Note.Text" />
+            </LinearLayout>
+        </LinearLayout>
+        <LinearLayout android:id="@+id/stats" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:gravity="center_vertical" android:orientation="horizontal">
+            <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+                <TextView android:id="@+id/down_k" style="@style/Note.Key" />
+                <TextView android:id="@+id/down" style="@style/Note.Value" />
+            </LinearLayout>
+            <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+                <TextView android:id="@+id/up_k" style="@style/Note.Key" />
+                <TextView android:id="@+id/up" style="@style/Note.Value" />
+            </LinearLayout>
+            <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+                <TextView android:id="@+id/ping_k" style="@style/Note.Key" />
+                <TextView android:id="@+id/ping" style="@style/Note.Value" />
+            </LinearLayout>
+        </LinearLayout>
+        <FrameLayout android:id="@+id/act" android:layout_width="match_parent" android:layout_height="42dp">
+            <ImageView android:id="@+id/act_fill" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitXY" android:src="@drawable/note_fill" />
+            <TextView android:id="@+id/act_text" android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center" android:textSize="14sp" android:textStyle="bold" android:maxLines="1" />
+        </FrameLayout>
+    </LinearLayout>
+</FrameLayout>

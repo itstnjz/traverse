@@ -78,4 +78,38 @@ public class UpdateTest {
         if (pin != null) Pin.apply(h, pin);
         try { return h.getResponseCode(); } catch (javax.net.ssl.SSLException e) { return 0; } finally { h.disconnect(); }
     }
+
+    /** The notification appears, disappears when switched off while the VPN goes on, and comes back. */
+    @Test
+    public void card() throws Exception {
+        i().startActivitySync(new Intent(c(), MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        i().getUiAutomation().executeShellCommand("appops set " + c().getPackageName() + " ACTIVATE_VPN allow").close();
+        Thread.sleep(1500);
+        android.net.VpnService.prepare(c());
+        String card = new String(android.util.Base64.decode(InstrumentationRegistry.getArguments().getString("card"), 0), "UTF-8");
+        Card.set(c(), card);
+        TunnelService.config = "{\"log\":{\"loglevel\":\"warning\"},\"inbounds\":[{\"tag\":\"tun\",\"port\":0,\"protocol\":\"tun\",\"settings\":{\"name\":\"xray0\",\"mtu\":9000}}],\"outbounds\":[{\"protocol\":\"freedom\"}]}";
+        androidx.core.content.ContextCompat.startForegroundService(c(), new Intent(c(), TunnelService.class).setAction(TunnelService.START));
+        for (int n = 0; n < 60 && !TunnelService.running; n++) Thread.sleep(250);
+        assertTrue(TunnelService.running);
+        android.app.NotificationManager m = c().getSystemService(android.app.NotificationManager.class);
+        Card.set(c(), card.replace("\"note\":true", "\"note\":false"));
+        TunnelService.self.note();
+        i().getUiAutomation().performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME);
+        Thread.sleep(75000); // longer than the minute after which Android ends idle services
+        assertEquals(0, m.getActiveNotifications().length);
+        assertTrue("the VPN ended without its notification", TunnelService.running);
+        say("hidden for 75 s in the background, VPN still on");
+        Card.set(c(), card);
+        Card.down = 80.3; Card.up = 42.4;
+        TunnelService.self.note();
+        Thread.sleep(1500);
+        assertEquals(1, m.getActiveNotifications().length);
+        say("SHOW");
+        Thread.sleep(14000);
+        c().startService(new Intent(c(), TunnelService.class).setAction(TunnelService.STOP));
+        Thread.sleep(3000);
+        assertFalse(TunnelService.running);
+        assertEquals(0, m.getActiveNotifications().length);
+    }
 }

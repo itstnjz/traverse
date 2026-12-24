@@ -1,6 +1,6 @@
 name: Real updates
 on:
-  push: { branches: [main, updates], paths: ["app/electron/update.cjs", "app/test/update-real.mjs", "app/test/update-android.sh", "app/android/app/src/**/Up*", "app/android/app/src/**/Geo*", "app/android/app/src/**/Pin*", ".github/workflows/updates.yml"] }
+  push: { branches: [main, updates, style], paths: ["app/electron/update.cjs", "app/test/update-real.mjs", "app/test/update-android.sh", "app/android/app/src/**/Up*", "app/android/app/src/**/Geo*", "app/android/app/src/**/Pin*", "app/android/app/src/**/Card*", "app/android/app/src/**/note_*", ".github/workflows/updates.yml"] }
   workflow_dispatch:
 permissions: { contents: read }
 env: { XRAY: v26.10.31 }

@@ -1,7 +1,7 @@
 // The person's IP address, the fake location and updates of the app.
 import { h, Fragment } from "preact";
 import { useEffect, useState } from "preact/hooks";
-import { t, N, lang, country, city, placeName } from "./i18n.js";
+import { t, N, lang, country, city, placeName, size, mbps } from "./i18n.js";
 import { I, Sheet } from "./ui.jsx";
 import { Toggle } from "./settings.jsx";
 import { bridge } from "./bridge.js";
@@ -10,7 +10,7 @@ import { GEO } from "./geo.js";
 /** What Cloudflare's trace page says about a connection: its address and country. */
 export const readTrace = (s) => { const g = (k) => (String(s).match(new RegExp("^" + k + "=(.+)$", "m")) || [])[1]?.trim(), ip = g("ip"), c = g("loc"); return ip && /^[\da-fA-F.:]{3,45}$/.test(ip) ? { ip, c: /^[A-Z]{2}$/.test(c || "") && c !== "XX" ? c : "" } : null; };
 export function IpPill({ ip, fake, tap }) {
-  return <button class={"ip" + (ip ? "" : " wait")} onClick={tap} disabled={!ip} aria-label={ip ? t("Your IP address") + " " + ip.ip : t("Your IP address")}>{ip?.c && <img src={`flags/${ip.c}.svg`} alt={country(ip.c)} />}<span class="mute">IP</span><b class="ltr">{ip ? ip.ip : "…"}</b>{fake && <span class="pin" title={t("Fake location")}><I n="pin" />{placeName(fake)}</span>}</button>;
+  return <button class={"ip" + (ip ? "" : " wait")} onClick={tap} aria-haspopup="dialog" aria-label={t("Connection details") + (ip ? ", " + ip.ip : "")}>{ip?.c && <img src={`flags/${ip.c}.svg`} alt={country(ip.c)} />}<span class="mute">IP</span><b class="ltr">{ip ? ip.ip : "…"}</b>{fake && <span class="pin" title={t("Fake location")}><I n="pin" />{placeName(fake)}</span>}<I n="next" c={lang === "fa" ? "flip" : ""} /></button>;
 }
 
 const plain = (s) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase(), TABLE = {};
@@ -55,4 +55,15 @@ export function UpdateSheet({ open, close, u, check, on, toast }) {
       : <button class="btn soft" style="margin-top:16px" disabled={busy} onClick={() => look()}>{busy ? t("Checking") : t("Check for updates")}</button>}
     <div class="card list" style="margin-top:14px"><Toggle v={u.auto} set={(v) => look(v)} a={t("Update by itself")} b={bridge.platform === "win32" || bridge.platform === "darwin" ? t("Downloads new versions and installs them when you close Traverse") : t("Downloads new versions over Wi-Fi and installs them while the VPN is off")} /></div>
   </Sheet>;
+}
+
+const span = (s) => { const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60; return h ? t("{0} h {1} min", N(h), N(m)) : m ? t("{0} min", N(m)) : t("{0} s", N(Math.floor(s))); };
+/** Everything about the current connection, opened from the IP address. */
+export function DetailsSheet({ open, close, st, ip, place, proto, route, host, since, stat, native, toast }) {
+  const [, tick] = useState(0); useEffect(() => { if (!open || st !== "on") return; const i = setInterval(() => tick(Date.now()), 1000); return () => clearInterval(i); }, [open, st]);
+  const on = st === "on", put = async (x) => { try { await navigator.clipboard.writeText(x); toast(t("Copied")); } catch {} };
+  const rows = [["IP address", ip?.ip, 1], ["Country of this IP", ip?.c && country(ip.c)], ...(on ? [["Location", place && placeName(place)], ["Protocol", proto, 1], ["Route", route], ["Server", host, 1], ["Connected for", span((Date.now() - since) / 1000)], ["Ping", stat.ms > 0 && N(stat.ms) + " ms", 1], ...(native ? [] : [["Downloaded", size(stat.td || 0), 1], ["Uploaded", size(stat.tu || 0), 1], ["Speed now", `↓ ${mbps(stat.down)}  ↑ ${mbps(stat.up)} Mbps`, 1]])] : [])].filter(([, v]) => v);
+  return <Sheet open={open} close={close} title={t("Connection details")}><div class={"safe" + (on ? " on" : "")}><I n={on ? "check" : "lock"} /><span class="grow"><b>{t(on ? "Your connection is protected" : "You are not protected")}</b><br /><span class="small">{t(on ? "Websites see the address of the VPN server." : "Websites see your real address.")}</span></span></div>
+    <dl class="facts">{rows.map(([k, v, l]) => <div key={k}><dt>{t(k)}</dt><dd class={l ? "ltr" : ""}>{v}</dd></div>)}</dl>
+    {ip && <button class="btn soft" onClick={() => put(ip.ip)}><I n="copy" />{t("Copy the IP address")}</button>}</Sheet>;
 }

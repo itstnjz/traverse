@@ -1,9 +1,6 @@
 package ac.accountor.traverse;
 
 import android.app.Notification;
-import android.app.NotificationChannel;
-import android.app.NotificationManager;
-import android.app.PendingIntent;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
@@ -14,7 +11,6 @@ import android.net.NetworkRequest;
 import android.net.VpnService;
 import android.os.Build;
 import android.os.ParcelFileDescriptor;
-import androidx.core.app.NotificationCompat;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import libv2ray.CoreCallbackHandler;
@@ -57,19 +53,58 @@ public class TunnelService extends VpnService {
     }
 
     private void show() {
-        NotificationManager m = getSystemService(NotificationManager.class);
-        if (Build.VERSION.SDK_INT >= 26) {
-            NotificationChannel c = new NotificationChannel("vpn", "VPN", NotificationManager.IMPORTANCE_LOW);
-            c.setShowBadge(false);
-            m.createNotificationChannel(c);
-        }
-        int f = PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT;
-        PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), f);
-        PendingIntent stop = PendingIntent.getService(this, 1, new Intent(this, TunnelService.class).setAction(STOP), f);
-        Notification n = new NotificationCompat.Builder(this, "vpn").setSmallIcon(R.drawable.ic_stat).setContentTitle("Traverse").setContentText(title)
-            .setOngoing(true).setShowWhen(false).setContentIntent(open).addAction(0, getString(R.string.disconnect), stop).build();
+        Notification n = Card.build(this, true, title);
         if (Build.VERSION.SDK_INT >= 34) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
         else startForeground(1, n);
+    }
+
+    /**
+     * Follows the person's choice. Without a notification the VPN simply goes on: Android itself keeps an app alive whose VPN
+     * is in use.
+     */
+    void note() {
+        if (!running) return;
+        if (Card.wanted(this)) { show(); count(); } else { quiet(); stopForeground(STOP_FOREGROUND_REMOVE); }
+    }
+
+    static volatile TunnelService self;
+    private java.util.concurrent.ScheduledExecutorService clock;
+    private long was = 0, lastUp, lastDown;
+
+    /** Speeds for the notification, only while the screen is on. */
+    private synchronized void count() {
+        if (clock != null) return;
+        clock = Executors.newSingleThreadScheduledExecutor();
+        was = 0;
+        clock.scheduleWithFixedDelay(() -> {
+            try {
+                if (!running || !getSystemService(android.os.PowerManager.class).isInteractive()) { was = 0; return; }
+                org.json.JSONObject m = new org.json.JSONObject(VpnPlugin.vars()), o = m.getJSONObject("stats").getJSONObject("outbound"), q = m.optJSONObject("observatory");
+                long up = 0, down = 0, now = android.os.SystemClock.elapsedRealtime(), best = 0;
+                for (java.util.Iterator<String> i = o.keys(); i.hasNext(); ) {
+                    String k = i.next();
+                    if (k.startsWith("px-") || k.startsWith("bk-")) { up += o.getJSONObject(k).optLong("uplink"); down += o.getJSONObject(k).optLong("downlink"); }
+                }
+                if (q != null) for (java.util.Iterator<String> i = q.keys(); i.hasNext(); ) {
+                    org.json.JSONObject x = q.getJSONObject(i.next());
+                    long d = x.optBoolean("alive") ? x.optLong("delay") : 0;
+                    if (d > 0 && (best == 0 || d < best)) best = d;
+                }
+                if (best > 0) Card.ping = best;
+                if (was > 0 && now > was) {
+                    Card.up = Math.max(0, up - lastUp) * 8 / 1000.0 / (now - was);
+                    Card.down = Math.max(0, down - lastDown) * 8 / 1000.0 / (now - was);
+                    if (running && Card.wanted(this)) Card.post(this, true, title);
+                }
+                was = now; lastUp = up; lastDown = down;
+            } catch (Exception ignored) { }
+        }, 0, 2, java.util.concurrent.TimeUnit.SECONDS);
+    }
+
+    private synchronized void quiet() {
+        if (clock != null) clock.shutdownNow();
+        clock = null;
+        Card.up = Card.down = 0;
     }
 
     private void begin() {
@@ -102,6 +137,8 @@ public class TunnelService extends VpnService {
             follow();
             running = true;
             since = System.currentTimeMillis();
+            self = this;
+            note();
             tell(true, null);
         } catch (Exception e) {
             end(e.getMessage() == null ? e.toString() : e.getMessage());
@@ -143,6 +180,8 @@ public class TunnelService extends VpnService {
             network = null;
         }
         running = false;
+        self = null;
+        quiet();
         stopForeground(STOP_FOREGROUND_REMOVE);
         stopSelf();
         tell(false, error);

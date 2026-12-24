@@ -59,6 +59,36 @@ public class VpnPlugin extends Plugin {
         };
     }
 
+    // ---- notification ----
+
+    static volatile Runnable act;
+
+    /** What the notification shows, and whether there should be one. */
+    @PluginMethod
+    public void note(PluginCall call) {
+        try {
+            Card.set(getContext(), call.getString("card", "{}"));
+            act = () -> notifyListeners("act", new JSObject().put("a", "toggle"));
+            TunnelService s = TunnelService.self;
+            if (s != null) s.note();
+            else if (!TunnelService.running) { // IKEv2 runs inside Android, without a service of this app
+                boolean on = "on".equals(Card.data.optString("st"));
+                if (on && Card.wanted(getContext())) Card.post(getContext(), false, "");
+                else if (!"connecting".equals(Card.data.optString("st"))) getContext().getSystemService(android.app.NotificationManager.class).cancel(1);
+            }
+            call.resolve();
+        } catch (Exception e) {
+            call.reject(String.valueOf(e.getMessage()));
+        }
+    }
+
+    static String vars() throws Exception {
+        HttpURLConnection c = (HttpURLConnection) new URL("http://127.0.0.1:" + metricsPort + "/debug/vars").openConnection();
+        c.setConnectTimeout(1500);
+        c.setReadTimeout(1500);
+        return read(c.getInputStream(), 1 << 20);
+    }
+
     // ---- updates ----
 
     private JSObject update() {
@@ -393,7 +423,7 @@ public class VpnPlugin extends Plugin {
 
     @PluginMethod
     public void start(PluginCall call) {
-        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(getContext(), Manifest.permission.POST_NOTIFICATIONS) != 0)
+        if (Build.VERSION.SDK_INT >= 33 && Card.wanted(getContext()) && ContextCompat.checkSelfPermission(getContext(), Manifest.permission.POST_NOTIFICATIONS) != 0)
             getActivity().requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS}, 7);
         Intent ask = VpnService.prepare(getContext());
         if (ask != null) startActivityForResult(call, ask, "allowed");
@@ -462,10 +492,7 @@ public class VpnPlugin extends Plugin {
     public void metrics(PluginCall call) {
         pool.execute(() -> {
             try {
-                HttpURLConnection c = (HttpURLConnection) new URL("http://127.0.0.1:" + metricsPort + "/debug/vars").openConnection();
-                c.setConnectTimeout(1500);
-                c.setReadTimeout(1500);
-                call.resolve(new JSObject().put("result", read(c.getInputStream(), 1 << 20)));
+                call.resolve(new JSObject().put("result", vars()));
             } catch (Exception e) {
                 call.reject("not ready");
             }

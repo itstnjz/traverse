@@ -5,6 +5,7 @@ import { startDial } from "./dial.js";
 import { runTest } from "./speedtest.js";
 import { t, N, mbps, load, save, loc, lang } from "./i18n.js";
 const P = {
+  copy: "M9 9h11v11H9zM5 15H4V4h11v1", brush: "M12 3a9 9 0 1 0 0 18c1.600 0 2-1 1.500-2.100-.6-1.400.2-2.900 1.900-2.900H18a3 3 0 0 0 3-3.200C20.700 7 16.800 3 12 3ZM7.500 12h.01M10 7.800h.01M14.500 7.800h.01", bell: "M6 16.500V11a6 6 0 1 1 12 0v5.500l1.500 2h-15ZM10 21h4",
   pin: "M12 21.500c4-4.300 7-7.800 7-11.500a7 7 0 1 0-14 0c0 3.700 3 7.200 7 11.500ZM12 12.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5Z", get: "M12 4v11M7 10.500l5 5 5-5M5 20h14",
   bolt: "M13 2.500 4.500 13.500H11l-1 8 8.500-11H12z", globe2: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM3.300 9.500h17.400M3.300 14.500h17.400M12 3c2.300 2.500 3.400 5.500 3.400 9S14.300 18.500 12 21c-2.300-2.500-3.400-5.500-3.400-9S9.700 5.500 12 3Z", grid: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z",
   power: "M12 3.200v8.600M17.800 6.400a8.200 8.200 0 1 1-11.600 0", next: "m9 5 7 7-7 7", back: "M20 12H5M11 5.500 4.500 12l6.500 6.500", refresh: "M20 12a8 8 0 1 1-2.500-5.800M20 4v4.500h-4.500", check: "m5 12.500 4.500 4.500L19 7.500", x: "M6 6l12 12M18 6 6 18", down: "M17.500 6.500 7 17M7 8.500V17h8.500", up: "M6.500 17.500 17 7M8.500 7H17v8.500",
@@ -29,9 +30,9 @@ export function Num({ v, f }) {
 export const Tabs = ({ list, on, set }) => <nav aria-label={t("Menu")}>{list.map(([i, l], k) => <button key={i} class={"t-" + i} aria-label={t(l)} aria-current={on === k ? "page" : undefined} onClick={() => set(k)}><span class="k"><Solid n={i} /></span><span class="l">{t(l)}</span></button>)}</nav>;
 export const Seg = ({ list, on, set, label }) => { const k = Math.max(0, list.findIndex((x) => x[0] === on)); return <div class="seg" role="group" aria-label={label} style={{ "--n": list.length }}><i style={{ transform: `translateX(${k * 100 * (lang === "fa" ? -1 : 1)}%)` }} />{list.map(([v, n]) => <button type="button" key={v} aria-pressed={on === v} onClick={() => set(v)}>{n}</button>)}</div>; };
 export const LangSeg = ({ set }) => <Seg label={t("Language")} list={[["en", "English"], ["fa", "فارسی"]]} on={lang} set={set} />;
-export function Sheet({ open, close, title, children }) {
+export function Sheet({ open, close, title, children, c = "" }) {
   useEffect(() => { if (!open) return; const k = (e) => e.key === "Escape" && close(); addEventListener("keydown", k); return () => removeEventListener("keydown", k); }, [open]);
-  return <><div class={"veil" + (open ? " on" : "")} onClick={close} /><div class={"sheet" + (open ? " on" : "")} role="dialog" aria-hidden={!open} aria-label={title}><h2 class="h2">{title}</h2>{children}</div></>;
+  return <><div class={"veil" + (open ? " on" : "")} onClick={close} /><div class={"sheet " + c + (open ? " on" : "")} role="dialog" aria-hidden={!open} aria-label={title}><h2 class="h2">{title}</h2>{children}</div></>;
 }
 
 const Tile = ({ c, i, l, v, f, u, now }) => <div class={"tile " + c + (now ? " now" : "") + (v === null ? " idle" : "")}><I n={i} /><span>{t(l)}</span><b>{v === null ? "–" : typeof v === "string" ? <span class="ltr one">{v}</span> : <><Num v={v} f={f} /> <small>{t(u)}</small></>}</b></div>;

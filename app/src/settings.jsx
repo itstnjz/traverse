@@ -4,6 +4,7 @@ import { t, N } from "./i18n.js";
 import { I, Seg, Sheet } from "./ui.jsx";
 import { DNS, LOCAL_DNS, dnsAddress, parseLink, countryOf, site } from "./engine.js";
 import { bridge } from "./bridge.js";
+import { LIGHT, DARK, colors } from "./palettes.js";
 
 export const Toggle = ({ v, set, a, b }) => <button class="sw" role="switch" aria-checked={!!v} onClick={() => set(!v)}><span class="grow"><span class="b">{a}</span>{b && <><br /><span class="mute small">{b}</span></>}</span><span class="k" /></button>;
 const Radios = ({ list, on, set }) => <div class="radios">{list.map(([v, n, note]) => <button key={v} class="rad" aria-pressed={on === v} onClick={() => set(v)}><i /><span class="grow"><span class="b">{n}</span>{note && <><br /><span class="mute small">{note}</span></>}</span></button>)}</div>;
@@ -115,3 +116,12 @@ export function OvpnSheet({ s, close, toast }) {
 /** What happens to people's data. Apple wants VPN apps to say this before they are used, and it is only fair. */
 export const DataNote = () => <div class="note"><p>{t("On this phone: Traverse keeps your subscription link, settings and speed tests. It has no ads and no tracking, and sends no reports about you.")}</p><p>{t("Your provider: the server you connect to counts how much data you use, for your plan. Like any VPN, it can see which addresses you connect to, but not what is inside encrypted pages.")}</p><p>{t("Speed tests use Cloudflare, which sees your IP address during a test.")}</p></div>;
 export const DataSheet = ({ open, close }) => <Sheet open={open} close={close} title={t("Your data")}><DataNote /></Sheet>;
+
+/** A small picture of the app in the colors of one palette. */
+const Swatch = ({ p, dark, on, set }) => { const c = colors(p, dark); return <button class="swatch" aria-pressed={on} onClick={set}><span class="pic" style={{ background: c.page }}><svg viewBox="0 0 80 64" aria-hidden="true"><circle cx="40" cy="46" r="44" fill={c.back} opacity=".55" /><circle cx="40" cy="46" r="31" fill={c.mid} opacity=".8" /><circle cx="40" cy="46" r="21" fill={c.rim} opacity=".75" /><path d="M0 46h80v18H0z" fill={c.card} /><circle cx="40" cy="46" r="12" fill={c.card} /><path d="M40 40.500v5M43.800 42.700a5.400 5.400 0 1 1-7.600 0" fill="none" stroke={c.accent} stroke-width="1.800" stroke-linecap="round" /></svg>{on && <span class="tick" style={{ background: c.deep, color: c.on }}><I n="check" /></span>}</span><span class="small one">{t(p.n)}</span></button>; };
+/** Light and dark palettes, each in its own section. */
+export function Looks({ mode, pick, dark, choose, auto }) {
+  const shown = (d) => mode === "auto" || dark === d;
+  const part = (list, d, name, note) => <section class="card look"><h3>{t(name)}</h3>{mode === "auto" && <p class="mute small">{t(note)}</p>}<div class="swatches">{list.map((p) => <Swatch key={p.k} p={p} dark={d} on={shown(d) && pick[d ? "dark" : "light"] === p.k} set={() => choose(p.k, d)} />)}</div></section>;
+  return <><h2 class="part">{t("Colors")}</h2>{part(LIGHT, false, "Light colors", "Used in the day")}{part(DARK, true, "Dark colors", "Used at night")}<div class="card list"><Toggle v={mode === "auto"} set={auto} a={t("Follow my device")} b={t("Your light colors by day and your dark colors at night")} /></div></>;
+}
