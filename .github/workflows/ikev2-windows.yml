@@ -1,5 +1,7 @@
 name: IKEv2 on Windows
-on: { workflow_dispatch: {} }
+on:
+  push: { branches: [style], paths: ["app/electron/native.cjs", "app/test/ikev2-win.mjs"] }
+  workflow_dispatch:
 permissions: { contents: read }
 jobs:
   windows:

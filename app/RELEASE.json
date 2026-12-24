@@ -1,4 +1,4 @@
 {
-  "en": "24 color palettes in Settings.\nTap your IP address to see the details of the connection.\nTap a location on the home screen to search all of them.\nWindows and Mac: a small window at the tray icon.\nAndroid: speed and a disconnect button in the notification.",
-  "fa": "۲۴ پالت رنگ در تنظیمات.\nروی نشانی IP بزنید تا جزئیات اتصال را ببینید.\nدر صفحهٔ اصلی روی لوکیشن بزنید تا بین همه جست‌وجو کنید.\nویندوز و مک: پنجرهٔ کوچک کنار آیکون.\nاندروید: سرعت و دکمهٔ قطع اتصال در اعلان."
+  "en": "One simple location field on the home screen.\nThe app icon takes the colors you choose.\nWindows and Mac: speed and ping also with IKEv2, and a note when the app keeps running after you close it.",
+  "fa": "یک فیلد سادهٔ لوکیشن در صفحهٔ اصلی.\nآیکون برنامه رنگی را که انتخاب می‌کنید می‌گیرد.\nویندوز و مک: نمایش سرعت و پینگ با IKEv2 هم، و پیامی که می‌گوید برنامه پس از بستن پنجره روشن می‌ماند."
 }

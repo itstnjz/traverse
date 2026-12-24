@@ -4,7 +4,8 @@ import android.os.Bundle;
 import androidx.activity.OnBackPressedCallback;
 import com.getcapacitor.BridgeActivity;
 
-public class MainActivity extends BridgeActivity {
+/** Its launcher entries are aliases in the manifest, one per icon. The first keeps the old name, so icons on home screens survive the update. */
+public class AppActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle state) {
         registerPlugin(VpnPlugin.class);

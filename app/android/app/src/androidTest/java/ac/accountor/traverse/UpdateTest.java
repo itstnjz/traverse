@@ -22,7 +22,7 @@ public class UpdateTest {
 
     @Test
     public void update() throws Exception {
-        i().startActivitySync(new Intent(c(), MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        i().startActivitySync(new Intent(c(), AppActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         String base = InstrumentationRegistry.getArguments().getString("base");
         Updater.prefs(c()).edit().putString("sources", "[\"" + base + "forged/\"]").commit();
         Updater.check(c());
@@ -53,7 +53,7 @@ public class UpdateTest {
 
     @Test
     public void location() throws Exception {
-        i().startActivitySync(new Intent(c(), MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        i().startActivitySync(new Intent(c(), AppActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         assertTrue(GeoService.allowed(c()));
         GeoService.go(c(), 52.52, 13.405, "Berlin");
         Thread.sleep(9000);
@@ -82,7 +82,7 @@ public class UpdateTest {
     /** The notification appears, disappears when switched off while the VPN goes on, and comes back. */
     @Test
     public void card() throws Exception {
-        i().startActivitySync(new Intent(c(), MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        i().startActivitySync(new Intent(c(), AppActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         i().getUiAutomation().executeShellCommand("appops set " + c().getPackageName() + " ACTIVATE_VPN allow").close();
         Thread.sleep(1500);
         android.net.VpnService.prepare(c());
@@ -125,10 +125,30 @@ public class UpdateTest {
         if (android.os.Build.VERSION.SDK_INT < 35) for (android.view.accessibility.AccessibilityWindowInfo w : i().getUiAutomation().getWindows()) if (w.getRoot() != null)
             for (AccessibilityNodeInfo n : w.getRoot().findAccessibilityNodeInfosByViewId("android:id/expand_button")) { say("button " + n.isClickable()); for (AccessibilityNodeInfo x = n; x != null; x = x.getParent()) if (x.isClickable()) { x.performAction(AccessibilityNodeInfo.ACTION_CLICK); break; } }
         Thread.sleep(12000);
+        // The launcher icon follows the colors: always exactly one, and neither the app nor the VPN is stopped by it.
+        assertEquals("MainActivity", entry());
+        for (String k : new String[]{"emerald", "rose", "sky"}) {
+            Icons.want(c(), k); Icons.apply(c()); Thread.sleep(4000);
+            assertEquals(k.equals("sky") ? "MainActivity" : "Icon_" + k, entry());
+            android.graphics.drawable.Drawable d = c().getPackageManager().getActivityIcon(c().getPackageManager().getLaunchIntentForPackage(c().getPackageName()));
+            android.graphics.Bitmap b = android.graphics.Bitmap.createBitmap(96, 96, android.graphics.Bitmap.Config.ARGB_8888); d.setBounds(0, 0, 96, 96); d.draw(new android.graphics.Canvas(b));
+            java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream(); b.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, o);
+            android.util.Log.i("UPICON", k + " " + android.util.Base64.encodeToString(o.toByteArray(), android.util.Base64.NO_WRAP));
+            assertTrue("the icon stopped the VPN", TunnelService.running);
+        }
+        c().startActivity(c().getPackageManager().getLaunchIntentForPackage(c().getPackageName()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        Thread.sleep(2000);
+        say("icons follow the colors");
         c().startService(new Intent(c(), TunnelService.class).setAction(TunnelService.STOP));
         Thread.sleep(3000);
         assertFalse(TunnelService.running);
         assertEquals(0, shown(m));
+    }
+
+    private static String entry() {
+        java.util.List<android.content.pm.ResolveInfo> l = c().getPackageManager().queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(c().getPackageName()), 0);
+        assertEquals(1, l.size());
+        return l.get(0).activityInfo.name.replaceAll(".*\\.", "");
     }
 
     private static long shown(android.app.NotificationManager m) { return java.util.Arrays.stream(m.getActiveNotifications()).filter(n -> n.getId() == 1).count(); }

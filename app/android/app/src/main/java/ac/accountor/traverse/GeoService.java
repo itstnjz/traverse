@@ -102,7 +102,7 @@ public class GeoService extends Service {
             m.createNotificationChannel(c);
         }
         Notification n = new NotificationCompat.Builder(this, "geo").setSmallIcon(R.drawable.ic_stat).setContentTitle(getString(R.string.geo)).setContentText(place).setOngoing(true).setShowWhen(false)
-            .setContentIntent(PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)).build();
+            .setContentIntent(PendingIntent.getActivity(this, 0, new Intent(this, AppActivity.class), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)).build();
         if (Build.VERSION.SDK_INT >= 34) startForeground(2, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
         else startForeground(2, n);
     }

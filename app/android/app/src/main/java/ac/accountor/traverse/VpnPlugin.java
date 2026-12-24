@@ -82,6 +82,20 @@ public class VpnPlugin extends Plugin {
         }
     }
 
+    /** The launcher icon in the colors of a palette. It changes once the app is out of sight, because launchers redraw then. */
+    @PluginMethod
+    public void icon(PluginCall call) {
+        Icons.want(getContext(), call.getString("k", "sky"));
+        call.resolve();
+    }
+
+    @Override
+    protected void handleOnStop() {
+        super.handleOnStop();
+        android.content.Context c = getContext().getApplicationContext();
+        pool.execute(() -> Icons.apply(c));
+    }
+
     static String vars() throws Exception {
         HttpURLConnection c = (HttpURLConnection) new URL("http://127.0.0.1:" + metricsPort + "/debug/vars").openConnection();
         c.setConnectTimeout(1500);

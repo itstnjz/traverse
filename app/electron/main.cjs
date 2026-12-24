@@ -1,21 +1,21 @@
 const { app, BrowserWindow, ipcMain, net, clipboard, shell, session, Tray, Menu, nativeTheme, nativeImage, Notification, screen } = require("electron");
 const { spawn } = require("node:child_process"), fs = require("node:fs"), path = require("node:path"), N = require("node:net"), proxy = require("./sysproxy.cjs");
 const bin = process.env.TRAVERSE_BIN || (app.isPackaged ? path.join(process.resourcesPath, "bin") : path.join(__dirname, "../bin/dev"));
-let win, tray, core = null, since = 0, ports = [0, 0, 0], quitting = false, whole = false, watch = 0;
+let win, tray, look, core = null, since = 0, ports = [0, 0, 0], quitting = false, whole = false, watch = 0;
 const file = (n) => path.join(app.getPath("userData"), n), saved = () => file("proxy.json");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 app.commandLine.appendSwitch("disable-features", "IntensiveWakeUpThrottling"); // connecting from the tray must work while the window is hidden
 if (!app.requestSingleInstanceLock()) app.quit();
 app.on("second-instance", () => show());
-const show = () => { if (!win) return; win.show(); win.focus(); };
+const show = () => { card.quiet(); if (!win) return; win.show(); win.focus(); };
 
 function open(hidden) {
-  let look = {}; try { look = JSON.parse(fs.readFileSync(file("theme.json"), "utf8")); if (typeof look === "string") look = { m: look }; } catch {}
-  nativeTheme.themeSource = ["light", "dark"].includes(look.m) ? look.m : "system";
-  win = new BrowserWindow({ show: !hidden, width: 430, height: 830, minWidth: 370, minHeight: 600, backgroundColor: look.page || (nativeTheme.shouldUseDarkColors ? "#080d18" : "#f7fafd"), autoHideMenuBar: true, title: "Traverse", icon: path.join(__dirname, "../www/icon.png"), webPreferences: { preload: path.join(__dirname, "preload.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: true } });
+  let t = {}; try { t = JSON.parse(fs.readFileSync(file("theme.json"), "utf8")); if (typeof t === "string") t = { m: t }; } catch {}
+  nativeTheme.themeSource = ["light", "dark"].includes(t.m) ? t.m : "system";
+  win = new BrowserWindow({ show: !hidden, width: 430, height: 830, minWidth: 370, minHeight: 600, backgroundColor: t.page || (nativeTheme.shouldUseDarkColors ? "#080d18" : "#f7fafd"), autoHideMenuBar: true, title: "Traverse", icon: look.window(), webPreferences: { preload: path.join(__dirname, "preload.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: true } });
   win.loadFile(path.join(__dirname, "../www/index.html"));
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" })); win.webContents.on("will-navigate", (e) => e.preventDefault());
-  win.on("close", (e) => { if (!quitting && core) { e.preventDefault(); win.hide(); } }); win.on("closed", () => (win = null));
+  win.on("close", (e) => { if (!quitting && (core || native.active())) { e.preventDefault(); win.hide(); card.bye(tray?.getBounds()); } }); win.on("show", () => card.quiet()); win.on("closed", () => (win = null));
 }
 const freePort = () => new Promise((ok, no) => { const s = N.createServer(); s.once("error", no); s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => ok(p)); }); });
 async function vars() { const r = await fetch(`http://127.0.0.1:${ports[1]}/debug/vars`, { signal: AbortSignal.timeout(1500) }); return r.json(); }
@@ -67,7 +67,7 @@ const api = {
   ports: async (fixed) => (ports = [fixed > 1023 && fixed < 65536 ? fixed : await freePort(), await freePort(), await freePort()]), race: (pass, users) => race(ports[2], pass, users), apps: () => require("./apps.cjs")(),
   login(on) { if (on === undefined) return app.getLoginItemSettings().openAtLogin; app.setLoginItemSettings({ openAtLogin: !!on, args: ["--hidden"] }); return !!on; },
   helperInstalled: () => helper.installed(), helperRemove: async () => { await halt(); await helper.remove(); },
-  start, stop: halt, status: () => ({ running: !!core, since }), metrics: vars, clipboard: () => clipboard.readText(),
+  start, stop: halt, status: () => ({ running: !!core, since }), metrics: () => (native.active() ? native.traffic() : vars()), clipboard: () => clipboard.readText(),
   async testRoute(on) { await session.defaultSession.setProxy(on && core ? { proxyRules: "http://127.0.0.1:" + ports[0] } : { mode: "direct" }); await session.defaultSession.closeAllConnections(); },
   theme(dark, mode, page) { const m = { auto: "system", light: "light", dark: "dark" }[mode]; if (!m || !/^#[\da-f]{6}$/i.test(page)) return; nativeTheme.themeSource = m; fs.writeFileSync(file("theme.json"), JSON.stringify({ m, page })); win?.setBackgroundColor(page); },
   openUrl(u) { if (/^https:\/\//.test(u)) shell.openExternal(u); },
@@ -95,7 +95,7 @@ const card = require("./tray.cjs")({ BrowserWindow, screen, path, act: (a) => {
   if (a === "quit") return app.quit(); if (!win) open(a === "toggle"); if (a !== "toggle") show();
   const go = () => win?.webContents.send("t:act", a); win.webContents.isLoading() ? win.webContents.once("did-finish-load", () => setTimeout(go, 600)) : go();
 } });
-Object.assign(api, { card: (c) => card.set(c), trayReady: () => card.ready(), trayDo: (a) => card.act(a) });
+Object.assign(api, { icon: (x) => look.set(x), trayMetrics: () => (card.shown() ? api.metrics() : null), card: (c) => card.set(c), trayReady: () => card.ready(), trayDo: (a) => card.act(a) });
 const helper = require("./helper.cjs")(app.getPath("userData"), bin), race = require("./race.cjs");
 const native = require("./native.cjs")(app.getPath("userData"), (m) => win?.webContents.send("t:native", m));
 Object.assign(api, { ikev2Start: async (s) => { await halt(); return native.ikev2Start(s); }, ikev2Stop: () => native.ikev2Stop(), ikev2Install: (s) => native.ikev2Install(s), ikev2Status: () => native.ikev2Status(), openProfile: (n, t) => native.openProfile(n, t) });
@@ -103,15 +103,17 @@ app.on("before-quit", () => { native.ikev2Stop(true); });
 for (const k in api) ipcMain.handle("t:" + k, (e, ...a) => { if (e.senderFrame?.url.startsWith("file:")) return api[k](...a); throw new Error("refused"); });
 
 app.whenReady().then(async () => {
+  if (process.platform === "win32") app.setAppUserModelId("ac.accountor.traverse");
+  look = require("./icon.cjs")({ app, nativeImage, shell, fs, path, file, win: () => win, tray: () => tray });
   await proxy.restore(saved()).catch(() => {}); // after a crash the computer must not stay on a dead proxy
   fs.rmSync(file("run.json"), { force: true });
   if (helper.installed() && (await helper.ready(true))) await helper.call("stop").catch(() => {}); // nothing may stay blocked after a crash
   await session.defaultSession.setProxy({ mode: "direct" });
   open(process.argv.includes("--hidden") || app.getLoginItemSettings().wasOpenedAtLogin); app.on("activate", () => (win ? show() : open()));
   setInterval(() => update.sources().length && update.check().catch(() => {}), 6 * 3600e3);
-  tray = new Tray(nativeImage.createFromPath(path.join(__dirname, "../www/icon.png")).resize({ width: 18, height: 18 })); tray.setToolTip("Traverse");
+  tray = new Tray(look.tray()); look.apply(); tray.setToolTip("Traverse");
   const app_ = () => (win ? show() : open()), small = () => { if (!win) open(true); card.toggle(tray.getBounds()); };
-  if (!app.isPackaged) globalThis.traverseTray = small; // lets the test open it
+  if (!app.isPackaged) globalThis.traverseTray = small, (globalThis.traverseLook = look); // lets the test open it
   if (process.platform === "darwin") { tray.on("click", small); tray.on("right-click", small); } // on a Mac a click opens it
   else if (process.platform === "win32") { tray.on("click", app_); tray.on("right-click", small); }
   else { tray.on("click", app_); tray.setContextMenu(Menu.buildFromTemplate([{ label: "Open Traverse", click: app_ }, { label: "Quit", click: () => app.quit() }])); }

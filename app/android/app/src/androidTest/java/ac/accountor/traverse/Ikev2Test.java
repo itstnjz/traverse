@@ -52,7 +52,7 @@ public class Ikev2Test {
     /** Presses OK in Android's question, as a person would. */
     static void allow(android.content.Intent ask) throws Exception {
         android.app.Instrumentation i = InstrumentationRegistry.getInstrumentation();
-        android.app.Activity a = i.startActivitySync(new android.content.Intent(c(), MainActivity.class).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));
+        android.app.Activity a = i.startActivitySync(new android.content.Intent(c(), AppActivity.class).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));
         i.runOnMainSync(() -> a.startActivityForResult(ask, 77));
         for (int n = 0; n < 40; n++) {
             Thread.sleep(500);

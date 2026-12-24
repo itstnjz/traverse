@@ -61,7 +61,7 @@ public class Card extends BroadcastReceiver {
             m.createNotificationChannel(h);
         }
         int f = PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT;
-        PendingIntent open = PendingIntent.getActivity(c, 0, new Intent(c, MainActivity.class), f);
+        PendingIntent open = PendingIntent.getActivity(c, 0, new Intent(c, AppActivity.class), f);
         PendingIntent stop = tunnel ? PendingIntent.getService(c, 1, new Intent(c, TunnelService.class).setAction(TunnelService.STOP), f) : PendingIntent.getBroadcast(c, 4, new Intent(c, Card.class).setAction(OFF), f);
         JSONObject d = data, k = d.optJSONObject("colors"), w = d.optJSONObject("words");
         NotificationCompat.Builder b = new NotificationCompat.Builder(c, "vpn").setSmallIcon(R.drawable.ic_stat).setOngoing(tunnel).setShowWhen(false).setOnlyAlertOnce(true).setSilent(true).setContentIntent(open).setCategory(NotificationCompat.CATEGORY_SERVICE);

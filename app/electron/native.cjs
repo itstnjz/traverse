@@ -54,7 +54,7 @@ const win = {
 // the profile once, opens the right page, and watches for the address that the panel's IKEv2 server gives out.
 const mac = {
   manual: true,
-  up() { for (const [n, l] of Object.entries(os.networkInterfaces())) if (/^(ipsec|utun|ppp)/.test(n)) for (const a of l) { const p = a.address.split(".").map(Number); if (p.length === 4 && p[0] === 10 && p[1] === 66 && p[2] >= 128 && p[2] < 192) return true; } return false; },
+  up() { for (const [n, l] of Object.entries(os.networkInterfaces())) if (/^(ipsec|utun|ppp)/.test(n)) for (const a of l) { const p = a.address.split(".").map(Number); if (p.length === 4 && p[0] === 10 && p[1] === 66 && p[2] >= 128 && p[2] < 192) return n; } return ""; },
   note: (dir) => path.join(dir, "ikev2-installed.json"),
   installed(s, dir) { try { return JSON.parse(fs.readFileSync(mac.note(dir), "utf8")).includes(profileId(s)); } catch { return false; } },
   async listed(s) { return (await run("/usr/bin/profiles", ["list"], { timeout: 8000 })).out.includes(profileId(s)); },
@@ -70,9 +70,16 @@ const mac = {
   settings: () => run("/usr/bin/open", ["x-apple.systempreferences:com.apple.NetworkExtensionSettingsUI.NESettingsUIExtension"]),
 };
 
+/** The line of the interface itself ends in: packets, errors and bytes in, packets, errors and bytes out, collisions. */
+const macBytes = (out) => { for (const l of out.split("\n")) if (/<Link#\d+>/.test(l)) { const n = l.trim().split(/\s+/).slice(-7); if (n.length === 7 && n.every((x) => /^\d+$/.test(x))) return { down: +n[2], up: +n[5] }; } return null; };
+const pingTime = (out) => { const m = out.match(/[=<]\s*(\d+(?:\.\d+)?)\s*ms/i) || out.match(/(\d+(?:\.\d+)?)\s*ms/i); return m ? Math.max(1, Math.round(+m[1])) : 0; };
+// One PowerShell stays open and prints the counters every second; it ends with the VPN, or when Traverse ends.
+const winFeed = (name) => `$p=${process.pid}; while (Get-Process -Id $p -ErrorAction SilentlyContinue) { $i=[Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces() | Where-Object { $_.Name -eq '${name}' } | Select-Object -First 1; if ($i) { $s=$i.GetIPStatistics(); [Console]::Out.WriteLine("$($s.BytesReceived) $($s.BytesSent)") }; Start-Sleep -Seconds 1 }`;
+
 module.exports = (dir, notify) => {
   const sys = process.platform === "win32" ? win : process.platform === "darwin" ? mac : null;
-  let cur = null, turn = 0;
+  let cur = null, host = "", turn = 0, ms = 0, asked = 0, feed = null, seen = null;
+  const ping = async () => { if (Date.now() - asked < 8000) return; asked = Date.now(); const h = host; if (!/^[\w.:-]+$/.test(h) || h[0] === "-") return; const r = await run(sys === mac ? "/sbin/ping" : "ping", sys === mac ? ["-c", "1", "-t", "3", h] : ["-n", "1", "-w", "3000", h], { timeout: 6000 }), v = r.code ? 0 : pingTime(r.out); if (h === host) ms = v; };
   return {
     async ikev2Start(s) {
       if (!sys) throw fail("IKEv2 is available in the Windows and Mac apps.");
@@ -84,17 +91,26 @@ module.exports = (dir, notify) => {
           for (let i = 0; i < 240 && !mac.up(); i++) { if (turn !== id) throw fail("stopped"); await sleep(500); }
           if (!mac.up()) throw fail("The VPN was not switched on, or its server did not answer. IKEv2 is often blocked in Iran and Russia: choose Automatic there.");
         }
-        cur = name; return;
+        cur = name; host = s.host; ms = asked = 0; return;
       }
       if (!(await sys.ready(name))) await sys.setup(s, name, dir, () => notify("approve"));
-      await sys.start(s, name, dir); cur = name;
+      await sys.start(s, name, dir); cur = name; host = s.host; ms = asked = 0;
     },
     /** Opens the profile again, for someone who removed it. */
     async ikev2Install(s) { if (sys?.manual) await mac.setup(s, nameOf(s), dir, () => notify("approve")); },
     async ikev2Stop(quitting) {
-      turn++;
+      turn++; feed?.kill(); feed = seen = null;
       if (sys?.manual) { if (cur && mac.up() && !quitting) { await mac.settings(); notify("switchoff"); } } else if (sys && cur) await sys.stop(cur);
       cur = null;
+    },
+    active: () => !!cur,
+    /** Bytes through the system's own VPN, in the form that Xray reports its own. */
+    async traffic() {
+      if (!cur) throw new Error("off"); ping().catch(() => {}); let b = null;
+      if (sys === mac) b = macBytes((await run("/usr/sbin/netstat", ["-ibn", "-I", mac.up() || "none"], { timeout: 4000 })).out);
+      else { if (!feed) { const f = (feed = require("node:child_process").spawn("powershell", ["-NoProfile", "-Command", winFeed(cur)], { windowsHide: true, stdio: ["ignore", "pipe", "ignore"] })); f.stdout.on("data", (d) => { const m = String(d).trim().split(/\r?\n/).pop().match(/^(\d+) (\d+)$/); if (m) seen = { down: +m[1], up: +m[2] }; }); f.on("error", () => {}); f.on("exit", () => { if (feed === f) feed = null; }); } b = seen; }
+      if (!b) throw new Error("no numbers yet");
+      return { stats: { outbound: { "px-0": { uplink: b.up, downlink: b.down } } }, observatory: { "px-0": { alive: true, delay: ms } } };
     },
     async ikev2Status() { return !!(sys && cur && (sys.manual ? mac.up() : await sys.status(cur))); },
     async openProfile(name, text) {
@@ -106,4 +122,4 @@ module.exports = (dir, notify) => {
   };
 };
 module.exports.mobileconfig = mobileconfig;
-Object.assign(module.exports, { mobileconfig, profileId });
+Object.assign(module.exports, { mobileconfig, profileId, macBytes, pingTime, winFeed });
