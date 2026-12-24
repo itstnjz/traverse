@@ -124,7 +124,7 @@ export function startGlobe(canvas, onPin = () => {}) {
       if (i < 3) { gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); const x = gl.getExtension("EXT_texture_filter_anisotropic"); if (x) gl.texParameterf(gl.TEXTURE_2D, x.TEXTURE_MAX_ANISOTROPY_EXT, 4); } else { gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST); }
       l[i].close?.(); await new Promise((r) => requestAnimationFrame(r)); if (dead) return;
     }
-    map.to = 1; wake();
+    map.to = 1; canvas.dataset.map = "ready"; wake();
   };
   const life = new Spring(0, 2.6), seek = new Spring(0, 4), push = new Spring(0, 3), err = new Spring(0, 5), map = new Spring(0, 3.2), pin = new Spring(0, 5), zoom = new Spring(0, 2.1), lat = new Spring(18, 2), turn = new Spring(5, 1.5), col = pick("off").map((x) => new Spring(x, 5));
   const all = [life, seek, push, err, map, pin, zoom, lat, ...col];
@@ -160,7 +160,7 @@ export function startGlobe(canvas, onPin = () => {}) {
   const mo = new MutationObserver(tint); mo.observe(document.documentElement, { attributeFilter: ["data-theme", "style"] });
   const vis = () => { last = 0; wake(); }, lost = (e) => { e.preventDefault(); cancelAnimationFrame(raf); raf = 0; shown = false; }, back = () => { build(); map.x = map.to = 0; shown = true; dress().catch(() => {}); wake(); };
   document.addEventListener("visibilitychange", vis); canvas.addEventListener("webglcontextlost", lost); canvas.addEventListener("webglcontextrestored", back);
-  build(); size(); dress().catch(() => {}); wake();
+  build(); size(); dress().catch((e) => { canvas.dataset.map = String(e?.message || e?.type || e); }); wake();
   return {
     place(x, y, r) { box = { x, y, r }; wake(); },
     set(s, energy = 0) {

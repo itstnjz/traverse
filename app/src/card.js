@@ -17,7 +17,7 @@ export const flagImage = (c) => (!c ? Promise.resolve("") : (seen[c] ||= new Pro
  * "layer" gives only the back or only the mark, for Android, which moves the two against each other.
  */
 export function paintIcon(k, n, { margin = 0, round = 0.225, layer = "", inset = 0 } = {}) {
-  const c = iconOf(k), e = document.createElement("canvas"), x = e.getContext("2d"); e.width = e.height = n; const small = n < 40;
+  const c = iconOf(k), e = document.createElement("canvas"), x = e.getContext("2d", { willReadFrequently: true }); e.width = e.height = n; const small = n < 40;
   const s = n * (1 - 2 * margin), P = 1024; x.translate(n * margin, n * margin); x.scale(s / P, s / P);
   if (!layer) { x.beginPath(); x.roundRect(0, 0, P, P, P * round); x.clip(); }
   // On Android a third of each layer lies outside the visible shape.
