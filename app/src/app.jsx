@@ -98,6 +98,7 @@ function App() {
   const at = here || (cur === "auto" ? "" : cur.split("|")[0]), card = sub ? cardOf({ st, at, ip, proto: hop?.kind || "", ms: pings[at] || pings[at.slice(0, 2)] || 0, since, note: opt.note !== false, platform: bridge.platform }) : null, sent = JSON.stringify(card) + mode + JSON.stringify(pick) + lang + isDark();
   useEffect(() => { const f = bridge.card || bridge.note; if (!card || !f) return; let off = false; (async () => { const flag = bridge.note ? await flagImage(card.c) : ""; off || f({ ...card, flag, colors: { ...now, css: undefined, sky: undefined } }); })().catch(() => {}); return () => { off = true; }; }, [sent]);
   useEffect(() => { bridge.icon && (bridge.platform === "android" ? Promise.resolve({ k: pick.icon }) : drawIcon(pick.icon)).then((x) => bridge.icon(x)).catch(() => {}); }, [pick.icon]); // the icon of the app follows the chosen colors
+  useEffect(() => { if (globalThis.oldEngine) toast(t("Update Android System WebView in Google Play, so that Traverse looks right on this phone."), 0, 12000); }, []);
   useEffect(() => { bridge.onAct?.((a) => S.current.act?.(a)); }, []);
   const metrics = async () => { try { return readMetrics(await bridge.metrics()); } catch { return null; } };
   const [ovpn, setOvpn] = useState(null);

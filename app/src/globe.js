@@ -93,11 +93,11 @@ const COLORS = {
   dark: { off: ["#0b1322", "#17305c", "#6fa6da", "#080d18"], on: ["#071a3d", "#1458c4", "#7fe6ff", "#080d18"], error: ["#2a0f1b", "#6a2036", "#f2808c", "#0d0a14"] },
 };
 const RAD = Math.PI / 180, dir = (p) => { const a = p.lat * RAD, o = p.lon * RAD; return [Math.sin(o) * Math.cos(a), Math.sin(a), Math.cos(o) * Math.cos(a)]; };
-const image = (src, w) => new Promise((ok, no) => { const i = new Image(); i.onload = () => (typeof createImageBitmap === "function" ? createImageBitmap(i, { colorSpaceConversion: "none", premultiplyAlpha: "none", ...(w && w < i.width ? { resizeWidth: w, resizeHeight: w / 2, resizeQuality: "high" } : {}) }).then(ok, () => ok(i)) : ok(i)); i.onerror = no; i.src = src; });
+const image = (src) => new Promise((ok, no) => { const i = new Image(); i.onload = () => (typeof createImageBitmap === "function" ? createImageBitmap(i, { colorSpaceConversion: "none", premultiplyAlpha: "none" }).then(ok, () => ok(i)) : ok(i)); i.onerror = no; i.src = src; });
 
 export function startGlobe(canvas, onPin = () => {}) {
   let state = "off"; const pick = (s) => { const k = s === "on" || s === "connecting" ? "on" : s, p = tones(); return (p ? p[k] : COLORS[isDark() ? "dark" : "light"][k]).map(hex).flat().concat(hex(s === "error" ? "#f2808c" : isDark() ? now.accent : now.mid || now.accent)); };
-  const gl = canvas.getContext("webgl2", { alpha: false, antialias: false, powerPreference: "low-power" });
+  const gl = !globalThis.oldEngine && canvas.getContext("webgl2", { alpha: false, antialias: false, powerPreference: "low-power" });
   if (!gl) { // no graphics acceleration: a quiet planet, standing still
     let at = "50% 100%"; const css = (c, i) => `rgb(${c.slice(i * 3, i * 3 + 3).map((x) => Math.round(x * 255))})`, draw = () => { const c = pick(state); canvas.style.background = `radial-gradient(circle at ${at}, ${css(c, 1)} 0, ${css(c, 4)} 200px, ${css(c, 2)} 208px, ${css(c, 0)} 214px, ${css(c, 0)} 330px, ${css(c, 3)} 560px)`; };
     draw(); const mo = new MutationObserver(draw); mo.observe(document.documentElement, { attributeFilter: ["data-theme", "style"] });
@@ -114,8 +114,8 @@ export function startGlobe(canvas, onPin = () => {}) {
     gl.useProgram(earth.p); ["tDay", "tMix", "tCloud", "tId"].forEach((n, i) => gl.uniform1i(earth.u[n], i)); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
   };
   const dress = async () => {
-    const small = gl.getParameter(gl.MAX_TEXTURE_SIZE) < 4096 || (navigator.deviceMemory || 8) < 4 ? 2048 : 0;
-    const l = await Promise.all([image("earth/earth-a.jpg", small), image("earth/earth-b.jpg", small), image("earth/earth-c.jpg"), image("earth/earth-d.png")]); if (dead) return;
+    const s = gl.getParameter(gl.MAX_TEXTURE_SIZE) < 4096 || (navigator.deviceMemory || 8) < 8 ? "2" : ""; // half the size, a quarter of the memory
+    const l = await Promise.all([image(`earth/earth-a${s}.jpg`), image(`earth/earth-b${s}.jpg`), image("earth/earth-c.jpg"), image("earth/earth-d.png")]); if (dead) return;
     // One picture per frame, so the first moments of the app stay smooth.
     for (let i = 0; i < 4; i++) {
       gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, tex[i]); gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
@@ -142,6 +142,7 @@ export function startGlobe(canvas, onPin = () => {}) {
     const move = !calm(); t += move ? dt : 0; const k = canvas.width / (canvas.clientWidth || 1), W = canvas.width, H = canvas.height, c = col.map((s) => s.step(dt)); for (const s of [life, seek, push, err, map, pin, zoom, lat, turn]) s.step(dt);
     if (land) { land.k = Math.min(1, land.k + dt / land.T); const u = land.k, u2 = u * u, u3 = u2 * u, m = land.v * land.T; /* quintic: given speed in, none out */ lon = land.a + m * (u - 6 * u3 + 8 * u2 * u2 - 3 * u2 * u3) + land.d * (10 * u3 - 15 * u2 * u2 + 6 * u2 * u3); if (u >= 1) { land = null; turn.x = turn.v = 0; turn.to = 0; rest = { lon, t }; } }
     else if (state === "on" && to) { if (move) lon = rest.lon + Math.sin((t - rest.t) * 0.22) * 4.5 * Math.min(1, (t - rest.t) / 4); } else if (move) lon += turn.x * dt;
+    if (map.x > 0.97 && canvas.dataset.map === "ready") canvas.dataset.map = "shown";
     // The horizon at rest, the whole planet when connected.
     const top = 64, room = box.y - box.r - top, R1 = Math.min(canvas.clientWidth * 0.425, room * 0.78, 230), z = zoom.x, R0 = R1 * 2.15, R = (R0 + (R1 - R0) * z) * k, y1 = top + 10 + R1, y0 = top + room * 0.36 + R0, cy = H - (y0 + (y1 - y0) * z) * k, cx = box.x * k;
     const o = lon * RAD, a = lat.x * RAD, cam = [Math.sin(o), Math.cos(o), Math.sin(a), Math.cos(a)], dark = isDark() ? 1 : 0, T = to ? dir(to) : [0, 0, 1], F = from ? dir(from) : T;
