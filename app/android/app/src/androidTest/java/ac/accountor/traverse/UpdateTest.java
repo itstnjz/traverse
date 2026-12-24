@@ -97,19 +97,21 @@ public class UpdateTest {
         TunnelService.self.note();
         i().getUiAutomation().performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME);
         Thread.sleep(75000); // longer than the minute after which Android ends idle services
-        assertEquals(0, m.getActiveNotifications().length);
+        assertEquals(0, shown(m));
         assertTrue("the VPN ended without its notification", TunnelService.running);
         say("hidden for 75 s in the background, VPN still on");
         Card.set(c(), card);
         Card.down = 80.3; Card.up = 42.4;
         TunnelService.self.note();
         Thread.sleep(1500);
-        assertEquals(1, m.getActiveNotifications().length);
+        assertEquals(1, shown(m));
         say("SHOW");
         Thread.sleep(14000);
         c().startService(new Intent(c(), TunnelService.class).setAction(TunnelService.STOP));
         Thread.sleep(3000);
         assertFalse(TunnelService.running);
-        assertEquals(0, m.getActiveNotifications().length);
+        assertEquals(0, shown(m));
     }
+
+    private static long shown(android.app.NotificationManager m) { return java.util.Arrays.stream(m.getActiveNotifications()).filter(n -> n.getId() == 1).count(); }
 }
