@@ -100,6 +100,13 @@ public class UpdateTest {
         assertEquals(0, shown(m));
         assertTrue("the VPN ended without its notification", TunnelService.running);
         say("hidden for 75 s in the background, VPN still on");
+        for (int n = 0; n < 40; n++) { // switched on and off quickly, off is the last word
+            Card.set(c(), n % 2 == 0 ? card : card.replace("\"note\":true", "\"note\":false"));
+            TunnelService.self.note();
+            Thread.sleep(n * 13 % 90);
+        }
+        Thread.sleep(6000);
+        assertEquals(0, shown(m));
         Card.set(c(), card);
         Card.down = 80.3; Card.up = 42.4;
         TunnelService.self.note();

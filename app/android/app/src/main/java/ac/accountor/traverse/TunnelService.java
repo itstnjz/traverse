@@ -62,9 +62,14 @@ public class TunnelService extends VpnService {
      * Follows the person's choice. Without a notification the VPN simply goes on: Android itself keeps an app alive whose VPN
      * is in use.
      */
-    void note() {
+    synchronized void note() { // one at a time: the last one in always sees the newest choice
         if (!running) return;
-        if (Card.wanted(this)) { show(); count(); } else { quiet(); stopForeground(STOP_FOREGROUND_REMOVE); }
+        if (Card.wanted(this)) { show(); count(); return; }
+        quiet();
+        stopForeground(STOP_FOREGROUND_REMOVE);
+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> { // one that Android was still putting up
+            if (!Card.wanted(this)) getSystemService(android.app.NotificationManager.class).cancel(1);
+        }, 1500);
     }
 
     static volatile TunnelService self;
@@ -94,7 +99,7 @@ public class TunnelService extends VpnService {
                 if (was > 0 && now > was) {
                     Card.up = Math.max(0, up - lastUp) * 8 / 1000.0 / (now - was);
                     Card.down = Math.max(0, down - lastDown) * 8 / 1000.0 / (now - was);
-                    if (running && Card.wanted(this)) Card.post(this, true, title);
+                    synchronized (this) { if (clock != null && running && Card.wanted(this)) Card.post(this, true, title); }
                 }
                 was = now; lastUp = up; lastDown = down;
             } catch (Exception ignored) { }
