@@ -164,8 +164,11 @@ public class UpdateTest {
         AppActivity a = (AppActivity) i().startActivitySync(new Intent(c(), AppActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         Thread.sleep(4000);
         js(a, "localStorage.setItem('tv-sub',JSON.stringify({url:'',servers:[],mine:['vless://bbe44117-15ee-4d33-a6ff-31efc106ba0e@203.0.113.9:443?security=reality&pbk=K&sid=a&sni=a.com&type=tcp#US'],title:'',used:0,total:0,expire:0,hours:1e6,at:Date.now(),app:2}));localStorage.setItem('tv-palette',JSON.stringify({light:'sky',dark:'midnight',icon:'sky'}));localStorage.setItem('tv-theme',JSON.stringify('dark'));location.reload();1");
-        Thread.sleep(22000);
-        String r = js(a, "(()=>{const c=document.querySelector('.home canvas'),g=c&&c.getContext('webgl2');if(!g)return (c?'fallback ':'no canvas ')+!!document.createElement('canvas').getContext('webgl2')+' '+navigator.userAgent.match(/Chrome.[0-9]+/)+' '+document.body.innerText.slice(0,80);const x=document.createElement('canvas');x.width=x.height=60;const d=x.getContext('2d');return 'webgl2 '+g.getParameter(g.MAX_TEXTURE_SIZE)+' '+g.getError()+' '+c.width+'x'+c.height+' map:'+(c.dataset.map||'loading')+' mem:'+navigator.deviceMemory})()");
+        Thread.sleep(8000);
+        long t0 = System.currentTimeMillis();
+        for (int n = 0; n < 40 && !js(a, "(document.querySelector('.home canvas')||{dataset:{}}).dataset.map||''").contains("shown"); n++) Thread.sleep(1500);
+        say("globe: map after " + (System.currentTimeMillis() - t0 + 8000) + " ms at most");
+        String r = js(a, "(()=>{const c=document.querySelector('.home canvas'),g=c&&!globalThis.oldEngine&&c.getContext('webgl2');if(!g)return (c?'fallback ':'no canvas ')+(globalThis.oldEngine?'false':!!document.createElement('canvas').getContext('webgl2'))+' '+navigator.userAgent.match(/Chrome.[0-9]+/)+' '+document.body.innerText.slice(0,80);const x=document.createElement('canvas');x.width=x.height=60;const d=x.getContext('2d');return 'webgl2 '+g.getParameter(g.MAX_TEXTURE_SIZE)+' '+g.getError()+' '+c.width+'x'+c.height+' map:'+(c.dataset.map||'loading')+' mem:'+navigator.deviceMemory})()");
         say("globe: " + r);
         android.graphics.Bitmap b = i().getUiAutomation().takeScreenshot();
         android.graphics.Bitmap q = android.graphics.Bitmap.createScaledBitmap(b, 270, 270 * b.getHeight() / b.getWidth(), true); java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream();
