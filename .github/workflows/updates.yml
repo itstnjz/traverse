@@ -7,7 +7,7 @@ env: { XRAY: v26.10.31 }
 defaults: { run: { working-directory: app, shell: bash } }
 jobs:
   desktop:
-    strategy: { fail-fast: false, matrix: { os: [windows-latest, macos-latest] } }
+    strategy: { fail-fast: false, matrix: { os: [windows-latest, macos-26-intel] } }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:
@@ -16,8 +16,8 @@ jobs:
         with: { node-version: 22 }
       - run: npm ci && npm i --no-save playwright-core@1.58 && npm run build
       - run: |
-          openssl genrsa -out key.pem 2048; openssl rsa -in key.pem -pubout -out electron/update-key.pem; mkdir -p bin/win-x64 bin/mac-arm64
-          if [ "$RUNNER_OS" = Windows ]; then A="--win nsis"; F=Traverse-win-x64.exe; else A="--mac dmg --arm64"; F=Traverse-mac-arm64.dmg; fi
+          openssl genrsa -out key.pem 2048; openssl rsa -in key.pem -pubout -out electron/update-key.pem; mkdir -p bin/win-x64 bin/mac-x64
+          if [ "$RUNNER_OS" = Windows ]; then A="--win nsis"; F=Traverse-win-x64.exe; else A="--mac dmg --x64"; F=Traverse-mac-x64.dmg; fi
           for v in 2.7.0 2.7.1; do node -e "const f=require('fs'),p=JSON.parse(f.readFileSync('package.json'));p.version='$v';f.writeFileSync('package.json',JSON.stringify(p))"; for n in 1 2 3; do npx electron-builder $A --publish never -c.compression=store > b.log 2>&1 && break; tail -5 b.log; sleep 10; done; mkdir -p r$v; mv dist/$F r$v/; rm -rf dist; done
           node test/update-real.mjs r2.7.0/$F r2.7.1/$F key.pem
   apk:
