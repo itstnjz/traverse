@@ -12,7 +12,7 @@ export const Card = ({ c, i = 0, on, st, ms, pick, sub }) => <button class={"pla
 /** The chosen location on the home screen, as one field. A tap opens the list with search. */
 export function PlaceField({ cur, real, ms, open }) {
   const auto = cur === "auto", c = auto ? real || "auto" : cur.split("/")[0].split("|")[0], ok = maps[c] || c.length === 2;
-  return <button class="field-at" onClick={open} aria-haspopup="dialog"><Flag c={ok && !auto ? c : "auto"} /><span class="grow"><small>{t("Location")}</small><b>{auto ? t("Fastest location") : cur.includes("/") ? placeName(cur) + (lang === "fa" ? "، " : ", ") + country(c) : country(c)}</b></span>{auto && real ? <span class="badge">{country(real)}</span> : ms ? <span class={"badge " + (ms < 0 ? "no" : ms < 110 ? "good" : ms < 220 ? "fair" : "slow")}><i />{ms < 0 ? t("No answer") : <span class="ltr">{N(ms)} ms</span>}</span> : null}<I n="next" c={"chev" + (lang === "fa" ? " flip" : "")} /></button>;
+  return <button class="field-at" onClick={open} aria-haspopup="dialog"><Flag c={ok && !auto ? c : "auto"} /><span class="grow"><small>{!auto && cur.includes("/") ? country(c) : t("Location")}</small><b>{auto ? t("Fastest location") : cur.includes("/") ? placeName(cur) : country(c)}</b></span>{auto && real ? <span class="badge">{country(real)}</span> : ms ? <span class={"badge " + (ms < 0 ? "no" : ms < 110 ? "good" : ms < 220 ? "fair" : "slow")}><i />{ms < 0 ? t("No answer") : <span class="ltr">{N(ms)} ms</span>}</span> : null}<I n="next" c={"chev" + (lang === "fa" ? " flip" : "")} /></button>;
 }
 
 /* The different servers of a country. Links through Cloudflare or the device's own VPN are other ways into the same ones. */
