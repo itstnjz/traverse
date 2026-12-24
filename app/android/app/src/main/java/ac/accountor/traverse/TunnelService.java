@@ -43,11 +43,12 @@ public class TunnelService extends VpnService {
     @Override
     public int onStartCommand(Intent intent, int flags, int id) {
         String action = intent == null ? STOP : intent.getAction();
+        last = id; // what is still waiting for an older request is skipped
         if (START.equals(action)) {
             show(); // Android requires the notification within a few seconds
-            work.execute(this::begin);
+            work.execute(() -> begin(id));
         } else {
-            work.execute(() -> end(null));
+            work.execute(() -> end(null, id));
         }
         return START_NOT_STICKY;
     }
@@ -72,6 +73,7 @@ public class TunnelService extends VpnService {
         }, 1500);
     }
 
+    private volatile int last;
     static volatile TunnelService self;
     private java.util.concurrent.ScheduledExecutorService clock;
     private long was = 0, lastUp, lastDown;
@@ -112,7 +114,8 @@ public class TunnelService extends VpnService {
         Card.up = Card.down = 0;
     }
 
-    private void begin() {
+    private void begin(int id) {
+        if (id != last) return;
         try {
             release();
             if (!ready) {
@@ -146,7 +149,7 @@ public class TunnelService extends VpnService {
             note();
             tell(true, null);
         } catch (Exception e) {
-            end(e.getMessage() == null ? e.toString() : e.getMessage());
+            end(e.getMessage() == null ? e.toString() : e.getMessage(), id);
         }
     }
 
@@ -178,7 +181,7 @@ public class TunnelService extends VpnService {
         }
     }
 
-    private void end(String error) {
+    private void end(String error, int id) {
         release();
         if (network != null) {
             try { getSystemService(ConnectivityManager.class).unregisterNetworkCallback(network); } catch (RuntimeException ignored) { }
@@ -187,8 +190,9 @@ public class TunnelService extends VpnService {
         running = false;
         self = null;
         quiet();
+        if (id != last) return; // a newer request has come in the meantime, and it is not told that it stopped
         stopForeground(STOP_FOREGROUND_REMOVE);
-        stopSelf();
+        stopSelfResult(id);
         tell(false, error);
     }
 
@@ -199,7 +203,7 @@ public class TunnelService extends VpnService {
 
     /** Android may say that another VPN took over just after this service was destroyed; there is nothing left to do then. */
     @Override public void onRevoke() {
-        try { work.execute(() -> end(null)); } catch (java.util.concurrent.RejectedExecutionException ignored) { }
+        try { work.execute(() -> end(null, last)); } catch (java.util.concurrent.RejectedExecutionException ignored) { }
     }
     @Override public void onDestroy() { work.execute(this::release); work.shutdown(); super.onDestroy(); }
 }

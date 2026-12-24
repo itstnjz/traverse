@@ -1,6 +1,6 @@
 name: Real updates
 on:
-  push: { branches: [main, updates, style], paths: ["app/electron/update.cjs", "app/test/update-real.mjs", "app/test/update-android.sh", "app/android/app/src/**/Up*", "app/android/app/src/**/Geo*", "app/android/app/src/**/Pin*", "app/android/app/src/**/Card*", "app/android/app/src/**/Icons*", "app/electron/icon.cjs", "app/android/app/src/**/note_*", ".github/workflows/updates.yml"] }
+  push: { branches: [main, updates, style], paths: ["app/electron/update.cjs", "app/test/update-real.mjs", "app/test/update-android.sh", "app/android/app/src/**/Up*", "app/android/app/src/**/Geo*", "app/android/app/src/**/Pin*", "app/android/app/src/**/Card*", "app/android/app/src/**/Icons*", "app/android/app/src/**/TunnelService*", "app/vpnctl/*", "app/electron/icon.cjs", "app/android/app/src/**/note_*", ".github/workflows/updates.yml"] }
   workflow_dispatch:
 permissions: { contents: read }
 env: { XRAY: v26.10.31 }
@@ -14,9 +14,12 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
+      - uses: actions/setup-go@v5
+        with: { go-version: "1.24", cache: false }
       - run: npm ci && npm i --no-save playwright-core@1.58 && npm run build
       - run: |
           openssl genrsa -out key.pem 2048; openssl rsa -in key.pem -pubout -out electron/update-key.pem; mkdir -p bin/win-x64 bin/mac-x64
+          if [ "$RUNNER_OS" = macOS ]; then bash scripts/helper.sh darwin amd64 bin/mac-x64; ./bin/mac-x64/traverse-vpn list; fi
           if [ "$RUNNER_OS" = Windows ]; then A="--win nsis"; F=Traverse-win-x64.exe; else A="--mac dmg --x64"; F=Traverse-mac-x64.dmg; fi
           for v in 2.7.0 2.7.1; do node -e "const f=require('fs'),p=JSON.parse(f.readFileSync('package.json'));p.version='$v';f.writeFileSync('package.json',JSON.stringify(p))"; for n in 1 2 3; do npx electron-builder $A --publish never -c.compression=store > b.log 2>&1 && break; tail -5 b.log; sleep 10; done; mkdir -p r$v; mv dist/$F r$v/; rm -rf dist; done
           node test/update-real.mjs r2.7.0/$F r2.7.1/$F key.pem

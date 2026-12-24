@@ -99,22 +99,21 @@ function App() {
     if (!bridge.ikev2) return toast(t("IKEv2 is not available on this device"), 1);
     const id = ++run.current, live = () => run.current === id; setSt("connecting"); setSeek(1); setErr(""); setStat({ up: 0, down: 0, best: -1 });
     try {
-      await bridge.stop().catch(() => {}); await bridge.ikev2.start(s); if (!live()) return;
+      await bridge.stop().catch(() => {}); await bridge.ikev2.start(s, all.filter((x) => x.native === "ikev2")); if (!live()) return;
       nat.current = s; used.current = [{ c: s.country || "??", city: s.city, route: "ikev2", port: 500, kind: "IKEv2", host: s.host }]; save("used", []);
       setStat({ up: 0, down: 0, best: 0 }); setSince(Date.now()); setSt("on"); navigator.vibrate?.(18);
     } catch (e) { if (live()) { setErr(t(e.message)); setSt("error"); } }
   };
   /** Goes through sets of doors until one carries a real request. After a drop it keeps looking until told to stop. */
-  const connect = async (to = cur, o = opt, lost = false, wish = want) => {
+  const connect = async (to = cur, o = { ...DEFAULTS, ...load("opt", {}) }, lost = false, wish = want) => {
     const { list: base, proto: kind } = choice(all, to, wish), xr = base.filter((s) => !s.native), ms = (s) => { const c = s.country || "??", v = pings[s.city ? c + "/" + s.city : c] ?? pings[c]; return v > 0 ? v : 9e5; };
     if (!xr.length && base.length) return connectNative([...base].sort((a, b) => ms(a) - ms(b))[0]);
-    await stopNative();
-    const id = ++run.current, live = () => run.current === id; setSt("connecting"); setSeek(lost ? 2 : 1); setErr(""); setStat({ up: 0, down: 0, best: -1 }); prev.current = null;
-    const servers = preferRoute(xr, o.route), title = placeName(to) + (kind === "auto" ? "" : " · " + kind);
+    const id = ++run.current, live = () => run.current === id; setSt("connecting"); await stopNative(); if (!live()) return; setSeek(lost ? 2 : 1); setErr(""); setStat({ up: 0, down: 0, best: -1 }); prev.current = null;
+    const servers = preferRoute(xr, o.route), any = o.route !== "auto" && servers.some((s, i) => s !== xr[i]), title = placeName(to) + (kind === "auto" ? "" : " · " + kind);
     let geo = o.ads || o.bypass, why = "";
     const pass = Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2), turbo = o.turbo && !!bridge.race;
     const attempt = async (doors, wait, backup = [], more = {}) => {
-      const start = async () => { const ports = await bridge.ports(o.port); return bridge.start(buildConfig(doors, { ...o, platform: bridge.platform, free: bridge.free, ports, geo, backup, ...more, race: more.race && ports[2] ? { port: ports[2], pass } : null }), title, { ...o, dnsIp: dnsIp(o) }); };
+      const start = async () => { const ports = await bridge.ports(o.port); if (!live()) throw new Error("replaced"); if (o.port && ports[0] !== o.port) toast(t("Port {0} is in use by another program, so {1} is used now.", o.port, ports[0])); return bridge.start(buildConfig(doors, { ...o, platform: bridge.platform, free: bridge.free, ports, geo, backup, ...more, race: more.race && ports[2] ? { port: ports[2], pass } : null }), title, { ...o, dnsIp: dnsIp(o) }); };
       try { await start(); } catch (e) { if (!live() || e.code === "DENIED" || !geo) throw e; geo = false; await start(); toast(t("Some lists could not be loaded, so ads and Iranian sites are handled normally.")); }
       for (const end = Date.now() + wait; live() && Date.now() < end; await sleep(250)) { const m = await metrics(); if (m && m.best >= 0) return m; }
       return null;
@@ -122,7 +121,8 @@ function App() {
     try {
       for (let round = 0; live(); round++) {
         let n = 0;
-        for await (const doors of tries(servers, { ping: bridge.ping, memory: load("doors", {}), pings, wide: bridge.platform === "ios" ? 8 : 16 })) {
+        // The preferred kind of route first. If it is closed on this network, every other one.
+        for (const pool of any ? [servers, xr] : [servers]) for await (const doors of tries(pool, { ping: bridge.ping, memory: load("doors", {}), pings, wide: bridge.platform === "ios" ? 8 : 16, rounds: any && pool === servers ? 2 : 3 })) {
           if (!live()) return; if (n++) setSeek(n);
           let m = await attempt(doors, n === 1 ? 8000 : 10000, [], { race: turbo }); if (!live()) return;
           if (!m) continue;
@@ -142,11 +142,15 @@ function App() {
             if (r) { keep = s.main; m = r; } else if (!(m = await attempt(doors, 9000))) continue;
           }
           used.current = keep.map(({ country: c, city, route, port, bridge: b, host, kind }) => ({ c: c || "??", city, route, port, bridge: b, host, kind })); save("used", used.current);
-          setStat({ up: 0, down: 0, best: m.best }); setSince(Date.now()); setSt("on"); navigator.vibrate?.(18); return;
+          setStat({ up: 0, down: 0, best: m.best }); setSince(Date.now()); setSt("on"); navigator.vibrate?.(18); if (any && pool === xr) toast(t("Your preferred route is closed on this network, so another one is used."), 0, 6000); return;
         }
         if (!lost) break; await sleep(Math.min(30, 5 * (round + 1)) * 1000);
       }
-    } catch (e) { why = e.code ? e.message : ""; if (live()) { bridge.stop().catch(() => {}); setErr(why); setSt("error"); } return; }
+    } catch (e) {
+      if (live() && e.code === "DENIED" && o.whole) { // without the permission only this protection is left out, not every location
+        const p = { ...o, whole: false, kill: false }; setOpt(p); save("opt", p); toast(t("Without your permission Traverse cannot protect the whole computer, so that is off now."), 1, 7000); return connect(to, p, lost, wish);
+      }
+      why = e.code ? t(e.message) : ""; if (live()) { bridge.stop().catch(() => {}); setErr(why); setSt("error"); } return; }
     if (live()) { bridge.stop().catch(() => {}); setErr(t("No open route was found. Try again in a minute, or on another network.")); setSt("error"); }
   };
   useEffect(() => {
@@ -159,7 +163,7 @@ function App() {
     }
     (async () => { while (!off) { { const m = await metrics(), n = performance.now(), p = prev.current; if (m && !off) {
       told(m, n, p); dead = m.best < 0 && !(p && m.down - p.down > 2000) ? dead || n : 0;
-      if (dead && n - dead > 9000) return connect(cur, opt, true); // every route closed: look for a new one
+      if (dead && n - dead > 9000) return S.current.connect(undefined, undefined, true); // every route closed: look for a new one
     } } await sleep(document.hidden && !dead ? 5000 : 1000); } })();
     return () => { off = true; };
   }, [st]);
@@ -192,7 +196,7 @@ function App() {
     <div class={cls(3)}><Speed on={page === 3} label={() => (st === "on" && !bridge.free ? t("Through {0}", country(real)) : t("Without VPN"))} before={() => bridge.testRoute(st === "on")} after={() => bridge.testRoute(false)} /></div>
   </div><Tabs list={TABS} on={page} set={setP} /></div>
   <ConnSheet open={sheet === "conn"} close={closeSheet} o={opt} set={option} /><DnsSheet open={sheet === "dns"} close={closeSheet} o={opt} set={option} /><AppsSheet open={sheet === "apps"} close={closeSheet} o={opt} set={option} />
-  <ProtoSheet open={sheet === "proto"} close={closeSheet} all={all} at={cur} proto={proto} pick={(k) => { closeSheet(); setProto(k); }} again={bridge.platform === "darwin" ? (s) => { closeSheet(); bridge.ikev2.install(s).catch((e) => toast(e.message, 1)); } : null} busy={upd} refresh={sub.url ? () => update() : null} />
+  <ProtoSheet open={sheet === "proto"} close={closeSheet} all={all} at={cur} proto={proto} pick={(k) => { closeSheet(); setProto(k); }} again={bridge.platform === "darwin" ? (s) => { closeSheet(); bridge.ikev2.install(s, all.filter((x) => x.native === "ikev2")).catch((e) => toast(e.message, 1)); } : null} busy={upd} refresh={sub.url ? () => update() : null} />
   <PlaceSheet open={sheet === "places"} close={closeSheet} first={code} {...P} />
   <DetailsSheet open={sheet === "details"} close={closeSheet} st={st} ip={ip} place={here} proto={nat.current ? "IKEv2" : hop?.kind || (proto === "auto" ? "" : proto)} route={routeName(hop)} host={nat.current?.host || hop?.host} since={since} stat={stat} native={!!nat.current && !stat.seen} toast={toast} />
   <SitesSheet open={sheet === "sites"} close={closeSheet} o={opt} set={option} />

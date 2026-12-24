@@ -24,7 +24,7 @@ sleep 12; cat geo.txt; grep -q "OK (1 test)" geo.txt || bad=1
 openssl req -x509 -newkey rsa:2048 -nodes -days 9 -subj /CN=localhost -keyout tk.pem -out tc.pem 2> /dev/null; PIN=$(openssl x509 -in tc.pem -outform der | sha256sum | cut -c1-64)
 python3 -c "import http.server,ssl;s=http.server.ThreadingHTTPServer(('',8078),http.server.SimpleHTTPRequestHandler);c=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER);c.load_cert_chain('tc.pem','tk.pem');s.socket=c.wrap_socket(s.socket,server_side=True);s.serve_forever()" > /dev/null 2>&1 & WEB2=$!; sleep 2
 timeout 60 adb shell am instrument -w -e class $P.UpdateTest#pin -e pin $PIN $T > pin.txt; grep -q "OK (1 test)" pin.txt && echo "ok   only the known certificate is accepted" || { cat pin.txt; echo "FAIL pin"; bad=1; }; kill $WEB2
-adb shell wm size 1080x1920; adb shell wm density 420; sleep 4; adb logcat -c; (timeout 225 adb shell am instrument -w -e class $P.UpdateTest#card -e card $(base64 -w0 ../test/card.json) $T > card.txt) & CT=$!
+adb shell wm size 1080x1920; adb shell wm density 420; sleep 4; adb logcat -c; (timeout 260 adb shell am instrument -w -e class $P.UpdateTest#card -e card $(base64 -w0 ../test/card.json) $T > card.txt) & CT=$!
 for i in $(seq 1 75); do adb logcat -d -s UPTEST:V | grep -q SHOW && break; sleep 2; done
 adb shell cmd statusbar expand-notifications; sleep 3; adb exec-out screencap -p > s1.png; sleep 7; adb exec-out screencap -p > s2.png; wait $CT
 adb logcat -d -s UPTEST:V | tail -3 | cut -c1-160; cat card.txt | head -20; grep -q "OK (1 test)" card.txt && echo "ok   notification shown, hidden and removed" || { echo "FAIL notification"; bad=1; }

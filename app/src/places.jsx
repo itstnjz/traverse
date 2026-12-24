@@ -49,6 +49,6 @@ export function ProtoSheet({ open, close, all, at, proto, pick, refresh, busy, a
   const rows = (vpn) => list.filter((p) => !!p.vpn === vpn).map((p) => { const ok = has(here, p.k); return row(p.k, <span class="ltr">{p.k}</span>, ok ? t(p.d) : has(all, p.k) ? t("Not available in {0}", place) : t("Not in your subscription"), ok); });
   return <Sheet open={open} close={close} title={t("Protocol")}><div role="radiogroup" aria-label={t("Protocol")}><div class="radios">{row("auto", t("Automatic"), t("Traverse finds the fastest open route"))}</div>
     <div class="grp"><div class="radios">{rows(false)}</div></div><div class="grp"><h3>{t("Classic VPN")}</h3><div class="radios">{rows(true)}</div></div></div>
-    {again && ike && <div class="nope"><p class="mute small">{t("macOS lets only System Settings switch IKEv2 on and off. Traverse opens the page for you.")}</p><button class="btn soft" onClick={() => again(ike)}>{t("Install the IKEv2 profile again")}</button></div>}
+    {again && ike && <div class="nope"><p class="mute small">{t("macOS asks once to install the VPN profile. After that Traverse switches IKEv2 on and off by itself.")}</p><button class="btn soft" onClick={() => again(ike)}>{t("Install the IKEv2 profile again")}</button></div>}
     {refresh && list.some((p) => !has(all, p.k)) && <div class="nope"><p class="mute small">{t("Added a protocol in the panel? Refresh to see it here.")}</p><button class="btn soft" disabled={busy} onClick={refresh}>{busy ? t("Refreshing") : t("Refresh subscription")}</button></div>}</Sheet>;
 }

@@ -1,6 +1,6 @@
 // IKEv2 through the computer's own VPN, and OpenVPN through the OpenVPN app.
 // Windows asks for administrator permission once, to trust the VPN's certificate and add the connection.
-// macOS asks the person to approve a VPN profile once, and to switch the VPN on in System Settings.
+// macOS asks the person to approve a VPN profile once.
 const { execFile } = require("node:child_process"), fs = require("node:fs"), path = require("node:path"), os = require("node:os"), crypto = require("node:crypto");
 const run = (cmd, args, opt = {}) => new Promise((ok) => execFile(cmd, args, { windowsHide: true, timeout: opt.timeout || 60000, ...(opt.env ? { env: opt.env } : {}) }, (err, out, e) => ok({ code: err ? (typeof err.code === "number" ? err.code : 1) : 0, out: String(out) + String(e) })));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -10,15 +10,21 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&l
 const fail = (m, code) => Object.assign(new Error(m), { code });
 
 const profileId = (s) => "ac.accountor.traverse.vpn." + crypto.createHash("sha256").update([s.host, s.login, s.pass, s.ca].join("|")).digest("hex").slice(0, 16);
-function mobileconfig(s, name) {
-  // The same VPN always gets the same identifiers, so installing it again replaces it instead of adding another.
-  let n = 0; const base = profileId(s), id = () => { const x = crypto.createHash("sha256").update(base + n++).digest("hex").toUpperCase(); return `${x.slice(0, 8)}-${x.slice(8, 12)}-4${x.slice(13, 16)}-A${x.slice(17, 20)}-${x.slice(20, 32)}`; }, sa = "<dict><key>EncryptionAlgorithm</key><string>AES-256</string><key>IntegrityAlgorithm</key><string>SHA2-256</string><key>DiffieHellmanGroup</key><integer>19</integer><key>LifeTimeInMinutes</key><integer>1440</integer></dict>";
+/** The name that macOS shows in its list of VPNs. */
+const macName = (s) => "Traverse VPN " + String(s.host).replace(/[^A-Za-z0-9.:-]/g, "");
+/** One profile with every IKEv2 server of the subscription, so macOS asks the person once and not for each location. */
+function mobileconfig(list) {
+  const ids = (base) => { let n = 0; return () => { const x = crypto.createHash("sha256").update(base + n++).digest("hex").toUpperCase(); return `${x.slice(0, 8)}-${x.slice(8, 12)}-4${x.slice(13, 16)}-A${x.slice(17, 20)}-${x.slice(20, 32)}`; }; };
+  const sa = "<dict><key>EncryptionAlgorithm</key><string>AES-256</string><key>IntegrityAlgorithm</key><string>SHA2-256</string><key>DiffieHellmanGroup</key><integer>19</integer><key>LifeTimeInMinutes</key><integer>1440</integer></dict>", seen = new Set();
+  const parts = list.map((s) => { const base = profileId(s), id = ids(base), name = macName(s), ca = der(s).toString("base64"), again = seen.has(ca); seen.add(ca);
+    return `${again ? "" : `<dict><key>PayloadType</key><string>com.apple.security.root</string><key>PayloadIdentifier</key><string>${base}.ca</string><key>PayloadUUID</key><string>${id()}</string><key>PayloadVersion</key><integer>1</integer><key>PayloadDisplayName</key><string>${esc(s.cn || "Traverse VPN")}</string><key>PayloadContent</key><data>${ca}</data></dict>
+`}<dict><key>PayloadType</key><string>com.apple.vpn.managed</string><key>PayloadIdentifier</key><string>${base}.vpn</string><key>PayloadUUID</key><string>${ids(base + "vpn")()}</string><key>PayloadVersion</key><integer>1</integer><key>PayloadDisplayName</key><string>${esc(name)}</string><key>UserDefinedName</key><string>${esc(name)}</string><key>VPNType</key><string>IKEv2</string>
+<key>IKEv2</key><dict><key>RemoteAddress</key><string>${esc(s.host)}</string><key>RemoteIdentifier</key><string>${esc(s.host)}</string><key>LocalIdentifier</key><string>${esc(s.login)}</string><key>AuthenticationMethod</key><string>None</string><key>ExtendedAuthEnabled</key><integer>1</integer><key>AuthName</key><string>${esc(s.login)}</string><key>AuthPassword</key><string>${esc(s.pass)}</string><key>ServerCertificateIssuerCommonName</key><string>${esc(s.cn)}</string><key>EnablePFS</key><integer>1</integer><key>DeadPeerDetectionRate</key><string>Medium</string><key>IKESecurityAssociationParameters</key>${sa}<key>ChildSecurityAssociationParameters</key>${sa}</dict></dict>`; });
+  // The same identifier every time, so installing it again replaces it instead of adding another.
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict><key>PayloadDisplayName</key><string>${esc(name)}</string><key>PayloadIdentifier</key><string>${base}</string><key>PayloadType</key><string>Configuration</string><key>PayloadUUID</key><string>${id()}</string><key>PayloadVersion</key><integer>1</integer><key>PayloadContent</key><array>
-<dict><key>PayloadType</key><string>com.apple.security.root</string><key>PayloadIdentifier</key><string>${base}.ca</string><key>PayloadUUID</key><string>${id()}</string><key>PayloadVersion</key><integer>1</integer><key>PayloadDisplayName</key><string>${esc(s.cn || "Traverse VPN")}</string><key>PayloadContent</key><data>${der(s).toString("base64")}</data></dict>
-<dict><key>PayloadType</key><string>com.apple.vpn.managed</string><key>PayloadIdentifier</key><string>${base}.vpn</string><key>PayloadUUID</key><string>${id()}</string><key>PayloadVersion</key><integer>1</integer><key>PayloadDisplayName</key><string>${esc(name)}</string><key>UserDefinedName</key><string>${esc(name)}</string><key>VPNType</key><string>IKEv2</string>
-<key>IKEv2</key><dict><key>RemoteAddress</key><string>${esc(s.host)}</string><key>RemoteIdentifier</key><string>${esc(s.host)}</string><key>LocalIdentifier</key><string>${esc(s.login)}</string><key>AuthenticationMethod</key><string>None</string><key>ExtendedAuthEnabled</key><integer>1</integer><key>AuthName</key><string>${esc(s.login)}</string><key>AuthPassword</key><string>${esc(s.pass)}</string><key>ServerCertificateIssuerCommonName</key><string>${esc(s.cn)}</string><key>EnablePFS</key><integer>1</integer><key>DeadPeerDetectionRate</key><string>Medium</string><key>IKESecurityAssociationParameters</key>${sa}<key>ChildSecurityAssociationParameters</key>${sa}</dict></dict></array></dict></plist>`;
+<plist version="1.0"><dict><key>PayloadDisplayName</key><string>Traverse VPN</string><key>PayloadIdentifier</key><string>ac.accountor.traverse.vpn</string><key>PayloadType</key><string>Configuration</string><key>PayloadUUID</key><string>${ids("ac.accountor.traverse.vpn")()}</string><key>PayloadVersion</key><integer>1</integer><key>PayloadContent</key><array>
+${parts.join("\n")}</array></dict></plist>`;
 }
 
 const win = {
@@ -50,24 +56,49 @@ const win = {
   async status(name) { return (await run("rasdial", [])).out.includes(name); },
 };
 
-// macOS keeps IKEv2 out of its command-line tools: nothing but System Settings can switch it on. So Traverse installs
-// the profile once, opens the right page, and watches for the address that the panel's IKEv2 server gives out.
+// macOS keeps IKEv2 out of its command-line tools, but not out of the interface that its own VPN menu uses. The small
+// traverse-vpn (see ../vpnctl) speaks to that. The person approves the profile once; after that Traverse switches the VPN
+// on and off. Should a macOS refuse, the old way is still there: System Settings opens, and the app waits for the switch.
 const mac = {
-  manual: true,
+  tool: "",
   up() { for (const [n, l] of Object.entries(os.networkInterfaces())) if (/^(ipsec|utun|ppp)/.test(n)) for (const a of l) { const p = a.address.split(".").map(Number); if (p.length === 4 && p[0] === 10 && p[1] === 66 && p[2] >= 128 && p[2] < 192) return n; } return ""; },
   note: (dir) => path.join(dir, "ikev2-installed.json"),
   installed(s, dir) { try { return JSON.parse(fs.readFileSync(mac.note(dir), "utf8")).includes(profileId(s)); } catch { return false; } },
-  async listed(s) { return (await run("/usr/bin/profiles", ["list"], { timeout: 8000 })).out.includes(profileId(s)); },
-  async setup(s, name, dir, onWait) {
-    const f = path.join(dir, "Traverse VPN.mobileconfig"); fs.writeFileSync(f, mobileconfig(s, name), { mode: 0o600 });
+  async ask(...a) { const r = await run(mac.tool, a, { timeout: 15000 }); return r.code ? null : r.out.trim(); },
+  /** The VPNs that Traverse installed, or null when this macOS does not let us see them. */
+  async ours() { try { return JSON.parse(await mac.ask("list")).filter((x) => /^Traverse /.test(x.name)); } catch { return null; } },
+  /** The entry of a server. Profiles of versions before 2.10 were named without "VPN"; they still work. */
+  entry: (l, s) => (l || []).find((x) => x.name === macName(s)) || (l || []).find((x) => x.name === nameOf(s)),
+  async listed(s) { const l = await mac.ours(); return l ? !!mac.entry(l, s) : (await run("/usr/bin/profiles", ["list"], { timeout: 8000 })).out.includes("ac.accountor.traverse.vpn"); },
+  async setup(all, s, dir, onWait, live) {
+    const f = path.join(dir, "Traverse VPN.mobileconfig"); fs.writeFileSync(f, mobileconfig(all), { mode: 0o600 });
+    const before = await mac.ours(), old = mac.entry(before, s)?.id;
     await run("/usr/bin/open", [f]); await sleep(800);
     await run("/usr/bin/open", ["x-apple.systempreferences:com.apple.Profiles-Settings.extension"]); onWait?.();
-    // Noted at once: from here on the profile is only opened again when the person asks for it.
-    let l = []; try { l = JSON.parse(fs.readFileSync(mac.note(dir), "utf8")); } catch {} fs.writeFileSync(mac.note(dir), JSON.stringify([...new Set([...l, profileId(s)])]));
-    for (let i = 0; i < 90 && !(await mac.listed(s)) && !mac.up(); i++) await sleep(1000);
+    let ok = false;
+    for (let i = 0; i < 180 && live() && !ok; i++) { await sleep(1000); if (mac.up()) break; const l = await mac.ours(), e = mac.entry(l, s); ok = l ? !!e && e.name === macName(s) && (e.id !== old || i > 25) : await mac.listed(s); }
     fs.rmSync(f, { force: true });
+    if (ok || mac.up() || !before) fs.writeFileSync(mac.note(dir), JSON.stringify(all.map(profileId)));
+    return ok;
   },
   settings: () => run("/usr/bin/open", ["x-apple.systempreferences:com.apple.NetworkExtensionSettingsUI.NESettingsUIExtension"]),
+  /** Switches off whatever Traverse VPN is on. True once none is. */
+  async off(but) {
+    const l = await mac.ours(); if (!l) return !mac.up();
+    const on = l.filter((x) => x.id !== but && x.state > 0); for (const x of on) await mac.ask("stop", x.id);
+    for (let i = 0; i < 24 && on.length && mac.up(); i++) await sleep(250); return !mac.up();
+  },
+  /** "on", "failed" when the server did not answer, or "refused" when macOS did not even try. */
+  async on(e, live) {
+    if (e.state === 2 && mac.up()) return "on";
+    const first = await mac.ask("start", e.id); if (first === null) return "refused";
+    let tried = +first > 0;
+    for (let i = 0; i < 70 && live(); i++) {
+      await sleep(400); if (mac.up()) return "on";
+      if (i % 3 === 2) { const st = ((await mac.ours()) || []).find((x) => x.id === e.id)?.state; if (st === 1 || st === 2 || st === 3) tried = true; else if (st === 0 && (tried ? i > 6 : i > 14)) return tried ? "failed" : "refused"; }
+    }
+    return tried ? "failed" : "refused";
+  },
 };
 
 /** The line of the interface itself ends in: packets, errors and bytes in, packets, errors and bytes out, collisions. */
@@ -76,32 +107,43 @@ const pingTime = (out) => { const m = out.match(/[=<]\s*(\d+(?:\.\d+)?)\s*ms/i) 
 // One PowerShell stays open and prints the counters every second; it ends with the VPN, or when Traverse ends.
 const winFeed = (name) => `$p=${process.pid}; while (Get-Process -Id $p -ErrorAction SilentlyContinue) { $i=[Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces() | Where-Object { $_.Name -eq '${name}' } | Select-Object -First 1; if ($i) { $s=$i.GetIPStatistics(); [Console]::Out.WriteLine("$($s.BytesReceived) $($s.BytesSent)") }; Start-Sleep -Seconds 1 }`;
 
-module.exports = (dir, notify) => {
-  const sys = process.platform === "win32" ? win : process.platform === "darwin" ? mac : null;
+module.exports = (dir, bin, notify, platform = process.platform) => {
+  mac.tool = path.join(bin, "traverse-vpn");
+  const sys = platform === "win32" ? win : platform === "darwin" ? mac : null;
   let cur = null, host = "", turn = 0, ms = 0, asked = 0, feed = null, seen = null;
   const ping = async () => { if (Date.now() - asked < 8000) return; asked = Date.now(); const h = host; if (!/^[\w.:-]+$/.test(h) || h[0] === "-") return; const r = await run(sys === mac ? "/sbin/ping" : "ping", sys === mac ? ["-c", "1", "-t", "3", h] : ["-n", "1", "-w", "3000", h], { timeout: 6000 }), v = r.code ? 0 : pingTime(r.out); if (h === host) ms = v; };
   return {
-    async ikev2Start(s) {
+    /** The first look at the VPN list is slow, so it happens before anyone waits for it. */
+    warm() { if (sys === mac) run("/usr/bin/xattr", ["-dr", "com.apple.quarantine", bin]).then(() => mac.ours()).catch(() => {}); },
+    async ikev2Start(s, all) {
       if (!sys) throw fail("IKEv2 is available in the Windows and Mac apps.");
-      const name = nameOf(s);
-      if (sys.manual) {
-        if (!mac.up()) {
-          if (!mac.installed(s, dir)) await mac.setup(s, name, dir, () => notify("approve"));
-          const id = ++turn; await mac.settings(); notify("switch");
-          for (let i = 0; i < 240 && !mac.up(); i++) { if (turn !== id) throw fail("stopped"); await sleep(500); }
-          if (!mac.up()) throw fail("The VPN was not switched on, or its server did not answer. IKEv2 is often blocked in Iran and Russia: choose Automatic there.");
+      const name = nameOf(s), id = ++turn, live = () => turn === id, same = (x) => profileId(x) === profileId(s);
+      if (sys === mac) {
+        const servers = [...new Map([s, ...(Array.isArray(all) ? all : [])].filter((x) => x && x.host && x.ca).map((x) => [macName(x), same(x) ? s : x])).values()];
+        let l = await mac.ours(), e = mac.entry(l, s);
+        if (!mac.installed(s, dir) || (l && !e)) { if (mac.up()) await mac.off(); await mac.setup(servers, s, dir, () => notify("approve"), live); if (!live()) throw fail("stopped"); l = await mac.ours(); e = mac.entry(l, s); if (l && !e) throw fail("Install the Traverse VPN profile in System Settings, then connect again.", "DENIED"); }
+        if (mac.up() && e?.state !== 2) await mac.off(e?.id); // another location is still on
+        const r = e ? await mac.on(e, live) : "refused"; if (!live()) { if (e) mac.ask("stop", e.id); throw fail("stopped"); }
+        if (r === "failed") throw fail("The IKEv2 server did not answer. IKEv2 is often blocked in Iran and Russia: choose Automatic there.", "NOANSWER");
+        if (r === "refused") {
+          await mac.settings(); notify("switch");
+          for (let i = 0; i < 240 && !mac.up(); i++) { if (!live()) throw fail("stopped"); await sleep(500); }
+          if (!mac.up()) throw fail("The VPN was not switched on, or its server did not answer. IKEv2 is often blocked in Iran and Russia: choose Automatic there.", "NOANSWER");
         }
         cur = name; host = s.host; ms = asked = 0; return;
       }
       if (!(await sys.ready(name))) await sys.setup(s, name, dir, () => notify("approve"));
-      await sys.start(s, name, dir); cur = name; host = s.host; ms = asked = 0;
+      await sys.start(s, name, dir); if (!live()) { await sys.stop(name); throw fail("stopped"); } cur = name; host = s.host; ms = asked = 0;
     },
     /** Opens the profile again, for someone who removed it. */
-    async ikev2Install(s) { if (sys?.manual) await mac.setup(s, nameOf(s), dir, () => notify("approve")); },
+    async ikev2Install(s, all) { if (sys === mac) { const id = ++turn; await mac.setup([s, ...(Array.isArray(all) ? all : []).filter((x) => macName(x) !== macName(s))], s, dir, () => notify("approve"), () => turn === id); } },
     async ikev2Stop(quitting) {
-      turn++; feed?.kill(); feed = seen = null;
-      if (sys?.manual) { if (cur && mac.up() && !quitting) { await mac.settings(); notify("switchoff"); } } else if (sys && cur) await sys.stop(cur);
-      cur = null;
+      turn++; feed?.kill(); feed = seen = null; const was = cur; cur = null;
+      if (sys === mac) {
+        if (!was || !mac.up()) return;
+        if (quitting) return mac.off();
+        if (!(await mac.off())) { await mac.settings(); notify("switchoff"); }
+      } else if (sys && was) await sys.stop(was);
     },
     active: () => !!cur,
     /** Bytes through the system's own VPN, in the form that Xray reports its own. */
@@ -112,7 +154,7 @@ module.exports = (dir, notify) => {
       if (!b) throw new Error("no numbers yet");
       return { stats: { outbound: { "px-0": { uplink: b.up, downlink: b.down } } }, observatory: { "px-0": { alive: true, delay: ms } } };
     },
-    async ikev2Status() { return !!(sys && cur && (sys.manual ? mac.up() : await sys.status(cur))); },
+    async ikev2Status() { return !!(sys && cur && (sys === mac ? !!mac.up() : await sys.status(cur))); },
     async openProfile(name, text) {
       const f = path.join(dir, String(name).replace(/[^\w.-]/g, "_"));
       fs.writeFileSync(f, String(text), { mode: 0o600 });
@@ -121,5 +163,4 @@ module.exports = (dir, notify) => {
     },
   };
 };
-module.exports.mobileconfig = mobileconfig;
-Object.assign(module.exports, { mobileconfig, profileId, macBytes, pingTime, winFeed });
+Object.assign(module.exports, { mobileconfig, profileId, macName, mac, macBytes, pingTime, winFeed });

@@ -143,6 +143,19 @@ public class UpdateTest {
         Thread.sleep(3000);
         assertFalse(TunnelService.running);
         assertEquals(0, shown(m));
+        // Stopped and started in a hurry, as when a setting and a location are changed: the last request counts.
+        for (int n = 0; n < 14; n++) {
+            c().startService(new Intent(c(), TunnelService.class).setAction(TunnelService.STOP));
+            Thread.sleep(n * 17 % 60);
+            androidx.core.content.ContextCompat.startForegroundService(c(), new Intent(c(), TunnelService.class).setAction(TunnelService.START));
+            Thread.sleep(n * 37 % 400);
+        }
+        Thread.sleep(4000);
+        assertTrue("a stop ended the start that came after it", TunnelService.running);
+        say("stopped and started in a hurry");
+        c().startService(new Intent(c(), TunnelService.class).setAction(TunnelService.STOP));
+        Thread.sleep(3000);
+        assertFalse(TunnelService.running);
     }
 
     private static String entry() {

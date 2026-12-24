@@ -3,7 +3,7 @@ const { spawn } = require("node:child_process"), fs = require("node:fs"), path =
 const bin = process.env.TRAVERSE_BIN || (app.isPackaged ? path.join(process.resourcesPath, "bin") : path.join(__dirname, "../bin/dev"));
 let win, tray, look, core = null, since = 0, ports = [0, 0, 0], quitting = false, whole = false, watch = 0;
 const file = (n) => path.join(app.getPath("userData"), n), saved = () => file("proxy.json");
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), SLOW = app.isPackaged ? 0 : +process.env.TRAVERSE_SLOW || 0; // tests: changing the system proxy takes time on real computers
 app.commandLine.appendSwitch("disable-features", "IntensiveWakeUpThrottling"); // connecting from the tray must work while the window is hidden
 if (!app.requestSingleInstanceLock()) app.quit();
 app.on("second-instance", () => show());
@@ -18,28 +18,35 @@ function open(hidden) {
   win.on("close", (e) => { if (!quitting && (core || native.active())) { e.preventDefault(); win.hide(); card.bye(tray?.getBounds()); } }); win.on("show", () => card.quiet()); win.on("closed", () => (win = null));
 }
 const freePort = () => new Promise((ok, no) => { const s = N.createServer(); s.once("error", no); s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => ok(p)); }); });
+const isFree = (p) => new Promise((ok) => { const s = N.createServer(); s.once("error", () => ok(false)); s.listen(p, "127.0.0.1", () => s.close(() => ok(true))); });
 async function vars() { const r = await fetch(`http://127.0.0.1:${ports[1]}/debug/vars`, { signal: AbortSignal.timeout(1500) }); return r.json(); }
+
+// Starting and stopping take turns: an attempt that a newer one has replaced gives up, and never touches what came after it.
+let turn = 0, line = Promise.resolve();
+const inTurn = (f) => { const n = ++turn, r = line.then(() => { if (n !== turn) throw new Error("replaced"); return f(() => n !== turn); }); line = r.catch(() => {}); return r; };
+const stop = () => { const r = line.then(halt); ++turn; line = r.catch(() => {}); return r; };
 
 async function halt() {
   const c = core; core = null; clearInterval(watch);
   if (whole) { whole = false; await helper.call("stop").catch(() => {}); }
-  await proxy.restore(saved()).catch(() => {});
+  await proxy.restore(saved()).catch(() => {}); if (SLOW) await sleep(SLOW);
   if (c && c.exitCode === null) { c.kill(); await Promise.race([new Promise((r) => c.once("exit", r)), sleep(2500)]); }
   fs.rmSync(file("run.json"), { force: true });
 }
 /** The whole computer: Xray runs in the helper. A new configuration replaces the old one without lifting the kill switch. */
-async function startWhole(cfg, o) {
+async function startWhole(cfg, o, old) {
   if (core && !whole) await halt();
-  if (!(await helper.ready())) { win?.webContents.send("t:native", "helper"); await helper.install(); }
+  if (!(await helper.ready())) { win?.webContents.send("t:native", "helper"); await helper.install(); } if (old()) throw new Error("replaced");
   clearInterval(watch); whole = true; const me = (core = { whole: true });
   await helper.call("start", { config: cfg, kill: !!o.kill, dns: o.dnsIp });
-  for (let i = 0; ; i++) { if (core !== me) throw new Error("stopped"); try { await vars(); break; } catch { await sleep(120); } if (i > 60) throw new Error((await helper.call("status")).error || "Xray did not start"); }
+  for (let i = 0; ; i++) { if (core !== me || old()) throw new Error("stopped"); try { await vars(); break; } catch { await sleep(120); } if (i > 60) throw new Error((await helper.call("status")).error || "Xray did not start"); }
   since = Date.now();
   watch = setInterval(async () => { const s = await helper.call("status").catch(() => null); if (core === me && s && !s.running) { clearInterval(watch); core = null; whole = s.blocked; win?.webContents.send("t:state", { running: false, error: "core" }); } }, 2000);
 }
-async function start(cfg, title, o = {}) {
-  if (o.whole) return startWhole(cfg, o);
-  await halt();
+async function start(cfg, title, o, old) {
+  const at = (t) => cfg.inbounds.find((i) => i.tag === t)?.port || 0; ports = [at("local"), +cfg.metrics.listen.split(":")[1], at("race")];
+  if (o.whole) return startWhole(cfg, o, old);
+  await halt(); if (old()) throw new Error("replaced");
   fs.writeFileSync(file("run.json"), JSON.stringify(cfg), { mode: 0o600 });
   // Once the person has allowed Traverse, macOS should not stop its own Xray as a separate download.
   if (process.platform === "darwin") try { require("node:child_process").execFileSync("/usr/bin/xattr", ["-dr", "com.apple.quarantine", bin], { stdio: "ignore" }); } catch {}
@@ -48,7 +55,7 @@ async function start(cfg, title, o = {}) {
   core = c; const log = (d) => (out = (out + d).slice(-4000)); c.stdout.on("data", log); c.stderr.on("data", log);
   let dead = false; c.once("error", (e) => { dead = true; log(e.message); });
   c.once("exit", async () => { dead = true; if (core === c) { core = null; await proxy.restore(saved()).catch(() => {}); win?.webContents.send("t:state", { running: false, error: "core" }); } });
-  for (let i = 0; i < 60; i++) { if (dead) { await halt(); throw new Error(out.trim().split("\n").pop() || "Xray did not start"); } try { await vars(); break; } catch { await sleep(120); } if (i === 59) { await halt(); throw new Error("Xray did not start"); } }
+  for (let i = 0; i < 60; i++) { if (old()) { await halt(); throw new Error("replaced"); } if (dead) { await halt(); throw new Error(out.trim().split("\n").pop() || "Xray did not start"); } try { await vars(); break; } catch { await sleep(120); } if (i === 59) { await halt(); throw new Error("Xray did not start"); } }
   if (core !== c) throw new Error("stopped");
   if (!process.env.TRAVERSE_NO_PROXY && o.sysProxy !== false) await proxy.set(ports[0], saved());
   since = Date.now();
@@ -64,10 +71,11 @@ const api = {
   },
   // While the whole computer is covered, only the helper can still see the real network.
   ping: async (l) => (whole && (await helper.call("ping", l).catch(() => null))) || Promise.all(l.slice(0, 500).map(probe)),
-  ports: async (fixed) => (ports = [fixed > 1023 && fixed < 65536 ? fixed : await freePort(), await freePort(), await freePort()]), race: (pass, users) => race(ports[2], pass, users), apps: () => require("./apps.cjs")(),
+  // A chosen port that another program holds would stop every connection, so a free one is used then.
+  ports: async (fixed) => [fixed > 1023 && fixed < 65536 && ((core && ports[0] === fixed) || (await isFree(fixed))) ? fixed : await freePort(), await freePort(), await freePort()], race: (pass, users) => race(ports[2], pass, users), apps: () => require("./apps.cjs")(),
   login(on) { if (on === undefined) return app.getLoginItemSettings().openAtLogin; app.setLoginItemSettings({ openAtLogin: !!on, args: ["--hidden"] }); return !!on; },
   helperInstalled: () => helper.installed(), helperRemove: async () => { await halt(); await helper.remove(); },
-  start, stop: halt, status: () => ({ running: !!core, since }), metrics: () => (native.active() ? native.traffic() : vars()), clipboard: () => clipboard.readText(),
+  start: (cfg, title, o = {}) => inTurn((old) => start(cfg, title, o, old)), stop, status: () => ({ running: !!core, since }), metrics: () => (native.active() ? native.traffic() : vars()), clipboard: () => clipboard.readText(),
   async testRoute(on) { await session.defaultSession.setProxy(on && core ? { proxyRules: "http://127.0.0.1:" + ports[0] } : { mode: "direct" }); await session.defaultSession.closeAllConnections(); },
   theme(dark, mode, page) { const m = { auto: "system", light: "light", dark: "dark" }[mode]; if (!m || !/^#[\da-f]{6}$/i.test(page)) return; nativeTheme.themeSource = m; fs.writeFileSync(file("theme.json"), JSON.stringify({ m, page })); win?.setBackgroundColor(page); },
   openUrl(u) { if (/^https:\/\//.test(u)) shell.openExternal(u); },
@@ -97,10 +105,9 @@ const card = require("./tray.cjs")({ BrowserWindow, screen, path, act: (a) => {
 } });
 Object.assign(api, { icon: (x) => look.set(x), trayMetrics: () => (card.shown() ? api.metrics() : null), card: (c) => card.set(c), trayReady: () => card.ready(), trayDo: (a) => card.act(a) });
 const helper = require("./helper.cjs")(app.getPath("userData"), bin), race = require("./race.cjs");
-const native = require("./native.cjs")(app.getPath("userData"), (m) => win?.webContents.send("t:native", m));
-Object.assign(api, { ikev2Start: async (s) => { await halt(); return native.ikev2Start(s); }, ikev2Stop: () => native.ikev2Stop(), ikev2Install: (s) => native.ikev2Install(s), ikev2Status: () => native.ikev2Status(), openProfile: (n, t) => native.openProfile(n, t) });
-app.on("before-quit", () => { native.ikev2Stop(true); });
-for (const k in api) ipcMain.handle("t:" + k, (e, ...a) => { if (e.senderFrame?.url.startsWith("file:")) return api[k](...a); throw new Error("refused"); });
+const native = require("./native.cjs")(app.getPath("userData"), bin, (m) => win?.webContents.send("t:native", m));
+Object.assign(api, { ikev2Start: async (s, all) => { await stop(); return native.ikev2Start(s, all); }, ikev2Stop: () => native.ikev2Stop(), ikev2Install: (s, all) => native.ikev2Install(s, all), ikev2Status: () => native.ikev2Status(), openProfile: (n, t) => native.openProfile(n, t) });
+for (const k in api) ipcMain.handle("t:" + k, async (e, ...a) => { if (!e.senderFrame?.url.startsWith("file:")) throw new Error("refused"); try { return await api[k](...a); } catch (x) { throw /^[A-Z]{4,12}$/.test(x.code || "") && !/^E[A-Z]+$/.test(x.code) ? new Error("[[" + x.code + "]]" + x.message) : x; } }); // only the text of an error crosses over, so its code goes in front
 
 app.whenReady().then(async () => {
   if (process.platform === "win32") app.setAppUserModelId("ac.accountor.traverse");
@@ -113,14 +120,15 @@ app.whenReady().then(async () => {
   setInterval(() => update.sources().length && update.check().catch(() => {}), 6 * 3600e3);
   tray = new Tray(look.tray()); look.apply(); setTimeout(look.apply, 30000); // an installer may still be writing the shortcuts at first tray.setToolTip("Traverse");
   const app_ = () => (win ? show() : open()), small = () => { if (!win) open(true); card.toggle(tray.getBounds()); };
-  if (!app.isPackaged) globalThis.traverseTray = small, (globalThis.traverseLook = look); // lets the test open it
+  if (!app.isPackaged) globalThis.traverseTray = small, (globalThis.traverseLook = look);
+  if (process.platform === "darwin") native.warm(); // lets the test open it
   if (process.platform === "darwin") { tray.on("click", small); tray.on("right-click", small); } // on a Mac a click opens it
   else if (process.platform === "win32") { tray.on("click", app_); tray.on("right-click", small); }
   else { tray.on("click", app_); tray.setContextMenu(Menu.buildFromTemplate([{ label: "Open Traverse", click: app_ }, { label: "Quit", click: () => app.quit() }])); }
 });
 app.on("window-all-closed", () => { if (process.platform !== "darwin") app.quit(); });
 app.on("before-quit", (e) => {
-  if (quitting) return; quitting = true; geo.close();
+  if (quitting) return; quitting = true; ++turn; geo.close();
   const late = !updating && update.ready(); // a downloaded update is put in place when the app closes
-  if (core || whole || late || fs.existsSync(saved())) { e.preventDefault(); halt().then(() => late && update.install(false)).catch(() => {}).finally(() => app.quit()); }
+  if (core || whole || late || native.active() || fs.existsSync(saved())) { e.preventDefault(); Promise.race([native.ikev2Stop(true), sleep(6000)]).catch(() => {}).then(halt).then(() => late && update.install(false)).catch(() => {}).finally(() => app.quit()); }
 });

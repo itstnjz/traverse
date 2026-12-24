@@ -2,7 +2,9 @@
 import { registerPlugin, Capacitor, SystemBars } from "@capacitor/core";
 export let bridge;
 const E = globalThis.traverse;
-if (E) bridge = { platform: E.platform, ...E };
+// Errors arrive as text only; a code in front of it is taken off again.
+const coded = (o) => Object.fromEntries(Object.entries(o).map(([k, f]) => [k, typeof f === "function" ? (...a) => { const r = f(...a); return r?.catch ? r.catch((e) => { const m = String(e.message).match(/^\[\[([A-Z]+)\]\]([\s\S]*)$/); throw m ? Object.assign(new Error(m[2]), { code: m[1] }) : e; }) : r; } : f && typeof f === "object" ? coded(f) : f]));
+if (E) bridge = coded(E);
 else if (Capacitor.getPlatform() === "android") {
   const P = registerPlugin("Vpn");
   bridge = {

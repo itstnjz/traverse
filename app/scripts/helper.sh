@@ -7,3 +7,5 @@ v="${XRAY:?}-$(cat *.go go.mod | tr -d '\r' | (sha256sum 2>/dev/null || shasum -
 e=""; [ "$1" = windows ] && e=.exe
 CGO_ENABLED=0 GOOS=$1 GOARCH=$2 go build -trimpath -ldflags "-s -w -X main.version=$v" -o "../$3/traverse-helper$e" .
 ls -la "../$3/traverse-helper$e"; echo "$v"
+# On a Mac, the small tool that switches IKEv2 on and off. It is not part of the helper, so it never asks for a password.
+if [ "$1" = darwin ]; then cd ../vpnctl; CGO_ENABLED=0 GOOS=darwin GOARCH=$2 go build -trimpath -ldflags "-s -w" -o "../$3/traverse-vpn" .; fi
