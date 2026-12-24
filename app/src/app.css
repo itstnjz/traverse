@@ -78,3 +78,4 @@ textarea.paste{width:100%;border:0;border-radius:20px;background:var(--well);pad
 @media(max-height:740px){.field-at{margin:12px auto 12px}.map{width:70px;height:70px}.power{width:124px;height:124px;margin-left:-62px;top:-64px}.base{padding-top:70px}.power svg{width:48px;height:48px}.home .sky{min-height:120px}.tile{height:108px}.big{margin-top:10px}nav{padding-top:6px;padding-bottom:calc(10px + var(--sb))}}
 @media(max-width:365px){.door{font-size:12px;gap:5px;padding:0 7px}nav button{width:52px}nav button[aria-current]{width:140px}nav .k{margin:0 3px}}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}.door .st,.door.d3:before{opacity:1!important;animation:none!important}}
+[lang=fa] :is(.b,.place b,.field-at b,.proto b,.btn,nav button,.badge){letter-spacing:0;-webkit-text-stroke:.22px}[lang=fa] :is(h1,h2,h3,b){letter-spacing:0}

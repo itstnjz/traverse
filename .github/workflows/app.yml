@@ -32,6 +32,9 @@ jobs:
         with: { node-version: 22 }
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 21, cache: gradle }
+      # The licensed Persian font: encrypted in this repository, opened with the release key. Without the key Vazirmatn is used.
+      - run: bash scripts/font.sh open
+        env: { K: "${{ secrets.ANDROID_KEYSTORE }}", P: "${{ secrets.ANDROID_KEYSTORE_PASSWORD }}" }
       - run: npm ci && npm test && (cd helper && go test ./...) && npm run build
         env: { ELECTRON_SKIP_BINARY_DOWNLOAD: 1 }
       - name: Add Xray
@@ -63,6 +66,9 @@ jobs:
         with: { node-version: 22 }
       - uses: actions/setup-go@v5
         with: { go-version: "1.24", cache: false }
+      # The licensed Persian font: encrypted in this repository, opened with the release key. Without the key Vazirmatn is used.
+      - run: bash scripts/font.sh open
+        env: { K: "${{ secrets.ANDROID_KEYSTORE }}", P: "${{ secrets.ANDROID_KEYSTORE_PASSWORD }}" }
       - run: npm ci && npm test && npm run build
       - if: needs.key.outputs.pub != ''
         run: node -e "require('fs').writeFileSync('electron/update-key.pem', Buffer.from(process.env.PUB, 'base64'))"
