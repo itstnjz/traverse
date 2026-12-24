@@ -62,4 +62,20 @@ public class UpdateTest {
         Thread.sleep(3000);
         assertFalse(GeoService.running);
     }
+
+    /** A panel's own certificate is accepted only where its exact fingerprint is known. */
+    @Test
+    public void pin() throws Exception {
+        String pin = InstrumentationRegistry.getArguments().getString("pin");
+        assertEquals(200, ask(pin));
+        assertEquals(0, ask(pin.replace(pin.charAt(0), pin.charAt(0) == 'a' ? 'b' : 'a')));
+        assertEquals(0, ask(null));
+    }
+
+    private static int ask(String pin) throws Exception {
+        javax.net.ssl.HttpsURLConnection h = (javax.net.ssl.HttpsURLConnection) new java.net.URL("https://10.0.2.2:8078/").openConnection();
+        h.setRequestProperty("Connection", "close");
+        if (pin != null) Pin.apply(h, pin);
+        try { return h.getResponseCode(); } catch (javax.net.ssl.SSLException e) { return 0; } finally { h.disconnect(); }
+    }
 }

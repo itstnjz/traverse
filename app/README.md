@@ -57,6 +57,10 @@ To release a new version, change the version in `package.json`, `package-lock.js
 
 Android 12 and newer install updates silently after the person has switched on *Allow from this source* once; older versions ask each time. Updates download on Wi-Fi and wait while the VPN is on. Windows and Mac install when Traverse closes, or at once with *Install now*.
 
+## When the subscription address dies
+
+Every answer of a panel lists all its addresses (`Traverse-Home`). When the link fails, the app tries the others, a few seconds apart, first directly and then through the VPN. Inside the VPN every server also answers at `http://sub.traverse.internal/s/TOKEN`, so an app whose link died long ago finds the new address as soon as one connection works. The panel's own certificate is accepted only by its exact fingerprint.
+
 ## Fake location
 
 On Android, every app gets the chosen place through Android's own mock location feature, which the person switches on in Developer options. Windows and macOS have nothing like it, so there Traverse opens Chrome or Edge in a separate profile where websites see the chosen place. City coordinates come from [GeoNames](https://www.geonames.org) (CC BY 4.0).

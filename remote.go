@@ -42,6 +42,7 @@ type nodeState struct {
 	Config M          `json:"config"`
 	Routes []route    `json:"routes"`
 	Tunnel TunnelConf `json:"tunnel"`
+	Home   home       `json:"home"`
 }
 type syncRes struct {
 	NeedState bool                `json:"needState"`
@@ -195,7 +196,8 @@ func (a *App) syncRemote(id int64, renew, restart bool) error {
 	if v, err = a.st.Server(id); err != nil {
 		return err
 	}
-	st := nodeState{Routes: []route{}, Tunnel: TunnelConf{TunnelMode: "off"}}
+	ps := a.st.Settings()
+	st := nodeState{Routes: []route{}, Tunnel: TunnelConf{TunnelMode: "off"}, Home: home{net.JoinHostPort(ps.ServerAddr, strconv.Itoa(ps.PanelPort)), a.pin}}
 	if v.Enabled {
 		if st.Config, err = a.configFor(id); err != nil {
 			return err
@@ -521,7 +523,8 @@ func serveAgent(dir, bin string) error {
 		fail <- newServer(g).Serve(newMux(ln, &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS13, NextProtos: []string{"http/1.1"}}))
 	}()
 	go func() {
-		fail <- newServer(edgeRouter(routes, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { notFound(w) }))).Serve(edge)
+		where := func() home { g.mu.Lock(); defer g.mu.Unlock(); return g.state.Home }
+		fail <- newServer(passHome(where, edgeRouter(routes, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { notFound(w) })))).Serve(edge)
 	}()
 	log.Printf("Traverse %s location agent listening on port %d", version, g.conf.Join.Port)
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)

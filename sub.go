@@ -327,6 +327,9 @@ func singBoxConfig(l []Endpoint) []byte {
 
 func (a *App) subURL(u *User) string {
 	s := a.st.Settings()
+	if x := a.fixedURL(u); x != "" && (s.FixedLink || s.DirectSub && s.SubHost != "") {
+		return x
+	}
 	if s.DirectSub && s.SubHost != "" { // a name the admin owns: it stays the same when the tunnel's address changes
 		return "http://" + net.JoinHostPort(s.SubHost, strconv.Itoa(s.PanelPort)) + "/s/" + u.Token
 	}
@@ -392,6 +395,7 @@ func (a *App) serveSub(w http.ResponseWriter, r *http.Request) {
 	h.Set("Subscription-Userinfo", info)
 	h.Set("Profile-Update-Interval", strconv.Itoa(s.SubHours))
 	h.Set("Profile-Title", "base64:"+base64.StdEncoding.EncodeToString([]byte(render(s.SubName, s, u, nil, ""))))
+	a.moved(h, r, u)
 	app := strings.HasPrefix(ua, "traverse/2")
 	if app {
 		f, l = "traverse", a.endpoints(u, true)

@@ -37,7 +37,7 @@ export function GeoSheet({ open, close, geo, set, now, toast }) {
 }
 
 /** Where updates come from: the person's own panel first, then GitHub. */
-export const updateSources = (url) => [...(url ? [url.split(/[?#]/)[0].replace(/\/+$/, "") + "/app/"] : []), "https://raw.githubusercontent.com/itstnjz/traverse/apps/"];
+export const updateSources = (sub) => [...new Set([sub?.last, sub?.url, ...(sub?.homes || []).filter((h) => !h.pin).map((h) => h.u)].filter(Boolean).map((u) => u.split(/[?#]/)[0].replace(/\/+$/, "") + "/app/")), "https://raw.githubusercontent.com/itstnjz/traverse/apps/"];
 export const newer = (u) => !!u && ["found", "loading", "ready", "installing"].includes(u.state);
 export const updateLine = (u) => (!u ? "" : u.state === "loading" ? t("Downloading {0}", u.version) + " " + N(u.p) + "%" : u.state === "installing" ? t("Installing {0}", u.version) : newer(u) ? t("Version {0} is ready", u.version) : t("You have the newest version"));
 export const UpdateBar = ({ u, go, later }) => <div class="upbar" role="status"><span class="ri"><I n="get" /></span><span class="grow"><b>{t("Version {0}", u.version)}</b></span><button class="mini" onClick={go}>{t("Update")}</button><button class="ib sm" aria-label={t("Later")} onClick={later}><I n="x" /></button></div>;

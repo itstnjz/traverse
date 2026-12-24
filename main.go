@@ -3,7 +3,9 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
+	"encoding/hex"
 	"flag"
 	"fmt"
 	"log"
@@ -163,6 +165,8 @@ func serve(dir, bin string) error {
 	if err != nil {
 		return err
 	}
+	sum := sha256.Sum256(cert.Certificate[0])
+	a.pin = hex.EncodeToString(sum[:])
 	pub, err := net.Listen("tcp", fmt.Sprintf(":%d", s.PanelPort))
 	if err != nil {
 		return err
@@ -174,7 +178,7 @@ func serve(dir, bin string) error {
 	fail := make(chan error, 2)
 	ps, es := newServer(a.public()), newServer(a.edge())
 	go func() {
-		fail <- ps.Serve(newMux(pub, &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12, NextProtos: []string{"http/1.1"}}))
+		fail <- ps.Serve(newMux(pub, &tls.Config{GetCertificate: a.fixed.certFor(&cert), MinVersion: tls.VersionTLS12, NextProtos: []string{"http/1.1"}}))
 	}()
 	go func() { fail <- es.Serve(edge) }()
 	log.Printf("Traverse %s listening on port %d, certificate SHA-256 %s", version, s.PanelPort, fingerprint(cert))
@@ -204,6 +208,7 @@ func serve(dir, bin string) error {
 	a.restartRemotes()
 	go a.loop(ctx)
 	go every(ctx, 30*time.Minute, func() { a.apps.check(ctx) })
+	go every(ctx, 10*time.Minute, func() { a.keepFixed(ctx, false) })
 	go every(ctx, 2*time.Second, a.sys.sample)
 	go every(ctx, 5*time.Second, func() { a.tun.Poll(a.st.Settings()) })
 	select {

@@ -10,15 +10,20 @@ import { t, N, lang, setLang, load, save, country, placeName, size, mbps } from 
 import { I, Num, Speed, Tabs, Seg, LangSeg, Sheet, Logo } from "./ui.jsx";
 import { Rail, Places, ProtoSheet } from "./places.jsx";
 import { Start } from "./start.jsx";
+import { ways, seek, adopt } from "./home.js";
 import { IpPill, readTrace, GeoSheet, geoPoint, UpdateBar, UpdateSheet, updateSources, updateLine, newer } from "./extras.jsx";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const clock = (s) => [Math.floor(s / 3600), Math.floor(s / 60) % 60, s % 60].map((x) => N(x).padStart(2, N(0))).join(":");
-async function fetchSub(url) {
-  let r;
-  try { r = await bridge.fetchText(url); } catch { throw new Error(t("The link did not answer. Check your internet, or ask for a new link.")); }
-  if (r.status !== 200) throw new Error(t("The link did not answer. Check your internet, or ask for a new link."));
-  const s = parseSubscription(r.body, r.headers); if (!s.servers.length) throw new Error(t("This link has no usable servers. The subscription may have ended."));
-  return { ...s, url, at: Date.now() };
+async function fetchSub(old, vpn) {
+  const ask = async (w) => {
+    let r;
+    try { r = await bridge.fetchText(w.u, { vpn: !!w.vpn, pin: w.pin || "" }); } catch { throw new Error(t("The link did not answer. Check your internet, or ask for a new link.")); }
+    if (r.status !== 200) throw new Error(t("The link did not answer. Check your internet, or ask for a new link."));
+    const s = parseSubscription(r.body, r.headers); if (!s.servers.length) throw new Error(t("This link has no usable servers. The subscription may have ended."));
+    return { s, h: r.headers };
+  };
+  const [{ s, h }, way] = await seek(ways(old, vpn), ask);
+  return { ...s, ...adopt(old, way, h), at: Date.now() };
 }
 const routeName = (d) => (!d ? "" : d.route === "ikev2" ? "IKEv2" : d.route === "cdn" ? "Cloudflare" : t(d.bridge ? "Bridge, port {0}" : d.route === "udp" ? "UDP, port {0}" : "Direct, port {0}", d.port));
 
@@ -49,8 +54,10 @@ function App() {
     try { const r = await bridge.ping(l.map(({ host, port, udp }) => ({ host, port, udp }))), o = {}; l.forEach(({ c, city, udp, more }, i) => { const v = r[i]; for (const k of city ? [c, c + "/" + city] : [c]) if (v > 0) o[k] = o[k] > 0 ? Math.min(o[k], v) : v; else if (!udp && !more && !(k in o)) o[k] = -1; }); setPings(o); } catch {}
     setBusy(false);
   }, [sub]);
+  const lost = useRef(false); // the last update failed: once the VPN is on, the panel can be asked through it
+  useEffect(() => { if (st !== "on" || !sub?.url) return; const i = setTimeout(() => lost.current && updRef.current(true), 2500); return () => clearTimeout(i); }, [st]);
   const updRef = useRef(); updRef.current = (q) => update(q);
-  const update = async (quiet) => { if (!sub.url) return; setUpd(true); try { put({ ...(await fetchSub(sub.url)), app: 2, mine: sub.mine }); quiet || toast(t("Updated")); } catch (e) { quiet || toast(e.message, 1); } setUpd(false); };
+  const update = async (quiet) => { if (!sub.url) return; setUpd(true); try { put({ ...(await fetchSub(sub, S.current.st === "on" && !nat.current)), app: 2, mine: sub.mine }); lost.current = false; quiet || toast(t("Updated")); } catch (e) { lost.current = true; quiet || toast(e.message, 1); } setUpd(false); };
   useEffect(() => { const back = () => { const s = load("sub", null); if (!document.hidden && s?.url && Date.now() - s.at > 12e4) updRef.current(true); }; document.addEventListener("visibilitychange", back); return () => document.removeEventListener("visibilitychange", back); }, []);
   useEffect(() => onTheme((d, m) => bridge.theme?.(d, m)), []);
   useEffect(() => {
@@ -67,7 +74,7 @@ function App() {
     const id = ++ipRun.current; setIp(null); if (!sub || !bridge.myIp || st === "connecting") return;
     (async () => { for (let i = 0; i < 4 && ipRun.current === id; i++) { try { const r = readTrace(await bridge.myIp(st === "on" && !nat.current)); if (ipRun.current !== id) return; if (r) return setIp(r); } catch {} await sleep(1500 * (i + 1)); } })();
   }, [st, net, !!sub]);
-  const [up, setUp] = useState(null), [later, setLater] = useState(""), checkUp = (auto) => bridge.update.check(updateSources(sub?.url), auto).then(setUp);
+  const [up, setUp] = useState(null), [later, setLater] = useState(""), checkUp = (auto) => bridge.update.check(updateSources(sub), auto).then(setUp);
   useEffect(() => { if (!sub || !bridge.update) return; bridge.update.on(setUp); const go = () => checkUp().catch(() => {}), i = setInterval(go, 6 * 36e5); go(); return () => clearInterval(i); }, [sub?.url]);
   // Fake location. "vpn" follows the server in use; while it reconnects, the last place stays.
   const [geo, setG] = useState(load("geo", { on: false, at: "vpn" })), setGeo = (g) => { setG(g); save("geo", g); }, stay = useRef("");
@@ -157,7 +164,7 @@ function App() {
   const closeSheet = () => { setSheet(""); if (changed.current && (st === "on" || st === "connecting")) { connect(cur, { ...DEFAULTS, ...load("opt", {}) }); toast(t("Reconnecting with the new settings")); } changed.current = false; };
   closeRef.current = closeSheet;
   const putMine = (l) => { put({ ...sub, mine: l }); test({ ...sub, mine: l }); };
-  if (!sub) return <Start clip={bridge.clipboard} add={async (u, links) => { const s = links ? { url: "", servers: [], mine: links, title: "", used: 0, total: 0, expire: 0, hours: 1e6, at: Date.now(), app: 2 } : { ...(await fetchSub(u)), app: 2 }; put(s); setSel("auto"); setP(HOME); test(s); }} />;
+  if (!sub) return <Start clip={bridge.clipboard} add={async (u, links) => { const s = links ? { url: "", servers: [], mine: links, title: "", used: 0, total: 0, expire: 0, hours: 1e6, at: Date.now(), app: 2 } : { ...(await fetchSub({ url: u })), app: 2 }; put(s); setSel("auto"); setP(HOME); test(s); }} />;
   const route = st === "on" && stat.best >= 0 ? used.current[stat.best] : null, real = cur === "auto" && route?.c ? route.c : cur, cls = (i) => "page " + (page === i ? "on" : i < page ? "l" : "r"), left = sub.expire ? Math.ceil((sub.expire * 1000 - Date.now()) / 864e5) : null, P = { gs, sel: code, proto, st, pings, choose, cur };
   return <><div class="frame"><div class="stage">
     <Places cls={cls(0)} {...P} busy={busy || upd} test={() => { test(); update(true); }} />

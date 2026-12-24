@@ -576,7 +576,7 @@ func TestBridge(t *testing.T) {
 		t.Fatal(err)
 	}
 	outs, rules := b["outbounds"].([]any), b["routing"].(M)["rules"].([]any)
-	if len(outs) != 5 || rules[len(rules)-1].(M)["balancerTag"] != "exit" || b["routing"].(M)["domainStrategy"] != "AsIs" {
+	if len(outs) != 6 || rules[len(rules)-1].(M)["balancerTag"] != "exit" || b["routing"].(M)["domainStrategy"] != "AsIs" {
 		t.Fatal(outs, rules)
 	}
 	id := outs[2].(M)["settings"].(M)["vnext"].([]M)[0]["users"].([]M)[0]["id"]
@@ -948,5 +948,121 @@ func TestApps(t *testing.T) {
 	b := newApp(st, t.TempDir())
 	if b.apps.rel == nil || b.apps.rel.Version != "2.7.0" || !b.apps.have(b.apps.rel.Files["win"]) {
 		t.Fatal("the release was lost after a restart")
+	}
+}
+
+// The whole way to a certificate for an IP, against Let's Encrypt's own test server. TRAVERSE_PEBBLE is its folder.
+func TestFixedLink(t *testing.T) {
+	st, _ := openStore(t.TempDir())
+	a := newApp(st, t.TempDir())
+	u := &User{ID: 1, Name: "x", Token: "tok", Enabled: true}
+	st.edit(func(d *Data) error {
+		d.Users = []*User{u}
+		d.Settings.ServerAddr, d.Settings.PanelPort = "127.0.0.1", 18443
+		return nil
+	})
+	own, err := loadCert(st.dir, "127.0.0.1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := sha256.Sum256(own.Certificate[0])
+	a.pin = hex.EncodeToString(h[:])
+	if a.subURL(u) != "" || a.fixedURL(u) != "" || len(a.homes(u)) != 1 {
+		t.Fatal("no permanent link yet, only the pinned address")
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:18443")
+	if err != nil {
+		t.Skip(err)
+	}
+	go newServer(a.public()).Serve(newMux(ln, &tls.Config{GetCertificate: a.fixed.certFor(&own), NextProtos: []string{"http/1.1"}}))
+	defer ln.Close()
+
+	// An agent answers for the panel, inside the VPN only.
+	ag := httptest.NewServer(passHome(func() home { return home{"127.0.0.1:18443", a.pin} }, http.NotFoundHandler()))
+	defer ag.Close()
+	ask := func(host, path string) *http.Response {
+		q, _ := http.NewRequest("GET", ag.URL+path, nil)
+		q.Host = host
+		q.Header.Set("User-Agent", "Traverse/2.0 v2ray")
+		r, err := http.DefaultClient.Do(q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Body.Close()
+		return r
+	}
+	inside := func() {
+		t.Helper()
+		if r := ask(insideHost, "/s/tok"); r.StatusCode != 200 || r.Header.Get("Traverse-Home") == "" {
+			t.Fatal("not answered inside the VPN", r.Status)
+		}
+		for _, x := range [][2]string{{"example.com", "/s/tok"}, {insideHost, "/s/nobody"}, {insideHost, "/" + st.Settings().BasePath + "/"}} {
+			if ask(x[0], x[1]).StatusCode != 404 {
+				t.Fatal("answered", x)
+			}
+		}
+	}
+	inside()
+
+	dir := os.Getenv("TRAVERSE_PEBBLE")
+	if dir == "" {
+		t.Skip("TRAVERSE_PEBBLE is not set")
+	}
+	ca, err := os.ReadFile(dir + "/ca.pem")
+	if err != nil {
+		t.Fatal(err)
+	}
+	acmeRoots, acmeLocal, acmeListen, acmeURL = x509.NewCertPool(), true, ":5002", "https://127.0.0.1:14000/dir"
+	acmeRoots.AppendCertsFromPEM(ca)
+	a.keepFixed(context.Background(), false)
+	if v := a.fixedView(); v["ready"] != true {
+		t.Fatal(v)
+	}
+	if a.subURL(u) != "" {
+		t.Fatal("the link changed before the admin chose it")
+	}
+	st.edit(func(d *Data) error { d.Settings.FixedLink = true; return nil })
+	if a.subURL(u) != "https://127.0.0.1:18443/s/tok" || a.homes(u)[0]["pin"] != a.pin {
+		t.Fatal(a.subURL(u), a.homes(u))
+	}
+	// An ordinary app, which trusts only public certificates, opens the link.
+	pool := x509.NewCertPool()
+	r, err := (&http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}}).Get("https://127.0.0.1:15000/roots/0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, _ := io.ReadAll(r.Body)
+	pool.AppendCertsFromPEM(root)
+	c := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool}}}
+	if r, err = c.Get(a.subURL(u)); err != nil || r.StatusCode != 200 || r.Header.Get("New-Url") != "" {
+		t.Fatal(err, r)
+	}
+	w, q := httptest.NewRecorder(), httptest.NewRequest("GET", "/s/tok", nil)
+	q.Host = "old-name.trycloudflare.com"
+	a.serveSub(w, q)
+	if w.Header().Get("New-Url") != a.subURL(u) || w.Header().Get("Moved-Permanently-To") != a.subURL(u) {
+		t.Fatal("apps on the old address were not told", w.Header())
+	}
+	inside()
+	first := a.fixed.cert
+	a.keepFixed(context.Background(), true)
+	if a.fixed.cert != first {
+		t.Fatal("renewed too early")
+	}
+	a.fixed.cert.Leaf.NotAfter = time.Now().Add(30 * time.Hour)
+	a.fixed.cert.Leaf.NotBefore = time.Now().Add(-130 * time.Hour)
+	a.keepFixed(context.Background(), true)
+	if a.fixed.cert == first {
+		t.Fatal("not renewed")
+	}
+	if b := newApp(st, t.TempDir()); !b.fixed.ready("127.0.0.1") {
+		t.Fatal("lost after a restart")
+	}
+	acmeListen = ":18443" // busy
+	a.fixed.cert.Leaf.NotAfter = time.Now().Add(20 * time.Hour)
+	a.fixed.cert.Leaf.NotBefore = time.Now().Add(-130 * time.Hour)
+	a.keepFixed(context.Background(), true)
+	if v := a.fixedView(); v["ready"] != true || v["error"] == "" {
+		t.Fatal("a failed renewal must keep the working certificate", v)
 	}
 }

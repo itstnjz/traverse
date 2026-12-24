@@ -189,9 +189,14 @@ public class VpnPlugin extends Plugin {
     public void fetchText(PluginCall call) {
         String url = call.getString("url", "");
         if (!url.startsWith("https://") && !url.startsWith("http://")) { call.reject("address"); return; }
+        boolean vpn = Boolean.TRUE.equals(call.getBoolean("vpn", false));
+        String pin = call.getString("pin", "");
+        if (vpn && !TunnelService.running) { call.reject("off"); return; }
         pool.execute(() -> {
             try {
-                HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+                java.net.Proxy p = vpn ? new java.net.Proxy(java.net.Proxy.Type.HTTP, new InetSocketAddress("127.0.0.1", proxyPort)) : null;
+                HttpURLConnection c = (HttpURLConnection) (p == null ? new URL(url).openConnection() : new URL(url).openConnection(p));
+                if (!pin.isEmpty() && c instanceof javax.net.ssl.HttpsURLConnection) Pin.apply((javax.net.ssl.HttpsURLConnection) c, pin);
                 c.setConnectTimeout(12000);
                 c.setReadTimeout(15000);
                 c.setRequestProperty("User-Agent", "Traverse/2.0 v2ray");

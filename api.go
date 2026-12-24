@@ -30,7 +30,7 @@ var distFS embed.FS
 //go:embed web/dist/qr.js
 var qrJS string
 
-var version = "2.7.0"
+var version = "2.8.0"
 
 type handler func(r *http.Request) (any, error)
 
@@ -119,6 +119,11 @@ func (a *App) buildPanel() {
 	})
 	api("GET /state", false, a.state)
 	api("GET /usage", false, a.usage)
+	api("GET /link", false, func(*http.Request) (any, error) { return a.fixedView(), nil })
+	api("POST /link/check", true, func(r *http.Request) (any, error) {
+		a.keepFixed(context.WithoutCancel(r.Context()), true)
+		return a.fixedView(), nil
+	})
 	api("GET /apps", false, func(*http.Request) (any, error) { return a.apps.view(), nil })
 	api("POST /apps/check", true, func(r *http.Request) (any, error) {
 		a.apps.check(context.WithoutCancel(r.Context()))

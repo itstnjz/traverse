@@ -1,0 +1,12 @@
+// Finding the subscription again after its address has changed.
+import test from "node:test"; import assert from "node:assert"; import { readHomes, ways, seek, adopt, INSIDE } from "../src/home.js";
+const T = "/s/8066cf83e41378b6e70ed606555613f7", old = "https://old.trycloudflare.com" + T, fix = "https://203.0.113.5:8443" + T, now = "https://new.trycloudflare.com" + T, pin = "a".repeat(64), head = (l) => ({ "Traverse-Home": btoa(JSON.stringify(l)) });
+const net = (alive, log = []) => async (w) => { log.push(w.u + (w.vpn ? "|v" : "")); if (!alive.includes(w.u + (w.vpn ? "|v" : ""))) throw new Error("dead"); return w.u; };
+test("only addresses of the same subscription are kept", () => {
+  assert.deepEqual(readHomes(head([{ u: fix, pin }, { u: "https://evil.com/s/another-token" }, { u: "javascript:1" }, { u: now, pin: "x" }, { u: now }]), old), [{ u: fix, pin }, { u: now }]);
+  for (const h of [{}, { "traverse-home": "%%" }, head({}), head([1, null])]) assert.deepEqual(readHomes(h, old), []);
+});
+test("a dead link is replaced by the panel's other address", async () => { const sub = { url: old, homes: [{ u: old }, { u: fix, pin }] }, [, w] = await seek(ways(sub, false), net([fix]), 20); assert.equal(w.pin, pin); const n = adopt(sub, w, head([{ u: now }, { u: fix, pin }])); assert.deepEqual(n, { url: now, homes: [{ u: now }, { u: fix, pin }], last: fix }); });
+test("a link that died before this version is found inside the VPN", async () => { const sub = { url: old }; await assert.rejects(seek(ways(sub, false), net([]), 5)); const [, w] = await seek(ways(sub, true), net([INSIDE + T + "|v"]), 5); const n = adopt(sub, w, head([{ u: fix }, { u: now }])); assert.equal(n.url, fix); assert.equal(n.last, ""); });
+test("a working link is asked alone, and a silent one does not hold the others up", async () => { const log = [], sub = { url: fix, homes: [{ u: fix }, { u: now }] }; await seek(ways(sub, true), net([fix], log), 50); assert.deepEqual(log, [fix]); const [r] = await seek([{ u: "slow" }, { u: "b" }], (w) => (w.u === "b" ? Promise.resolve(1) : new Promise(() => {})), 20); assert.equal(r, 1); });
+test("other providers' links stay as they are", async () => { const sub = { url: "https://example.com/api?x=1" }; assert.deepEqual(ways(sub, false), [{ u: sub.url }]); assert.ok(!ways(sub, true).some((w) => w.u.startsWith(INSIDE))); assert.equal(adopt(sub, { u: sub.url }, {}).url, sub.url); });

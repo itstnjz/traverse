@@ -51,7 +51,9 @@ type App struct {
 	remMu sync.Mutex
 	rem   map[int64]*remote
 
-	apps *appStore
+	apps  *appStore
+	fixed *fixedLink
+	pin   string // SHA-256 of the panel's own certificate
 }
 
 func notFound(w http.ResponseWriter) { http.Error(w, "404 page not found", 404) }
@@ -60,6 +62,8 @@ func newApp(st *Store, bin string) *App {
 	a := &App{st: st, live: map[int64]live{}, rem: map[int64]*remote{}}
 	a.apps = &appStore{dir: filepath.Join(st.dir, "apps"), fresh: func(v string) { a.st.Event("location", "App "+v+" is ready for users") }}
 	a.apps.load()
+	a.fixed = &fixedLink{dir: st.dir}
+	a.fixed.load()
 	a.xr = &Xray{bin: filepath.Join(bin, "xray"), dir: st.dir, apiPort: 30085}
 	a.xr.onCrash = func() { a.notify("core", "Xray stopped unexpectedly and is being restarted") }
 	a.tun = &Tunnel{bin: filepath.Join(bin, "cloudflared"), dir: st.dir, unit: "traverse-tunnel", metrics: 30081}
@@ -67,7 +71,11 @@ func newApp(st *Store, bin string) *App {
 		if last := a.st.lastHost(); last != h {
 			a.st.setLastHost(h)
 			if last != "" {
-				a.notify("tunnel", "The Cloudflare address changed to "+h+". Send users their new subscription link.")
+				if s := a.st.Settings(); s.FixedLink && a.fixed.ready(s.fixedHost()) {
+					a.notify("tunnel", "The Cloudflare address changed to "+h+". Users keep their permanent link; there is nothing to do.")
+				} else {
+					a.notify("tunnel", "The Cloudflare address changed to "+h+". Traverse apps find it by themselves. Send everyone else their new subscription link.")
+				}
 			} else {
 				a.notify("tunnel", "Cloudflare tunnel connected at "+h)
 			}
@@ -105,6 +113,11 @@ func (a *App) configFor(server int64) (M, error) {
 	if v, e := a.st.Server(server); e == nil && v.Bridge {
 		a.addBridge(c, v)
 	}
+	port := a.st.Settings().EdgePort
+	if server != 0 {
+		port = 30080
+	}
+	inside(c, port)
 	if v := a.vpnFor(server, ins, time.Now().Unix()); v != nil {
 		b, _ := json.Marshal(v)
 		var m M

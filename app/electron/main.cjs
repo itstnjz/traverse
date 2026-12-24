@@ -54,7 +54,12 @@ async function start(cfg, title, o = {}) {
 const probe = ({ host, port, udp, quick }) => new Promise((ok) => { if (udp) return ok(0); const t = process.hrtime.bigint(), s = N.connect({ host, port }); s.setTimeout(quick ? 1400 : 2500); const end = (v) => { s.destroy(); ok(v); }; s.once("connect", () => end(Math.max(1, Number((process.hrtime.bigint() - t) / 1000000n)))); s.once("timeout", () => end(-1)); s.once("error", () => end(-1)); });
 
 const api = {
-  async fetchText(url) { if (!/^https?:\/\//.test(url)) throw new Error("address"); const r = await net.fetch(url, { headers: { "User-Agent": "Traverse/2.0 v2ray" }, signal: AbortSignal.timeout(20000) }); return { status: r.status, body: (await r.text()).slice(0, 8 << 20), headers: Object.fromEntries(r.headers) }; },
+  async fetchText(url, { vpn = false, pin = "" } = {}) {
+    if (!/^https?:\/\//.test(url)) throw new Error("address"); if (vpn && !core) throw new Error("off");
+    const o = { headers: { "User-Agent": "Traverse/2.0 v2ray" } }; let r;
+    if (vpn || pin) r = await side(url, vpn, 20000, o, /^[\da-f]{64}$/.test(pin) ? pin : ""); else r = await net.fetch(url, { ...o, signal: AbortSignal.timeout(20000) });
+    return { status: r.status, body: (await r.text()).slice(0, 8 << 20), headers: Object.fromEntries(r.headers) };
+  },
   // While the whole computer is covered, only the helper can still see the real network.
   ping: async (l) => (whole && (await helper.call("ping", l).catch(() => null))) || Promise.all(l.slice(0, 500).map(probe)),
   ports: async (fixed) => (ports = [fixed > 1023 && fixed < 65536 ? fixed : await freePort(), await freePort(), await freePort()]), race: (pass, users) => race(ports[2], pass, users), apps: () => require("./apps.cjs")(),
@@ -66,7 +71,12 @@ const api = {
   openUrl(u) { if (/^https:\/\//.test(u)) shell.openExternal(u); },
 };
 /** Requests outside the window's own session: straight out, or through the VPN while it is on. */
-const side = async (url, vpn, ms) => { const s = session.fromPartition(vpn ? "side-vpn" : "side"); await s.setProxy(vpn && ports[0] ? { proxyRules: "http://127.0.0.1:" + ports[0] } : { mode: "direct" }); return s.fetch(url, { cache: "no-store", credentials: "omit", ...(ms ? { signal: AbortSignal.timeout(ms) } : {}) }); };
+const side = async (url, vpn, ms, o, pin = "") => {
+  const s = session.fromPartition((vpn ? "side-vpn" : "side") + pin); // the answer about a certificate is remembered per session, so each pin has its own
+  if (pin) s.setCertificateVerifyProc((q, done) => { let h = ""; try { h = require("node:crypto").createHash("sha256").update(Buffer.from(q.certificate.data.replace(/-----[^-]+-----|\s/g, ""), "base64")).digest("hex"); } catch {} done(h === pin || q.errorCode === 0 ? 0 : -2); });
+  await s.setProxy(vpn && ports[0] ? { proxyRules: "http://127.0.0.1:" + ports[0] } : { mode: "direct" });
+  return s.fetch(url, { cache: "no-store", credentials: "omit", ...o, ...(ms ? { signal: AbortSignal.timeout(ms) } : {}) });
+};
 let told = "";
 const update = require("./update.cjs")({ dir: app.getPath("userData"), version: app.getVersion(), exe: process.execPath, get: side, vpnOn: () => !!core, key: process.env.TRAVERSE_UPDATE_KEY && !app.isPackaged ? process.env.TRAVERSE_UPDATE_KEY : undefined, say: (s) => {
   win?.webContents.send("t:update", s);

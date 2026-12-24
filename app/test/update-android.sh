@@ -21,4 +21,7 @@ adb shell appops set $P android:mock_location allow
 (timeout 60 adb shell am instrument -w -e class $P.UpdateTest#location $T > geo.txt) & sleep 9; adb shell dumpsys location > loc.txt; grep -iE "last location=|last mock|Location\[(gps|network|fused)" loc.txt | head -8 | cut -c1-160
 grep -qE "52\.5(1|2)[0-9]*,13\.40" loc.txt && echo "ok   apps see Berlin" || { echo "FAIL no fake location"; bad=1; }
 sleep 12; cat geo.txt; grep -q "OK (1 test)" geo.txt || bad=1
+openssl req -x509 -newkey rsa:2048 -nodes -days 9 -subj /CN=localhost -keyout tk.pem -out tc.pem 2> /dev/null; PIN=$(openssl x509 -in tc.pem -outform der | sha256sum | cut -c1-64)
+python3 -c "import http.server,ssl;s=http.server.ThreadingHTTPServer(('',8078),http.server.SimpleHTTPRequestHandler);c=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER);c.load_cert_chain('tc.pem','tk.pem');s.socket=c.wrap_socket(s.socket,server_side=True);s.serve_forever()" > /dev/null 2>&1 & WEB2=$!; sleep 2
+timeout 60 adb shell am instrument -w -e class $P.UpdateTest#pin -e pin $PIN $T > pin.txt; grep -q "OK (1 test)" pin.txt && echo "ok   only the known certificate is accepted" || { cat pin.txt; echo "FAIL pin"; bad=1; }; kill $WEB2
 adb logcat -d -b crash | tail -30; kill $WEB; adb kill-server; exit $bad
