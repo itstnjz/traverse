@@ -111,7 +111,7 @@ app.whenReady().then(async () => {
   await session.defaultSession.setProxy({ mode: "direct" });
   open(process.argv.includes("--hidden") || app.getLoginItemSettings().wasOpenedAtLogin); app.on("activate", () => (win ? show() : open()));
   setInterval(() => update.sources().length && update.check().catch(() => {}), 6 * 3600e3);
-  tray = new Tray(look.tray()); look.apply(); tray.setToolTip("Traverse");
+  tray = new Tray(look.tray()); look.apply(); setTimeout(look.apply, 30000); // an installer may still be writing the shortcuts at first tray.setToolTip("Traverse");
   const app_ = () => (win ? show() : open()), small = () => { if (!win) open(true); card.toggle(tray.getBounds()); };
   if (!app.isPackaged) globalThis.traverseTray = small, (globalThis.traverseLook = look); // lets the test open it
   if (process.platform === "darwin") { tray.on("click", small); tray.on("right-click", small); } // on a Mac a click opens it

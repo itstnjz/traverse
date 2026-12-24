@@ -131,8 +131,8 @@ public class UpdateTest {
             Icons.want(c(), k); Icons.apply(c()); Thread.sleep(4000);
             assertEquals(k.equals("sky") ? "MainActivity" : "Icon_" + k, entry());
             android.graphics.drawable.Drawable d = c().getPackageManager().getActivityIcon(c().getPackageManager().getLaunchIntentForPackage(c().getPackageName()));
-            android.graphics.Bitmap b = android.graphics.Bitmap.createBitmap(96, 96, android.graphics.Bitmap.Config.ARGB_8888); d.setBounds(0, 0, 96, 96); d.draw(new android.graphics.Canvas(b));
-            java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream(); b.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, o);
+            android.graphics.Bitmap b = android.graphics.Bitmap.createBitmap(80, 80, android.graphics.Bitmap.Config.ARGB_8888); d.setBounds(0, 0, 80, 80); d.draw(new android.graphics.Canvas(b));
+            java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream(); b.compress(android.graphics.Bitmap.CompressFormat.WEBP, 70, o);
             android.util.Log.i("UPICON", k + " " + android.util.Base64.encodeToString(o.toByteArray(), android.util.Base64.NO_WRAP));
             assertTrue("the icon stopped the VPN", TunnelService.running);
         }
