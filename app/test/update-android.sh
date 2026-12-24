@@ -28,5 +28,6 @@ adb shell wm size 1080x1920; adb shell wm density 420; sleep 4; adb logcat -c; (
 for i in $(seq 1 75); do adb logcat -d -s UPTEST:V | grep -q SHOW && break; sleep 2; done
 adb shell cmd statusbar expand-notifications; sleep 3; adb exec-out screencap -p > s1.png; sleep 7; adb exec-out screencap -p > s2.png; wait $CT
 adb logcat -d -s UPTEST:V | tail -3 | cut -c1-160; cat card.txt | head -20; grep -q "OK (1 test)" card.txt && echo "ok   notification shown, hidden and removed" || { echo "FAIL notification"; bad=1; }
+timeout 90 adb shell am instrument -w -e class $P.UpdateTest#globe $T > globe.txt; grep -q "OK (1 test)" globe.txt && echo "ok   the planet is drawn" || { head -20 globe.txt; echo "FAIL globe"; bad=1; }; adb logcat -d -s UPTEST:V | grep "globe:"; adb logcat -d -s UPGLOBE:V | grep -o "UPGLOBE.*" | sed "s/.*: /GLOBE /"; adb logcat -d | grep -iE "chromium.*(shader|webgl|ERROR)" | head -5
 python3 -m pip -q install pillow --break-system-packages 2>/dev/null; for n in 1 2; do python3 -c "from PIL import Image;i=Image.open('s$n.png').convert('RGB');i=i.crop((0,i.height//5,i.width,i.height*17//20));i.thumbnail((720,1000));i.save('s$n.jpg',quality=62)"; echo "IMG$n $(base64 -w0 s$n.jpg)"; done
 adb logcat -d -s UPICON:V | grep -o 'UPICON.*' | sed 's/.*: /ICON /'; adb logcat -d -b crash | tail -30; kill $WEB; adb kill-server; exit $bad

@@ -7,7 +7,7 @@ import NAMES from "./earth-names.json";
 const QUAD = `#version 300 es
 in vec2 p;void main(){gl_Position=vec4(p,0.,1.);}`;
 const EARTH = `#version 300 es
-precision highp float;out vec4 o;
+precision highp float;precision highp int;precision highp sampler2D;out vec4 o;
 uniform vec2 uC,uV;uniform float uR,uT,uLife,uMap,uDark,uSeek,uPush,uPin,uId,uErr;uniform vec4 uCam;uniform vec3 uTo,uFrom,uBack,uDeep,uRim,uPage,uGlow;
 uniform sampler2D tDay,tMix,tCloud,tId;
 const float PI=3.14159265;const vec3 L=vec3(.70,.46,.545);

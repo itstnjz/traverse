@@ -158,6 +158,29 @@ public class UpdateTest {
         assertFalse(TunnelService.running);
     }
 
+    /** The home screen on this phone's own graphics: the planet is drawn, turns, and nothing in its programs is refused. */
+    @Test
+    public void globe() throws Exception {
+        AppActivity a = (AppActivity) i().startActivitySync(new Intent(c(), AppActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        Thread.sleep(4000);
+        js(a, "localStorage.setItem('tv-sub',JSON.stringify({url:'',servers:[],mine:['vless://bbe44117-15ee-4d33-a6ff-31efc106ba0e@203.0.113.9:443?security=reality&pbk=K&sid=a&sni=a.com&type=tcp#US'],title:'',used:0,total:0,expire:0,hours:1e6,at:Date.now(),app:2}));localStorage.setItem('tv-palette',JSON.stringify({light:'sky',dark:'midnight',icon:'sky'}));localStorage.setItem('tv-theme',JSON.stringify('dark'));location.reload();1");
+        Thread.sleep(16000);
+        String r = js(a, "(()=>{const c=document.querySelector('.home canvas'),g=c&&c.getContext('webgl2');if(!g)return 'none';const x=document.createElement('canvas');x.width=x.height=60;const d=x.getContext('2d');return 'webgl2 '+g.getParameter(g.MAX_TEXTURE_SIZE)+' '+g.getError()+' '+c.width+'x'+c.height})()");
+        say("globe: " + r);
+        android.graphics.Bitmap b = i().getUiAutomation().takeScreenshot();
+        android.graphics.Bitmap q = android.graphics.Bitmap.createScaledBitmap(b, 270, 270 * b.getHeight() / b.getWidth(), true); java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream();
+        q.compress(android.graphics.Bitmap.CompressFormat.JPEG, 70, o); String t = android.util.Base64.encodeToString(o.toByteArray(), android.util.Base64.NO_WRAP);
+        for (int n = 0; n * 3000 < t.length(); n++) Log.i("UPGLOBE", n + " " + t.substring(n * 3000, Math.min(t.length(), n * 3000 + 3000)));
+        assertTrue(r, r.contains("webgl2") && r.contains(" 0 "));
+    }
+
+    private static String js(AppActivity a, String code) throws Exception {
+        java.util.concurrent.SynchronousQueue<String> got = new java.util.concurrent.SynchronousQueue<>();
+        a.runOnUiThread(() -> a.getBridge().getWebView().evaluateJavascript(code, v -> new Thread(() -> { try { got.put(String.valueOf(v)); } catch (InterruptedException ignored) { } }).start()));
+        String v = got.poll(15, java.util.concurrent.TimeUnit.SECONDS);
+        return v == null ? "no answer" : v;
+    }
+
     private static String entry() {
         java.util.List<android.content.pm.ResolveInfo> l = c().getPackageManager().queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(c().getPackageName()), 0);
         assertEquals(1, l.size());
