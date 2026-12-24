@@ -26,7 +26,7 @@ python3 -c "import http.server,ssl;s=http.server.ThreadingHTTPServer(('',8078),h
 timeout 60 adb shell am instrument -w -e class $P.UpdateTest#pin -e pin $PIN $T > pin.txt; grep -q "OK (1 test)" pin.txt && echo "ok   only the known certificate is accepted" || { cat pin.txt; echo "FAIL pin"; bad=1; }; kill $WEB2
 adb shell wm size 1080x1920; adb shell wm density 420; sleep 4; adb logcat -c; (timeout 170 adb shell am instrument -w -e class $P.UpdateTest#card -e card $(base64 -w0 ../test/card.json) $T > card.txt) & CT=$!
 for i in $(seq 1 75); do adb logcat -d -s UPTEST:V | grep -q SHOW && break; sleep 2; done
-adb shell cmd statusbar expand-notifications; sleep 3; adb exec-out screencap -p > s1.png; W=$(adb shell wm size | grep -oE '[0-9]+x' | tail -1 | tr -d x); adb shell input swipe 540 760 540 1300 400; sleep 2; adb exec-out screencap -p > s2.png; wait $CT
+adb shell cmd statusbar expand-notifications; sleep 3; adb exec-out screencap -p > s1.png; sleep 7; adb exec-out screencap -p > s2.png; wait $CT
 adb logcat -d -s UPTEST:V | tail -3 | cut -c1-160; cat card.txt | head -20; grep -q "OK (1 test)" card.txt && echo "ok   notification shown, hidden and removed" || { echo "FAIL notification"; bad=1; }
-python3 -m pip -q install pillow --break-system-packages 2>/dev/null; for n in 1 2; do python3 -c "from PIL import Image;i=Image.open('s$n.png').convert('RGB');i=i.crop((0,0,i.width,i.height*11//20));i.thumbnail((760,900));i.save('s$n.jpg',quality=62)"; echo "IMG$n $(base64 -w0 s$n.jpg)"; done
+python3 -m pip -q install pillow --break-system-packages 2>/dev/null; for n in 1 2; do python3 -c "from PIL import Image;i=Image.open('s$n.png').convert('RGB');i=i.crop((0,i.height//5,i.width,i.height*17//20));i.thumbnail((720,1000));i.save('s$n.jpg',quality=62)"; echo "IMG$n $(base64 -w0 s$n.jpg)"; done
 adb logcat -d -b crash | tail -30; kill $WEB; adb kill-server; exit $bad

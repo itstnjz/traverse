@@ -105,8 +105,17 @@ public class UpdateTest {
         TunnelService.self.note();
         Thread.sleep(1500);
         assertEquals(1, shown(m));
+        m.cancelAll(); // the note about the update; the VPN's own stays
+        TunnelService.self.note();
         say("SHOW");
-        Thread.sleep(14000);
+        Thread.sleep(9000);
+        android.accessibilityservice.AccessibilityServiceInfo a = i().getUiAutomation().getServiceInfo();
+        a.flags |= android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS;
+        i().getUiAutomation().setServiceInfo(a);
+        for (android.view.accessibility.AccessibilityWindowInfo w : i().getUiAutomation().getWindows()) if (w.getRoot() != null)
+            for (AccessibilityNodeInfo n : w.getRoot().findAccessibilityNodeInfosByText("Las Vegas"))
+                for (AccessibilityNodeInfo x = n; x != null; x = x.getParent()) if (x.getActionList().contains(AccessibilityNodeInfo.AccessibilityAction.ACTION_EXPAND)) { x.performAction(AccessibilityNodeInfo.ACTION_EXPAND); say("expanded"); break; }
+        Thread.sleep(12000);
         c().startService(new Intent(c(), TunnelService.class).setAction(TunnelService.STOP));
         Thread.sleep(3000);
         assertFalse(TunnelService.running);
