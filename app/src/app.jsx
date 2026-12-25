@@ -111,7 +111,8 @@ function App() {
   useEffect(() => { if ((st === "on" || st === "off") && warned.current) { const k = warned.current; warned.current = ""; if (st === "on" || k !== "end") setTimeout(() => warned.current || bridge.alert?.(null)?.catch?.(() => {}), st === "on" ? Math.max(0, 7000 - Date.now() + warnAt.current) : 0); } }, [st]);
   useEffect(() => { let i = 0; const f = () => { clearTimeout(i); i = setTimeout(() => navigator.onLine === false && S.current.st === "on" && warn("net"), 4000); }, g = () => { clearTimeout(i); if (warned.current === "net") { warned.current = ""; bridge.alert?.(null)?.catch?.(() => {}); } }; addEventListener("offline", f); addEventListener("online", g); return () => { removeEventListener("offline", f); removeEventListener("online", g); }; }, []);
   const stopNative = async () => { if (nat.current) { nat.current = null; await bridge.ikev2?.stop().catch((e) => { if (bridge.clip) throw e; }); } };
-  const disconnect = async () => { wish.current = ""; const was = nat.current, id = ++run.current; setSt("off"); setStat({ up: 0, down: 0, best: -1 }); try { await stopNative(); } catch (e) { if (e.code === "STILL" && run.current === id) { adoptNative({ ...was, since }); setGuide("still"); } } await bridge.stop(); };
+  const disconnect = async () => { wish.current = ""; const was = nat.current, id = ++run.current; setSt("off"); setStat({ up: 0, down: 0, best: -1 }); ending.current++; try { await stopNative(); } catch (e) { if (e.code === "STILL" && run.current === id) { adoptNative({ ...was, since }); setGuide("still"); } } finally { ending.current--; } await bridge.stop(); };
+  const ending = useRef(0); // the VPN takes a moment to end, and until then it is still seen as on
   // On the Home Screen the iPhone's Settings decide which location is used, and the VPN can also be switched there. So the app
   // follows: it takes over whatever is connected, and says how to reach the location that was asked for.
   const [guide, setGuide] = useState(""), wish = useRef("");
@@ -123,8 +124,8 @@ function App() {
   useEffect(() => {
     if (!bridge.clip || !sub) return; let busy = false, came = false; // came: back from Settings, and not answered yet
     const f = async () => {
-      if (document.hidden || busy || S.current.st === "connecting") return; const back = came; busy = true; const id = run.current;
-      try { const s = await bridge.clip.now(); if (run.current !== id || S.current.st === "connecting") return; came = false;
+      if (document.hidden || busy || ending.current || S.current.st === "connecting") return; const back = came; busy = true; const id = run.current;
+      try { const s = await bridge.clip.now(); if (run.current !== id || ending.current || S.current.st === "connecting") return; came = false;
         if (back && s && wish.current && atOf(known(s)) !== wish.current) { nat.current = null; setSt("connecting"); try { await bridge.ikev2.stop(); } catch {} return S.current.connect(); }
         if (s && (S.current.st !== "on" || nat.current?.host !== s.host)) { adoptNative(s); if (wish.current && atOf(known(s)) === wish.current) { wish.current = ""; setGuide(""); } }
         else if (!s && S.current.st === "on") { nat.current = null; setSt("off"); setStat({ up: 0, down: 0, best: -1 }); }
