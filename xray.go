@@ -120,11 +120,11 @@ func buildConfig(s Settings, ins []*Inbound, users []*User, allow allowFunc, rel
 			cl := []M{}
 			for _, u := range users {
 				if u.CanConnect(now) && allow(u, i.ID) {
-					cl = append(cl, clientFor(d, u))
+					cl = append(cl, clientsFor(d, u)...)
 				}
 			}
-			if i.Kind == "flux" {
-				for _, b := range relays { // bridges sign in like users, under a name that is never billed
+			if i.relays() {
+				for _, b := range relays { // bridges and entry servers sign in like users, under a name that is never billed
 					c := clientFor(d, &User{UUID: relayID(i, b)})
 					c["email"] = fmt.Sprintf("bridge%d", b)
 					cl = append(cl, c)

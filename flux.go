@@ -106,10 +106,10 @@ func relayID(exit *Inbound, bridge int64) string {
 	return fmt.Sprintf("%x-%x-%x-%x-%x", b[:4], b[4:6], b[6:8], b[8:10], b[10:])
 }
 
-// relaysInto lists the bridges that forward to a location.
+// relaysInto lists the bridges and entry servers that forward to a location.
 func (a *App) relaysInto(server int64) (l []int64) {
 	for _, v := range a.st.Servers() {
-		if v.Bridge && v.Enabled && v.Exit == server && v.ID != server {
+		if v.Enabled && v.ID != server && (v.Bridge && v.Exit == server || !v.Bridge && a.hasIKE(v.ID)) {
 			l = append(l, v.ID)
 		}
 	}

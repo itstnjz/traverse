@@ -419,7 +419,23 @@ func (a *App) serveSub(w http.ResponseWriter, r *http.Request) {
 	a.moved(h, r, u)
 	app := strings.HasPrefix(ua, "traverse/2")
 	if app {
-		f, l = "traverse", a.endpoints(u, true)
+		f = "traverse"
+	}
+	kind, name := whichApp(ua)
+	a.sawApp(u.ID, kind, name)
+	if app { // each kind of Traverse app signs in under its own identity, on every server that already knows it
+		if x, err := a.st.User(u.ID); err == nil {
+			u = x
+		}
+		l = a.endpoints(u, true)
+		if x := u.Apps[kind]; x != nil {
+			own := u.as(kind)
+			for i := range l {
+				if a.knows(l[i].Srv, x.Since) {
+					l[i].User = own
+				}
+			}
+		}
 	}
 	switch f {
 	case "clash":
@@ -439,7 +455,7 @@ func (a *App) serveSub(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if app {
-			n, where := a.nativeLinks(u)
+			n, where := a.nativeLinks(u, kind)
 			links, at = append(links, n...), append(at, where...)
 			h.Set("Traverse-Places", a.places(at))
 		}

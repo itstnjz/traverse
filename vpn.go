@@ -63,6 +63,9 @@ type vpnConf struct {
 	CA    string    `json:"ca"`
 	Svcs  []vpnSvc  `json:"svcs"`
 	Users []vpnUser `json:"users"`
+
+	Exits  []vpnExit  `json:"exits,omitempty"`
+	Phones []vpnPhone `json:"phones,omitempty"`
 }
 
 func (c *vpnConf) has(kind string) bool {
@@ -215,7 +218,10 @@ func (a *App) vpnFor(server int64, ins []*Inbound, now int64) *vpnConf {
 		for _, u := range users {
 			if !seen[u.ID] && u.CanConnect(now) && allow(u, i.ID) {
 				seen[u.ID] = true
-				c.Users = append(c.Users, vpnUser{"u" + strconv.FormatInt(u.ID, 10), logins[u.ID], vpnPass(u)})
+				c.Users = append(c.Users, vpnUser{userKey(u.ID, "vpn"), logins[u.ID], vpnPass(u)})
+				for _, k := range u.kinds() { // a plus sign never appears in a login of its own
+					c.Users = append(c.Users, vpnUser{userKey(u.ID, k), logins[u.ID] + "+" + k, vpnPass(u)})
+				}
 			}
 		}
 	}
@@ -256,6 +262,8 @@ type vpnMgr struct {
 	last       *vpnConf
 	installing bool
 	seen       map[string][2]int64 // session -> bytes in, out last time
+	steered    map[string]int      // address of a phone inside the VPN -> the way it is sent
+	watching   bool
 }
 
 func (m *vpnMgr) path(p string) string { return filepath.Join(vpnRoot, p) }
@@ -342,6 +350,11 @@ func (m *vpnMgr) apply(c *vpnConf) {
 	}
 	m.strongswan(c, last)
 	m.signOut(users)
+	if c != nil && len(c.Exits) > 0 {
+		m.exitNet()
+		m.watch()
+		m.steer(m.sessions())
+	}
 }
 
 // vpnDNS are the name servers that VPN clients are given, and where their questions really go. The addresses exist only
@@ -515,6 +528,8 @@ type session struct {
 	in, out          int64
 	kind, ip, vip    string // the phone's address outside and inside the VPN
 	secs             int64  // how long it has been up
+	dev              string // the name an iPhone's profile gave it
+	idle             int64  // seconds since the last packet from the phone
 }
 
 func (m *vpnMgr) sessions() (l []session) {
@@ -534,7 +549,7 @@ func (m *vpnMgr) sessions() (l []session) {
 			}
 			in, _ := strconv.ParseInt(f[5], 10, 64)
 			o, _ := strconv.ParseInt(f[6], 10, 64)
-			l = append(l, session{kind + "/" + f[10], f[1], "kill " + f[1], in, o, kind, "", "", 0})
+			l = append(l, session{key: kind + "/" + f[10], login: f[1], kill: "kill " + f[1], in: in, out: o, kind: kind})
 		}
 	}
 	if c.has("ikev2") {
@@ -551,6 +566,8 @@ var (
 	vipRe   = regexp.MustCompile(`remote-vips=\[([^ \]]+)`)
 	fromRe  = regexp.MustCompile(`remote-host=([^ }]+)`)
 	upRe    = regexp.MustCompile(` established=(\d+)`)
+	devRe   = regexp.MustCompile(` remote-id=(iphone-[0-9a-f]{10})\b`)
+	idleRe  = regexp.MustCompile(` use-in=(\d+)`)
 	bytesRe = regexp.MustCompile(`bytes-in=(\d+) .*?bytes-out=(\d+)`)
 )
 
@@ -569,6 +586,14 @@ func parseSAs(out string) (l []session) {
 		}
 		if h := upRe.FindStringSubmatch(chunk); h != nil {
 			s.secs, _ = strconv.ParseInt(h[1], 10, 64)
+		}
+		if h := devRe.FindStringSubmatch(chunk); h != nil {
+			s.dev = h[1]
+		}
+		s.idle = 1 << 30
+		for _, h := range idleRe.FindAllStringSubmatch(chunk, -1) {
+			n, _ := strconv.ParseInt(h[1], 10, 64)
+			s.idle = min(s.idle, n)
 		}
 		for _, b := range bytesRe.FindAllStringSubmatch(chunk, -1) {
 			in, _ := strconv.ParseInt(b[1], 10, 64)
@@ -637,11 +662,15 @@ func (m *vpnMgr) stats(users, inb map[string]*traffic) {
 		p := m.seen[s.key]
 		up, down := max(0, s.in-p[0]), max(0, s.out-p[1])
 		now[s.key] = [2]int64{s.in, s.out}
+		who := email[s.login]
+		if s.dev != "" {
+			who = strings.TrimSuffix(who, "-vpn") + "-ios"
+		}
 		for _, x := range []struct {
 			m map[string]*traffic
 			k string
-		}{{users, email[s.login]}, {inb, tag[s.kind]}} {
-			if x.k == "" || x.m == nil {
+		}{{users, who}, {inb, tag[s.kind]}} {
+			if x.k == "" || x.k == "-ios" || x.m == nil {
 				continue
 			}
 			if x.m[x.k] == nil {
@@ -774,7 +803,7 @@ verb 3
 <key>PayloadType</key><string>Configuration</string><key>PayloadUUID</key><string>` + id("p") + `</string><key>PayloadVersion</key><integer>1</integer>
 <key>PayloadContent</key><array>
 <dict><key>PayloadType</key><string>com.apple.security.root</string><key>PayloadIdentifier</key><string>ac.accountor.traverse.ca.` + id("c") + `</string><key>PayloadUUID</key><string>` + id("c") + `</string><key>PayloadVersion</key><integer>1</integer><key>PayloadDisplayName</key><string>` + xmlEsc(s.ServerName) + ` VPN</string><key>PayloadContent</key><data>` + base64.StdEncoding.EncodeToString(ca.Raw) + `</data></dict>
-` + appleVPN(id("v"), label, v.Addr, login, pass, ca.Subject.CommonName, "") + `
+` + appleVPN(id("v"), label, v.Addr, login, login, pass, ca.Subject.CommonName, "") + `
 </array></dict></plist>
 `)
 		return slug + ".mobileconfig", "application/x-apple-aspen-config", body, true
@@ -806,10 +835,10 @@ Read-Host "Press Enter to close"
 const appleSA = `<dict><key>EncryptionAlgorithm</key><string>AES-256</string><key>IntegrityAlgorithm</key><string>SHA2-256</string><key>DiffieHellmanGroup</key><integer>19</integer><key>LifeTimeInMinutes</key><integer>1440</integer></dict>`
 
 // appleVPN is one IKEv2 connection inside an Apple configuration profile.
-func appleVPN(id, label, addr, login, pass, issuer, extra string) string {
+func appleVPN(id, label, addr, login, own, pass, issuer, extra string) string {
 	return `<dict><key>PayloadType</key><string>com.apple.vpn.managed</string><key>PayloadIdentifier</key><string>ac.accountor.traverse.vpn.` + id + `</string><key>PayloadUUID</key><string>` + id + `</string><key>PayloadVersion</key><integer>1</integer><key>PayloadDisplayName</key><string>` + xmlEsc(label) + `</string>
 <key>UserDefinedName</key><string>` + xmlEsc(label) + `</string><key>VPNType</key><string>IKEv2</string>
-<key>IKEv2</key><dict><key>RemoteAddress</key><string>` + addr + `</string><key>RemoteIdentifier</key><string>` + addr + `</string><key>LocalIdentifier</key><string>` + xmlEsc(login) + `</string>
+<key>IKEv2</key><dict><key>RemoteAddress</key><string>` + addr + `</string><key>RemoteIdentifier</key><string>` + addr + `</string><key>LocalIdentifier</key><string>` + xmlEsc(own) + `</string>
 <key>AuthenticationMethod</key><string>None</string><key>ExtendedAuthEnabled</key><integer>1</integer><key>AuthName</key><string>` + xmlEsc(login) + `</string><key>AuthPassword</key><string>` + pass + `</string>
 <key>ServerCertificateIssuerCommonName</key><string>` + xmlEsc(issuer) + `</string><key>EnablePFS</key><integer>1</integer><key>DeadPeerDetectionRate</key><string>Medium</string>
 <key>IKESecurityAssociationParameters</key>` + appleSA + `<key>ChildSecurityAssociationParameters</key>` + appleSA + extra + `</dict></dict>`
@@ -819,10 +848,11 @@ func appleVPN(id, label, addr, login, pass, issuer, extra string) string {
 // app is needed. Its identifiers stay the same for a user, so adding it again updates it instead of making a second one.
 const iphoneFile = "iphone.mobileconfig"
 
-func (a *App) iphoneProfile(u *User) ([]byte, bool) { return a.appleProfile(u, "", "") }
+func (a *App) iphoneProfile(u *User) ([]byte, bool) { return a.appleProfile(u, "", "", "", 0) }
 
-// appleProfile adds extra to every IKEv2 connection and more payloads after them.
-func (a *App) appleProfile(u *User, extra, more string) ([]byte, bool) {
+// appleProfile adds extra to every IKEv2 connection and more payloads after them. With dev, the name of a phone, it holds only
+// the connection to one server, only.
+func (a *App) appleProfile(u *User, extra, more, dev string, only int64) ([]byte, bool) {
 	s := a.st.Settings()
 	ca, err := readCert(s.VPNCA)
 	if err != nil {
@@ -837,18 +867,25 @@ func (a *App) appleProfile(u *User, extra, more string) ([]byte, bool) {
 			continue
 		}
 		v, err := a.st.Server(f["server"].(int64))
-		if err != nil {
+		if err != nil || dev != "" && v.ID != only {
 			continue
+		}
+		own := login
+		if dev != "" {
+			own = dev
 		}
 		place := v.City // no data usage here: a profile keeps the name it was installed with
 		if place == "" {
 			place = v.Name
 		}
 		label := strings.Join(strings.Fields(s.ServerName+" "+flagEmoji(v.Country)+" "+place), " ")
+		if dev != "" { // the location is chosen in the app
+			label = strings.Join(strings.Fields(s.ServerName), " ")
+		}
 		if seen[label]++; seen[label] > 1 {
 			label += " " + strconv.Itoa(seen[label])
 		}
-		list.WriteString("\n" + appleVPN(id("v"+strconv.FormatInt(v.ID, 10)), label, v.Addr, login, pass, ca.Subject.CommonName, extra))
+		list.WriteString("\n" + appleVPN(id("v"+strconv.FormatInt(v.ID, 10)), label, v.Addr, login, own, pass, ca.Subject.CommonName, extra))
 	}
 	if list.Len() == 0 {
 		return nil, false
@@ -877,13 +914,17 @@ func psEsc(s string) string { return strings.NewReplacer(`"`, "", "`", "", "$", 
 
 // nativeLinks describe IKEv2 and OpenVPN for the Traverse apps, which set them up in the device's own VPN
 // settings. Other apps never receive them.
-func (a *App) nativeLinks(u *User) (out []string, at []int64) {
+func (a *App) nativeLinks(u *User, kind string) (out []string, at []int64) {
 	s, base := a.st.Settings(), a.subURL(u)
 	ca, err := readCert(s.VPNCA)
 	if err != nil {
 		return nil, nil
 	}
 	login, pass := vpnLogins(a.st.Users())[u.ID], vpnPass(u)
+	own := login
+	if kind != "" {
+		own += "+" + kind
+	}
 	for _, f := range a.vpnFiles(u) {
 		for _, x := range f["files"].([]M) {
 			file := x["file"].(string)
@@ -895,6 +936,9 @@ func (a *App) nativeLinks(u *User) (out []string, at []int64) {
 			}
 			name := url.PathEscape(f["name"].(string))
 			who := url.UserPassword(login, pass).String()
+			if u.Apps[kind] != nil && a.knows(sid, u.Apps[kind].Since) {
+				who = url.UserPassword(own, pass).String()
+			}
 			switch {
 			case in.Kind == "ikev2" && filepath.Ext(file) == ".mobileconfig":
 				q := url.Values{"ca": {base64.RawURLEncoding.EncodeToString(ca.Raw)}, "cn": {ca.Subject.CommonName}}

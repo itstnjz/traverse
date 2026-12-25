@@ -1,0 +1,602 @@
+package main
+
+// How people connect, and the iPhone app's locations.
+//
+// Every kind of app signs in under a name of its own, so traffic can be told apart: Traverse on Android, Windows and Mac get
+// identities derived from the user's, other apps use the user's own, and the devices' built-in VPN has a login.
+//
+// An iPhone has one VPN entry, to one server (its entry server), because only iOS itself may change which entry is used.
+// The location is chosen on that server instead: it passes the phone's traffic on through the chosen location. Phones are
+// recognised by the name that their profile carries, never by address, since mobile networks change addresses at will.
+
+import (
+	"bufio"
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"fmt"
+	"maps"
+	"net/http"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+// AppUse is one way in which a user connects.
+type AppUse struct {
+	At    int64            `json:"at"`              // last time it asked for the subscription
+	Seen  int64            `json:"seen"`            // last traffic
+	Up    int64            `json:"up"`              // bytes ever
+	Down  int64            `json:"down"`            //
+	Since int64            `json:"since"`           // first seen, in nanoseconds
+	Names map[string]int64 `json:"names,omitempty"` // other apps by name, and when each last asked
+}
+
+// Phone is an iPhone with the Traverse profile.
+type Phone struct {
+	ID   string `json:"id"`
+	Exit int64  `json:"exit"` // the chosen location, -1 for the entry server itself
+	At   int64  `json:"at"`
+}
+
+// ownKinds sign in with derived identities. "app" is a Traverse app from before it said which one it is.
+var ownKinds = []string{"android", "win", "mac", "app"}
+
+const maxPhones = 12
+
+func (u *User) copyUse() (map[string]*AppUse, []Phone) {
+	m := map[string]*AppUse{}
+	for k, v := range u.Apps {
+		c := *v
+		c.Names = maps.Clone(v.Names)
+		m[k] = &c
+	}
+	return m, slices.Clone(u.Phones)
+}
+
+// kinds lists the derived identities that a user has.
+func (u *User) kinds() (l []string) {
+	for _, k := range ownKinds {
+		if u.Apps[k] != nil {
+			l = append(l, k)
+		}
+	}
+	return
+}
+
+// as is the user as one kind of app signs in.
+func (u *User) as(kind string) *User {
+	m := hmac.New(sha256.New, []byte(u.UUID))
+	m.Write([]byte("traverse-app-" + kind))
+	b := m.Sum(nil)[:16]
+	b[6], b[8] = b[6]&0x0f|0x40, b[8]&0x3f|0x80
+	c := *u
+	c.UUID = fmt.Sprintf("%x-%x-%x-%x-%x", b[:4], b[4:6], b[6:8], b[8:10], b[10:])
+	return &c
+}
+
+func userKey(id int64, kind string) string {
+	k := "u" + strconv.FormatInt(id, 10)
+	if kind != "" {
+		k += "-" + kind
+	}
+	return k
+}
+
+// clientsFor are all the identities of a user on one connection.
+func clientsFor(i *Inbound, u *User) []M {
+	l := []M{clientFor(i, u)}
+	for _, k := range u.kinds() {
+		c := clientFor(i, u.as(k))
+		c["email"] = userKey(u.ID, k)
+		l = append(l, c)
+	}
+	return l
+}
+
+// byKind sorts readings like u12-mac by user and kind.
+func byKind[T any](m map[string]T) map[int64]map[string]T {
+	out := map[int64]map[string]T{}
+	for k, v := range m {
+		s, kind, _ := strings.Cut(strings.TrimPrefix(k, "u"), "-")
+		id, err := strconv.ParseInt(s, 10, 64)
+		if err != nil || !strings.HasPrefix(k, "u") {
+			continue
+		}
+		if kind == "" {
+			kind = "v2ray"
+		}
+		if out[id] == nil {
+			out[id] = map[string]T{}
+		}
+		out[id][kind] = v
+	}
+	return out
+}
+
+func (u *User) use(kind string) *AppUse {
+	if u.Apps == nil {
+		u.Apps = map[string]*AppUse{}
+	}
+	if u.Apps[kind] == nil {
+		u.Apps[kind] = &AppUse{Since: time.Now().UnixNano()}
+	}
+	return u.Apps[kind]
+}
+
+var appNames = []struct{ has, name string }{
+	{"hiddify", "Hiddify"}, {"v2rayng", "v2rayNG"}, {"v2rayn", "v2rayN"}, {"happ/", "Happ"}, {"streisand", "Streisand"}, {"v2box", "V2Box"}, {"shadowrocket", "Shadowrocket"},
+	{"nekobox", "NekoBox"}, {"nekoray", "NekoRay"}, {"throne", "Throne"}, {"foxray", "FoXray"}, {"karing", "Karing"}, {"stash", "Stash"}, {"flclash", "FlClash"}, {"clash-verge", "Clash Verge"}, {"clashmeta", "Clash Meta"}, {"mihomo", "mihomo"}, {"clash", "Clash"},
+	{"sing-box", "sing-box"}, {"sfa/", "sing-box"}, {"sfi/", "sing-box"}, {"sfm/", "sing-box"}, {"loon", "Loon"}, {"quantumult", "Quantumult X"}, {"surge", "Surge"}, {"v2raytun", "v2RayTun"}, {"incy", "INCY"},
+}
+var platformRe = regexp.MustCompile(`^traverse/2\S* \((android|win|mac)\)`)
+var tokenRe = regexp.MustCompile(`^[a-z][a-z0-9 ._-]{1,23}`)
+
+// whichApp reads an app's own introduction. An empty kind is a browser, a bot or something unknown that only looks.
+func whichApp(ua string) (kind, name string) {
+	ua = strings.ToLower(ua)
+	if strings.HasPrefix(ua, "traverse/2") {
+		if m := platformRe.FindStringSubmatch(ua); m != nil {
+			return m[1], ""
+		}
+		return "app", ""
+	}
+	for _, x := range appNames {
+		if strings.Contains(ua, x.has) {
+			return "v2ray", x.name
+		}
+	}
+	for _, x := range []string{"mozilla", "bot", "curl", "wget", "python", "go-http", "okhttp", "java/", "dalvik", "cfnetwork", "preview", "facebook", "whatsapp"} {
+		if strings.Contains(ua, x) {
+			return "", ""
+		}
+	}
+	if n := tokenRe.FindString(ua); n != "" {
+		return "v2ray", strings.TrimRight(n, " ._-")
+	}
+	return "", ""
+}
+
+// sawApp notes that an app asked for its subscription. A Traverse app seen for the first time gets its identity on every
+// server before it is told about it.
+func (a *App) sawApp(id int64, kind, name string) {
+	if kind == "" {
+		return
+	}
+	fresh := false
+	a.st.mu.Lock()
+	for _, u := range a.st.d.Users {
+		if u.ID != id {
+			continue
+		}
+		fresh = u.Apps[kind] == nil && slices.Contains(ownKinds, kind)
+		x := u.use(kind)
+		x.At = time.Now().Unix()
+		if name != "" {
+			if x.Names == nil {
+				x.Names = map[string]int64{}
+			}
+			x.Names[name] = x.At
+			for len(x.Names) > 6 {
+				old := name
+				for n, t := range x.Names {
+					if t < x.Names[old] {
+						old = n
+					}
+				}
+				delete(x.Names, old)
+			}
+		}
+		a.st.dirty = true
+	}
+	a.st.mu.Unlock()
+	if fresh {
+		a.push(3 * time.Second)
+	}
+}
+
+// push brings this server up to date at once, and waits a moment for the others.
+func (a *App) push(wait time.Duration) {
+	if err := a.Sync(); err != nil {
+		a.xr.log.add("[Traverse] " + err.Error())
+	}
+	a.remMu.Lock()
+	ids := slices.Collect(maps.Keys(a.rem))
+	a.remMu.Unlock()
+	var g sync.WaitGroup
+	for _, id := range ids {
+		g.Add(1)
+		go func() { defer g.Done(); a.syncRemote(id, false, false) }()
+	}
+	done := make(chan struct{})
+	go func() { g.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(wait):
+	}
+}
+
+// knows says whether a server has already heard of something that was new at since.
+func (a *App) knows(server, since int64) bool {
+	if server == 0 {
+		return true
+	}
+	r := a.remote(server)
+	if r == nil {
+		return false
+	}
+	r.smu.RLock()
+	defer r.smu.RUnlock()
+	return r.synced.UnixNano() > since
+}
+
+/* ---------- iPhones ---------- */
+
+var phoneRe = regexp.MustCompile(`^iphone-[0-9a-f]{10}$`)
+
+func (a *App) hasIKE(server int64) bool {
+	return slices.ContainsFunc(a.st.Inbounds(), func(i *Inbound) bool { return i.Server == server && i.Enabled && i.Kind == "ikev2" })
+}
+
+// entry is the server that a user's iPhones connect to: this one if it can be, or else the first location that offers IKEv2.
+func (a *App) entry(u *User) *Server {
+	allow, ins := allower(a.st.Groups()), a.st.Inbounds()
+	var best *Server
+	for _, v := range a.st.Servers() {
+		if !v.Enabled || v.Bridge || best != nil && best.ID < v.ID {
+			continue
+		}
+		if slices.ContainsFunc(ins, func(i *Inbound) bool {
+			return i.Server == v.ID && i.Enabled && i.Kind == "ikev2" && allow(u, i.ID)
+		}) {
+			best = v
+		}
+	}
+	return best
+}
+
+// exit is a location that an entry server can pass traffic on to.
+type exitTo struct {
+	srv *Server
+	in  *Inbound
+}
+
+func (i *Inbound) relays() bool { return i.Enabled && (i.Kind == "flux" || i.Kind == "reality") }
+
+func (a *App) exits(from int64) (l []exitTo) {
+	for _, v := range a.st.Servers() {
+		if v.ID == from || !v.Enabled || v.Bridge {
+			continue
+		}
+		var in *Inbound
+		for _, i := range a.st.Inbounds() {
+			if i.Server == v.ID && i.relays() && (in == nil || i.Kind == "flux" && in.Kind != "flux") {
+				in = i
+			}
+		}
+		if in != nil {
+			l = append(l, exitTo{v, in})
+		}
+	}
+	slices.SortFunc(l, func(a, b exitTo) int { return int(a.srv.ID - b.srv.ID) })
+	return
+}
+
+const exitBase = 30200 // the first of the local ports through which an entry server sends phones to other locations
+const exitMark = "0x7a76"
+
+type vpnExit struct {
+	Server int64 `json:"server"`
+	Port   int   `json:"port"`
+}
+type vpnPhone struct {
+	ID   string `json:"id"`
+	Exit int64  `json:"exit"`
+}
+
+// addExits gives an entry server one way to every other location, and returns them. They are always there, so that choosing a
+// location never restarts anything.
+func (a *App) addExits(c M, from int64) (l []vpnExit) {
+	outs, inb := c["outbounds"].([]any), c["inbounds"].([]M)
+	rules, r := c["routing"].(M)["rules"].([]any), []any{}
+	bal := []M{}
+	for n, x := range a.exits(from) {
+		tag, port := fmt.Sprintf("to%d", x.srv.ID), exitBase+n
+		first := ""
+		for _, d := range x.in.doors() {
+			if len(d.TCP) == 0 && d.Kind == "reality" {
+				e := *d
+				e.TCP = []int{d.Port}
+				d = &e
+			}
+			t, names := d.outbounds(x.srv.Addr, "", &User{UUID: relayID(x.in, from)}, a.st.Settings().Fingerprint)
+			for k := range min(len(t), 2) { // two doors of each kind are enough between servers
+				t[k]["tag"] = tag + "-" + names[k]
+				if first == "" {
+					first = tag + "-" + names[k]
+				}
+				outs = append(outs, t[k])
+			}
+		}
+		if first == "" {
+			continue
+		}
+		l = append(l, vpnExit{x.srv.ID, port})
+		inb = append(inb, M{"tag": tag, "listen": "127.0.0.1", "port": port, "protocol": "dokodemo-door", "settings": M{"network": "tcp,udp", "followRedirect": true}, "streamSettings": M{"sockopt": M{"tproxy": "tproxy"}}})
+		r = append(r, M{"type": "field", "inboundTag": []string{tag}, "balancerTag": tag})
+		bal = append(bal, M{"tag": tag, "selector": []string{tag + "-"}, "strategy": M{"type": "leastPing"}, "fallbackTag": first})
+	}
+	if len(l) == 0 {
+		return
+	}
+	c["outbounds"], c["inbounds"] = outs, inb
+	c["routing"].(M)["rules"] = slices.Concat(rules[:1:1], r, rules[1:]) // after the one that keeps private networks closed
+	c["routing"].(M)["balancers"] = bal
+	sel := []string{}
+	for _, x := range l {
+		sel = append(sel, fmt.Sprintf("to%d-", x.Server))
+	}
+	c["observatory"] = M{"subjectSelector": sel, "probeURL": "https://www.gstatic.com/generate_204", "probeInterval": "60s", "enableConcurrency": true}
+	return
+}
+
+// phonesOn lists the phones on an entry server that go on to another location.
+func (a *App) phonesOn(server int64, users []*User, now int64) (l []vpnPhone) {
+	for _, u := range users {
+		if len(u.Phones) == 0 || !u.CanConnect(now) {
+			continue
+		}
+		e := a.entry(u)
+		if e == nil || e.ID != server {
+			continue
+		}
+		for _, p := range u.Phones {
+			if v := a.exitOf(u, e, p); v.ID != e.ID {
+				l = append(l, vpnPhone{p.ID, v.ID})
+			}
+		}
+	}
+	return
+}
+
+// places are the locations an iPhone can choose, its entry server first.
+func (a *App) phonePlaces(u *User, e *Server) []*Server {
+	if e == nil {
+		return nil
+	}
+	l, allow, ins := []*Server{e}, allower(a.st.Groups()), a.st.Inbounds()
+	for _, x := range a.exits(e.ID) {
+		if slices.ContainsFunc(ins, func(i *Inbound) bool { return i.Server == x.srv.ID && i.Enabled && allow(u, i.ID) }) {
+			l = append(l, x.srv)
+		}
+	}
+	return l
+}
+
+func (a *App) exitOf(u *User, e *Server, p Phone) *Server {
+	for _, v := range a.phonePlaces(u, e) {
+		if v.ID == p.Exit {
+			return v
+		}
+	}
+	return e
+}
+
+// phoneOf finds a user's phone, and adds it when it is new. The oldest gives way when there are too many.
+func (a *App) phoneOf(id int64, dev string, set func(*Phone)) (out Phone) {
+	a.st.mu.Lock()
+	defer a.st.mu.Unlock()
+	for _, u := range a.st.d.Users {
+		if u.ID != id {
+			continue
+		}
+		n := slices.IndexFunc(u.Phones, func(p Phone) bool { return p.ID == dev })
+		if n < 0 {
+			if len(u.Phones) >= maxPhones {
+				slices.SortFunc(u.Phones, func(a, b Phone) int { return int(a.At - b.At) })
+				u.Phones = u.Phones[1:]
+			}
+			u.Phones = append(u.Phones, Phone{ID: dev, Exit: -1})
+			n = len(u.Phones) - 1
+		}
+		p := &u.Phones[n]
+		if now := time.Now().Unix(); now-p.At > 3600 || set != nil {
+			p.At, a.st.dirty = now, true
+		}
+		if set != nil {
+			set(p)
+		}
+		u.use("ios").At = time.Now().Unix()
+		return *p
+	}
+	return
+}
+
+// phoneGo sends a phone to another location. A connection that is up stays up: only where its traffic leaves changes.
+func (a *App) phoneGo(u *User, dev, addr string) error {
+	e := a.entry(u)
+	for _, v := range a.phonePlaces(u, e) {
+		if v.Addr != addr {
+			continue
+		}
+		to := v.ID
+		if to == e.ID {
+			to = -1
+		}
+		if a.phoneOf(u.ID, dev, nil).Exit == to {
+			return nil
+		}
+		a.phoneOf(u.ID, dev, func(p *Phone) { p.Exit = to })
+		if e.ID == 0 {
+			return a.Sync()
+		}
+		return a.syncRemote(e.ID, false, false)
+	}
+	return bad("that location is not part of this plan any more")
+}
+
+// phoneUse asks the entry server about a phone's session.
+func (a *App) phoneUse(e *Server, dev string) (n vpnUse) {
+	q := vpnOff{Dev: dev}
+	if e.ID == 0 {
+		return a.xr.vpnUse(q)
+	}
+	if r := a.remote(e.ID); r != nil {
+		r.post(e, "/agent/vpn-use", q, &n)
+	}
+	return
+}
+
+func (a *App) phoneState(out M, u *User, dev, ip, exit, own string) M {
+	e := a.entry(u)
+	if e == nil {
+		return out
+	}
+	v, s := a.exitOf(u, e, a.phoneOf(u.ID, dev, nil)), a.phoneUse(e, dev)
+	out["exit"] = v.Addr
+	if !s.Up {
+		return out
+	}
+	// A phone that dropped off without a word leaves its session behind for a while. What counts is that its traffic comes
+	// through a server, or that the session carried something just now, which the page makes sure of before it asks.
+	through := s.Idle <= 3 && (ip != own || exit != "" && exit != ip)
+	for _, x := range []string{ip, exit} {
+		through = through || x != "" && (x == e.Addr || x == v.Addr)
+	}
+	if through {
+		out["on"], out["cc"], out["city"], out["id"], out["addr"] = true, strings.ToUpper(v.Country), v.City, v.ID, v.Addr
+		out["up"], out["down"], out["secs"] = s.In, s.Out, max(1, s.Secs)
+	}
+	return out
+}
+
+func (a *App) phoneOff(u *User, dev string) (n int) {
+	e, q := a.entry(u), vpnOff{Dev: dev}
+	if e == nil {
+		return 0
+	}
+	if e.ID == 0 {
+		return a.xr.vpnOff(q)
+	}
+	if r := a.remote(e.ID); r != nil {
+		r.post(e, "/agent/vpn-off", q, &n)
+	}
+	return
+}
+
+func devOf(r *http.Request) string {
+	if d := r.URL.Query().Get("d"); phoneRe.MatchString(d) {
+		return d
+	}
+	return ""
+}
+
+/* ---------- on the entry server ---------- */
+
+// hangUp ends a session and makes sure that the phone hears of it. A phone that missed the message would go on sending into
+// a VPN that is no longer there, and look offline.
+func hangUp(id string) {
+	if _, err := sysRun("swanctl", "--terminate", "--ike-id", id, "--timeout", "8"); err != nil {
+		sysRun("swanctl", "--terminate", "--ike-id", id, "--force")
+	}
+}
+
+func (m *vpnMgr) ensure(table string, rule ...string) {
+	if _, err := sysRun("iptables", append([]string{"-t", table, "-C"}, rule...)...); err != nil {
+		sysRun("iptables", append([]string{"-t", table, "-I"}, rule...)...)
+	}
+}
+
+// exitNet prepares the way from phones to the local ports of Xray.
+func (m *vpnMgr) exitNet() {
+	if out, _ := sysRun("ip", "rule", "list"); !strings.Contains(out, exitMark) {
+		sysRun("ip", "rule", "add", "fwmark", exitMark, "lookup", "7676", "priority", "90")
+	}
+	sysRun("ip", "route", "replace", "local", "0.0.0.0/0", "dev", "lo", "table", "7676")
+	sysRun("iptables", "-t", "mangle", "-N", "TRAVERSE-EXIT")
+	m.ensure("mangle", "PREROUTING", "-s", vpnPool["ikev2"], "-j", "TRAVERSE-EXIT")
+	m.ensure("mangle", "OUTPUT", "-d", vpnPool["ikev2"], "-p", "tcp", "--tcp-flags", "SYN,RST", "SYN", "-j", "TCPMSS", "--set-mss", "1340")
+	m.ensure("filter", "INPUT", "-s", vpnPool["ikev2"], "-m", "mark", "--mark", exitMark, "-j", "ACCEPT")
+}
+
+// steer writes which phone goes where. The caller holds the lock.
+func (m *vpnMgr) steer(l []session) {
+	if m.last == nil || len(m.last.Exits) == 0 {
+		return
+	}
+	port, to := map[int64]int{}, map[string]int{}
+	for _, x := range m.last.Exits {
+		port[x.Server] = x.Port
+	}
+	want := map[string]int64{}
+	for _, p := range m.last.Phones {
+		want[p.ID] = p.Exit
+	}
+	for _, s := range l {
+		if e, ok := want[s.dev]; ok && s.dev != "" && s.vip != "" && port[e] > 0 {
+			to[s.vip] = port[e]
+		}
+	}
+	vips := slices.Sorted(maps.Keys(to))
+	var b strings.Builder
+	b.WriteString("*mangle\n:TRAVERSE-EXIT - [0:0]\n-A TRAVERSE-EXIT -d 10.0.0.0/8 -j RETURN\n") // names are looked up here
+	for _, v := range vips {
+		for _, p := range []string{"tcp", "udp"} {
+			fmt.Fprintf(&b, "-A TRAVERSE-EXIT -s %s/32 -p %s -j TPROXY --on-port %d --on-ip 127.0.0.1 --tproxy-mark %s/0xffffffff\n", v, p, to[v], exitMark)
+		}
+	}
+	b.WriteString("COMMIT\n")
+	f := filepath.Join(m.dir, "exits.rules")
+	m.write(f, b.String(), 0o600)
+	if out, err := sysRun("sh", "-c", "iptables-restore -n < '"+f+"'"); err != nil {
+		m.log("phones cannot be sent to other locations: " + lastLine(out))
+		return
+	}
+	for v, p := range m.steered {
+		if to[v] != p { // what is still open through the old location ends, so that apps open it again through the new one
+			sysRun("ss", "-K", "dst", v)
+		}
+	}
+	m.steered = to
+}
+
+// sysWatch calls f for every line that a long-running command prints, until the context ends.
+var sysWatch = func(ctx context.Context, f func(string), name string, args ...string) {
+	c := exec.CommandContext(ctx, name, args...)
+	out, err := c.StdoutPipe()
+	if err != nil || c.Start() != nil {
+		return
+	}
+	for s := bufio.NewScanner(out); s.Scan(); {
+		f(s.Text())
+	}
+	c.Wait()
+}
+
+// watch steers a phone the moment it connects.
+func (m *vpnMgr) watch() {
+	if m.watching {
+		return
+	}
+	m.watching = true
+	go func() {
+		for {
+			sysWatch(context.Background(), func(s string) {
+				if !strings.Contains(s, "updown") {
+					return
+				}
+				m.mu.Lock()
+				defer m.mu.Unlock()
+				if m.last != nil && len(m.last.Phones) > 0 {
+					m.steer(m.sessions())
+				}
+			}, "stdbuf", "-oL", "swanctl", "--monitor-sa", "--raw")
+			time.Sleep(3 * time.Second)
+		}
+	}()
+}

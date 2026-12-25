@@ -97,6 +97,7 @@ type remote struct {
 	seen   time.Time
 	errMsg string
 	warned bool
+	synced time.Time // when the last exchange that went well began
 }
 
 func pinnedClient(print string) *http.Client {
@@ -196,6 +197,7 @@ func (a *App) syncRemote(id int64, renew, restart bool) error {
 	if v, err = a.st.Server(id); err != nil {
 		return err
 	}
+	began := time.Now()
 	ps := a.st.Settings()
 	st := nodeState{Routes: []route{}, Tunnel: TunnelConf{TunnelMode: "off"}, Home: home{net.JoinHostPort(ps.ServerAddr, strconv.Itoa(ps.PanelPort)), a.pin}}
 	if v.Enabled {
@@ -230,6 +232,9 @@ func (a *App) syncRemote(id int64, renew, restart bool) error {
 	}
 	was := r.warned
 	r.last, r.seen, r.errMsg, r.warned = res, time.Now(), res.Error, false
+	if res.Error == "" {
+		r.synced = began
+	}
 	r.smu.Unlock()
 	if was {
 		a.notify("location", v.Name+" is back online")

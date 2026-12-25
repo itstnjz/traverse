@@ -1,10 +1,12 @@
 package main
 
 import (
+	"compress/gzip"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"html/template"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -50,19 +52,19 @@ var (
 
 const homeRules = `<key>OnDemandEnabled</key><integer>1</integer><key>OnDemandRules</key><array><dict><key>Action</key><string>EvaluateConnection</string><key>ActionParameters</key><array><dict><key>Domains</key><array><string>*.` + homeTrigger + `</string></array><key>DomainAction</key><string>ConnectIfNeeded</string></dict></array></dict></array>`
 
-// homeProfile is the iPhone profile with the Connect rule and the Home Screen icon. It has the same identifiers as the
-// plain one, so either replaces the other.
-func (a *App) homeProfile(u *User, lang string) ([]byte, bool) {
-	link := a.subURL(u)
-	if link == "" {
+// homeProfile is the iPhone profile: one VPN entry with the Connect rule, and the Home Screen icon. It has the same
+// identifiers as the plain one, so either replaces the other. dev is the name the phone goes by from now on.
+func (a *App) homeProfile(u *User, lang, dev string) ([]byte, bool) {
+	link, e := a.subURL(u), a.entry(u)
+	if link == "" || e == nil {
 		return nil, false
 	}
-	if link += "/home/"; lang == "fa" || lang == "en" {
-		link += "?l=" + lang
+	if link += "/home/?d=" + dev; lang == "fa" || lang == "en" {
+		link += "&l=" + lang
 	}
 	id := strings.ToUpper(id2("iphoneclip" + u.UUID))
 	return a.appleProfile(u, homeRules, `
-<dict><key>PayloadType</key><string>com.apple.webClip.managed</string><key>PayloadIdentifier</key><string>ac.accountor.traverse.iphone.clip.`+id+`</string><key>PayloadUUID</key><string>`+id+`</string><key>PayloadVersion</key><integer>1</integer><key>PayloadDisplayName</key><string>Traverse</string><key>Label</key><string>Traverse</string><key>URL</key><string>`+xmlEsc(link)+`</string><key>FullScreen</key><true/><key>IsRemovable</key><true/><key>Precomposed</key><true/><key>IgnoreManifestScope</key><true/><key>Icon</key><data>`+base64.StdEncoding.EncodeToString(homeIcon)+`</data></dict>`)
+<dict><key>PayloadType</key><string>com.apple.webClip.managed</string><key>PayloadIdentifier</key><string>ac.accountor.traverse.iphone.clip.`+id+`</string><key>PayloadUUID</key><string>`+id+`</string><key>PayloadVersion</key><integer>1</integer><key>PayloadDisplayName</key><string>Traverse</string><key>Label</key><string>Traverse</string><key>URL</key><string>`+xmlEsc(link)+`</string><key>FullScreen</key><true/><key>IsRemovable</key><true/><key>Precomposed</key><true/><key>IgnoreManifestScope</key><true/><key>Icon</key><data>`+base64.StdEncoding.EncodeToString(homeIcon)+`</data></dict>`, dev, e.ID)
 }
 
 // serveHome answers the Home Screen page's own addresses, and reports whether file was one of them.
@@ -70,11 +72,17 @@ func (a *App) serveHome(w http.ResponseWriter, r *http.Request, u *User, file st
 	h := w.Header()
 	switch file {
 	case homeFile:
-		b, ok := a.homeProfile(u, r.URL.Query().Get("l"))
+		if !u.CanConnect(time.Now().Unix()) {
+			notFound(w)
+			return true
+		}
+		dev := "iphone-" + randHex(5)
+		b, ok := a.homeProfile(u, r.URL.Query().Get("l"), dev)
 		if !ok {
 			notFound(w)
 			return true
 		}
+		a.phoneOf(u.ID, dev, func(*Phone) {})
 		h.Set("Content-Type", "application/x-apple-aspen-config")
 		h.Set("Content-Disposition", `attachment; filename="`+homeFile+`"`)
 		h.Set("Cache-Control", "no-store")
@@ -86,18 +94,30 @@ func (a *App) serveHome(w http.ResponseWriter, r *http.Request, u *User, file st
 		}
 		http.Redirect(w, r, to, http.StatusFound)
 	case "home/":
+		// Nothing here waits for another server: the page opens first and asks about the connection afterwards.
+		dev := devOf(r)
 		_, ok := a.iphoneProfile(u)
+		if dev != "" {
+			a.phoneOf(u.ID, dev, nil)
+		}
 		nonce := randHex(12)
 		h.Set("Content-Type", "text/html; charset=utf-8")
 		h.Set("Cache-Control", "no-store")
 		h.Set("X-Robots-Tag", "noindex")
 		h.Set("Referrer-Policy", "no-referrer")
 		h.Set("Content-Security-Policy", "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://www.cloudflare.com https://speed.cloudflare.com https://*."+homeTrigger+"; worker-src 'self'; script-src 'self' 'nonce-"+nonce+"'; frame-ancestors 'none'")
-		homeTpl.Execute(w, M{"Nonce": nonce, "V": homeVer, "Data": M{
-			"server": a.st.Settings().ServerName, "ready": ok || !u.CanConnect(time.Now().Unix()), "trigger": homeTrigger, "now": a.homeState(u, clientIP(r), "", ""), "sub": a.homeSub(u)}})
+		var out io.Writer = w
+		if strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+			h.Set("Content-Encoding", "gzip")
+			z := gzip.NewWriter(w)
+			defer z.Close()
+			out = z
+		}
+		homeTpl.Execute(out, M{"Nonce": nonce, "V": homeVer, "Data": M{
+			"server": a.st.Settings().ServerName, "ready": ok || !u.CanConnect(time.Now().Unix()), "trigger": homeTrigger, "at": time.Now().Unix(), "now": a.planState(u, clientIP(r)), "sub": a.homeSub(u, dev)}})
 	case "home/sub":
 		h.Set("Cache-Control", "no-store")
-		reply(w, 200, a.homeSub(u))
+		reply(w, 200, a.homeSub(u, devOf(r)))
 	case "home/icon.png":
 		subAsset(w, r, "icon.png")
 	case "home/kalameh-400.ttf":
@@ -108,7 +128,24 @@ func (a *App) serveHome(w http.ResponseWriter, r *http.Request, u *User, file st
 		w.Write([]byte(homeSW))
 	case "state":
 		h.Set("Cache-Control", "no-store")
-		reply(w, 200, a.homeState(u, clientIP(r), r.URL.Query().Get("exit"), r.URL.Query().Get("ip")))
+		q := r.URL.Query()
+		if dev := devOf(r); dev != "" {
+			reply(w, 200, a.phoneState(a.planState(u, clientIP(r)), u, dev, clientIP(r), q.Get("exit"), q.Get("ip")))
+			return true
+		}
+		reply(w, 200, a.homeState(u, clientIP(r), q.Get("exit"), q.Get("ip")))
+	case "go":
+		dev := devOf(r)
+		if r.Method != "POST" || dev == "" {
+			http.Error(w, "use POST", http.StatusMethodNotAllowed)
+			return true
+		}
+		h.Set("Cache-Control", "no-store")
+		if err := a.phoneGo(u, dev, r.URL.Query().Get("to")); err != nil {
+			reply(w, 409, M{"error": err.Error()})
+			return true
+		}
+		reply(w, 200, M{"ok": true})
 	case "off":
 		if r.Method != "POST" {
 			http.Error(w, "use POST", http.StatusMethodNotAllowed)
@@ -116,6 +153,10 @@ func (a *App) serveHome(w http.ResponseWriter, r *http.Request, u *User, file st
 		}
 		h.Set("Cache-Control", "no-store")
 		q := r.URL.Query()
+		if dev := devOf(r); dev != "" {
+			reply(w, 200, M{"ended": a.phoneOff(u, dev)})
+			return true
+		}
 		reply(w, 200, M{"ended": a.homeOff(u, clientIP(r), q.Get("exit"), q.Get("ip"))})
 	default:
 		n, ok := strings.CutPrefix(file, "home/")
@@ -133,11 +174,17 @@ func (a *App) serveHome(w http.ResponseWriter, r *http.Request, u *User, file st
 	return true
 }
 
-// homeSub is the user's subscription as the page's app reads it: only the locations that the iPhone's own VPN can use.
-func (a *App) homeSub(u *User) M {
+// homeSub is the user's subscription as the page's app reads it: the locations that this phone can choose, or, for a profile
+// from before 2.17, those that its own VPN settings list.
+func (a *App) homeSub(u *User, dev string) M {
 	links, at := []string{}, []int64{}
-	if u.CanConnect(time.Now().Unix()) {
-		l, w := a.nativeLinks(u)
+	if u.CanConnect(time.Now().Unix()) && dev != "" {
+		for _, v := range a.phonePlaces(u, a.entry(u)) {
+			x := url.URL{Scheme: "ikev2", User: url.UserPassword("iphone", "settings"), Host: v.Addr, Fragment: render(a.st.Settings().ConfigName, a.st.Settings(), u, v, "IKEv2")}
+			links, at = append(links, x.String()), append(at, v.ID)
+		}
+	} else if u.CanConnect(time.Now().Unix()) {
+		l, w := a.nativeLinks(u, "")
 		for i, x := range l {
 			if strings.HasPrefix(x, "ikev2://") {
 				if y, err := url.Parse(x); err == nil { // the page needs neither the password nor the certificate
@@ -153,9 +200,13 @@ func (a *App) homeSub(u *User) M {
 	return M{"body": strings.Join(links, "\n"), "headers": h}
 }
 
+func (a *App) planState(u *User, ip string) M {
+	return M{"status": u.Status, "can": u.CanConnect(time.Now().Unix()), "used": u.Used, "quota": u.Quota, "expires": u.ExpiresAt, "days": u.StartDays, "ip": ip, "on": false}
+}
+
 // homeState tells the page about the plan and whether this phone's traffic comes through one of the servers.
 func (a *App) homeState(u *User, ip, exit, own string) M {
-	out := M{"status": u.Status, "can": u.CanConnect(time.Now().Unix()), "used": u.Used, "quota": u.Quota, "expires": u.ExpiresAt, "days": u.StartDays, "ip": ip, "on": false}
+	out := a.planState(u, ip)
 	if v := a.homeServer(u, ip, exit); v != nil {
 		out["on"], out["cc"], out["city"], out["id"] = true, strings.ToUpper(v.Country), v.City, v.ID
 		out["addr"] = v.Addr
@@ -239,10 +290,14 @@ func (a *App) homeOff(u *User, ip, exit, own string) int {
 	return n
 }
 
-type vpnOff struct{ Login, IP string }
+// vpnOff names a phone, by the name in its profile, or else by its login and address.
+type vpnOff struct{ Login, IP, Dev string }
 
 // vpnUse is what one phone's session has carried so far, seen from the server, and for how long.
-type vpnUse struct{ In, Out, Secs int64 }
+type vpnUse struct {
+	In, Out, Secs, Idle int64
+	Up                  bool
+}
 
 func (a *App) homeUse(u *User, v *Server, ip, own string) (n vpnUse) {
 	q := vpnOff{Login: vpnLogins(a.st.Users())[u.ID], IP: own}
@@ -263,15 +318,22 @@ func (x *Xray) vpnUse(q vpnOff) vpnUse {
 	if !ok {
 		return vpnUse{}
 	}
-	return vpnUse{s.in, s.out, max(1, s.secs)}
+	return vpnUse{s.in, s.out, max(1, s.secs), s.idle, true}
 }
 
 // phones lists a user's IKEv2 sessions, only those from ip when it is given.
-func (x *Xray) phones(login, ip string) (l []session) {
+func (x *Xray) phones(login, ip string) []session {
+	if login == "" {
+		return nil
+	}
+	return x.ikeSessions(func(s session) bool { return s.login == login && (ip == "" || s.ip == ip || s.vip == ip) })
+}
+
+func (x *Xray) ikeSessions(ok func(session) bool) (l []session) {
 	x.mu.Lock()
 	m := x.vpn
 	x.mu.Unlock()
-	if m == nil || login == "" {
+	if m == nil {
 		return nil
 	}
 	m.mu.Lock()
@@ -284,17 +346,25 @@ func (x *Xray) phones(login, ip string) (l []session) {
 		return nil
 	}
 	for _, s := range parseSAs(out) {
-		if s.login == login && (ip == "" || s.ip == ip || s.vip == ip) {
+		if ok(s) {
 			l = append(l, s)
 		}
 	}
 	return
 }
 
+func (x *Xray) byName(dev string) []session {
+	return x.ikeSessions(func(s session) bool { return s.dev == dev })
+}
+
 // phone finds one phone's session: the newest from its address, or else the user's only one.
 func (x *Xray) phone(q vpnOff) (s session, ok bool) {
 	var l []session
-	if q.IP != "" {
+	if q.Dev != "" {
+		if l = x.byName(q.Dev); len(l) == 0 {
+			return s, false
+		}
+	} else if q.IP != "" {
 		l = x.phones(q.Login, q.IP)
 	}
 	if len(l) == 0 {
@@ -307,13 +377,17 @@ func (x *Xray) phone(q vpnOff) (s session, ok bool) {
 
 // vpnOff ends one phone's session. Someone's devices elsewhere are never signed out by guessing.
 func (x *Xray) vpnOff(q vpnOff) int {
-	s, ok := x.phone(q)
-	if !ok {
-		return 0
+	var l []session
+	if q.Dev != "" { // all of them: one may be left over from before the phone changed networks
+		l = x.byName(q.Dev)
+	} else if s, ok := x.phone(q); ok {
+		l = []session{s}
 	}
-	go func() {
-		time.Sleep(400 * time.Millisecond) // the answer may travel through the session itself
-		sysRun("swanctl", "--terminate", "--ike-id", s.kill, "--force")
-	}()
-	return 1
+	for _, s := range l {
+		go func() {
+			time.Sleep(300 * time.Millisecond) // the answer may travel through the session itself
+			hangUp(s.kill)
+		}()
+	}
+	return len(l)
 }

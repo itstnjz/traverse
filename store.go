@@ -38,6 +38,9 @@ type User struct {
 	Status     string  `json:"status"`
 	Up         int64   `json:"up"` // current rate
 	Down       int64   `json:"down"`
+
+	Apps   map[string]*AppUse `json:"apps,omitempty"` // how they connect, see phone.go
+	Phones []Phone            `json:"phones,omitempty"`
 }
 
 // StatusAt explains why a user can or cannot connect.
@@ -399,6 +402,7 @@ func (u *User) copy() *User {
 	c := *u
 	c.Inbounds = append([]int64{}, u.Inbounds...)
 	c.Groups = append([]int64{}, u.Groups...)
+	c.Apps, c.Phones = u.copyUse()
 	c.Status = c.StatusAt(time.Now().Unix())
 	return &c
 }

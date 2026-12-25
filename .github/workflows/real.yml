@@ -32,3 +32,16 @@ jobs:
           sh web/build.sh > /dev/null; CGO_ENABLED=0 go build -o /tmp/panel .
           (cd app; bash scripts/xray.sh linux-64 /tmp/x > /dev/null)
           sudo bash testdata/real/vpn.sh /tmp/panel /tmp/x
+  exits:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/setup-go@v5
+        with: { go-version: "1.24", cache: false }
+      - run: |
+          sh web/build.sh > /dev/null; CGO_ENABLED=0 go build -o /tmp/panel .
+          (cd app; bash scripts/xray.sh linux-64 /tmp/x > /dev/null)
+          sudo python3 -u testdata/real/exits.py /tmp/panel /tmp/x

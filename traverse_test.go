@@ -412,9 +412,7 @@ func TestEndToEnd(t *testing.T) {
 	c.do("PATCH", fmt.Sprintf("/servers/%d", sid), M{"tunnelMode": "quick"}, 200)
 	has := func(dir, s string) bool { b, _ := os.ReadFile(dir + "/users"); return strings.Contains(string(b), s) }
 	me := fmt.Sprintf(`"u%d"`, uid)
-	if !has(fake2, me) {
-		t.Fatal("user missing on the new location")
-	}
+	eventually(t, "user on the new location", func() bool { return has(fake2, me) })
 	busy, _ := net.Listen("tcp", "0.0.0.0:0")
 	c.do("POST", "/inbounds", M{"server": sid, "name": "busy", "kind": "ss2022", "port": busy.Addr().(*net.TCPAddr).Port, "enabled": true}, 400)
 	busy.Close()
@@ -736,8 +734,8 @@ func TestVPN(t *testing.T) {
 	bytesNow = 1500
 	us2 := map[string]*traffic{}
 	m.stats(us2, map[string]*traffic{})
-	if us["u1"].Up != 1000 || us["u1"].Down != 10000 || us["u2"].Up != 300 || us2["u1"].Up != 500 || us2["u2"] != nil && us2["u2"].Up != 0 || ib["in-"+strconv.FormatInt(ins[0].ID, 10)].Down != 900 {
-		t.Fatal(us["u1"], us["u2"], us2["u1"], ib)
+	if us["u1-vpn"].Up != 1000 || us["u1-vpn"].Down != 10000 || us["u2-vpn"].Up != 300 || us2["u1-vpn"].Up != 500 || us2["u2-vpn"] != nil && us2["u2-vpn"].Up != 0 || ib["in-"+strconv.FormatInt(ins[0].ID, 10)].Down != 900 {
+		t.Fatal(us["u1-vpn"], us["u2-vpn"], us2["u1-vpn"], ib)
 	}
 	// Someone whose plan ends is signed out at once.
 	v.Users = slices.DeleteFunc(v.Users, func(x vpnUser) bool { return x.Login == "sara-m-2" })
@@ -782,7 +780,7 @@ func TestVPN(t *testing.T) {
 			}
 		}
 	}
-	nl, at := a.nativeLinks(u)
+	nl, at := a.nativeLinks(u, "")
 	if len(nl) != 3 || len(at) != 3 || !strings.HasPrefix(nl[0], "ikev2://sara-m:"+vpnPass(u)+"@9.9.9.9?") || !strings.Contains(nl[1]+nl[2], "proto=tcp") {
 		t.Fatal(nl)
 	}
@@ -828,7 +826,7 @@ func TestVPN(t *testing.T) {
 		return w
 	}
 	hp := call("GET", homeFile+"?l=fa", "5.5.5.5").Body.String()
-	if xml.Unmarshal([]byte(hp), new(any)) != nil || strings.Count(hp, "com.apple.webClip.managed") != 1 || !strings.Contains(hp, "/s/tok/home/?l=fa<") || strings.Count(hp, "ConnectIfNeeded") != 1 || strings.Contains(string(ip), "OnDemand") || strings.Contains(string(ip), "webClip") {
+	if xml.Unmarshal([]byte(hp), new(any)) != nil || strings.Count(hp, "com.apple.webClip.managed") != 1 || !strings.Contains(hp, "/s/tok/home/?d=iphone-") || !strings.Contains(hp, "&amp;l=fa<") || strings.Count(hp, "ConnectIfNeeded") != 1 || strings.Contains(string(ip), "OnDemand") || strings.Contains(string(ip), "webClip") {
 		t.Fatal(hp)
 	}
 	if b := call("GET", "home/", "5.5.5.5").Body.String(); !strings.Contains(b, "var D={") || !strings.Contains(b, "ikev2://iphone:settings@9.9.9.9#") || strings.Contains(b, vpnPass(u)) || strings.Contains(b, "ZgotmplZ") || call("GET", "home-sw.js", "5.5.5.5").Code != 200 || call("GET", "off", "5.5.5.5").Code != 405 {
@@ -888,13 +886,13 @@ func TestVPN(t *testing.T) {
 	if b := call("POST", "off?ip=7.7.7.7", "7.7.7.7").Body.String(); !strings.Contains(b, `"ended":0`) {
 		t.Fatal("ended someone else's session", b)
 	}
-	if b := call("POST", "off", "5.5.5.5").Body.String(); !strings.Contains(b, `"ended":1`) || <-ended != "--terminate --ike-id 7 --force" {
+	if b := call("POST", "off", "5.5.5.5").Body.String(); !strings.Contains(b, `"ended":1`) || <-ended != "--terminate --ike-id 7 --timeout 8" {
 		t.Fatal(b)
 	}
-	if n := a.xr.vpnOff(vpnOff{"sara-m", "10.66.128.3"}); n != 1 || <-ended != "--terminate --ike-id 5 --force" {
+	if n := a.xr.vpnOff(vpnOff{Login: "sara-m", IP: "10.66.128.3"}); n != 1 || <-ended != "--terminate --ike-id 5 --timeout 8" {
 		t.Fatal("not the phone that asked", n)
 	}
-	if n := a.xr.vpnOff(vpnOff{"sara-m", "9.9.9.1"}); n != 0 {
+	if n := a.xr.vpnOff(vpnOff{Login: "sara-m", IP: "9.9.9.1"}); n != 0 {
 		t.Fatal("guessed between two phones")
 	}
 	time.Sleep(500 * time.Millisecond)

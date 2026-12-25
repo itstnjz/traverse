@@ -26,7 +26,6 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -110,8 +109,11 @@ func (a *App) configFor(server int64) (M, error) {
 	if err != nil {
 		return nil, err
 	}
+	var ways []vpnExit
 	if v, e := a.st.Server(server); e == nil && v.Bridge {
 		a.addBridge(c, v)
+	} else if e == nil && a.hasIKE(server) {
+		ways = a.addExits(c, server)
 	}
 	port := a.st.Settings().EdgePort
 	if server != 0 {
@@ -119,6 +121,9 @@ func (a *App) configFor(server int64) (M, error) {
 	}
 	inside(c, port)
 	if v := a.vpnFor(server, ins, time.Now().Unix()); v != nil {
+		if v.has("ikev2") && len(ways) > 0 {
+			v.Exits, v.Phones = ways, a.phonesOn(server, a.st.Users(), time.Now().Unix())
+		}
 		b, _ := json.Marshal(v)
 		var m M
 		json.Unmarshal(b, &m)
@@ -166,14 +171,24 @@ func (a *App) account(server int64, now time.Time, secs int64, us, is map[string
 	day := ts / 86400 * 86400
 	var notes []note
 	lv := live{map[int64]traffic{}, map[string]traffic{}, map[int64][]string{}}
+	read, addrs := byKind(us), byKind(ips)
 	a.st.mu.Lock()
 	d := &a.st.d
 	sum := traffic{}
 	for _, u := range d.Users {
-		key := "u" + strconv.FormatInt(u.ID, 10)
-		lv.ips[u.ID] = ips[key]
-		t := us[key]
-		if t == nil || t.Up+t.Down <= 0 {
+		for _, l := range addrs[u.ID] {
+			lv.ips[u.ID] = append(lv.ips[u.ID], l...)
+		}
+		t := traffic{}
+		for kind, x := range read[u.ID] {
+			if x == nil || x.Up+x.Down <= 0 {
+				continue
+			}
+			t.Up, t.Down = t.Up+x.Up, t.Down+x.Down
+			w := u.use(kind)
+			w.Up, w.Down, w.Seen = w.Up+x.Up, w.Down+x.Down, ts
+		}
+		if t.Up+t.Down <= 0 {
 			continue
 		}
 		was := u.StatusAt(ts)
@@ -272,7 +287,9 @@ func (a *App) limited() []string {
 	l, now := []string{}, time.Now().Unix()
 	for _, u := range a.st.Users() {
 		if u.IPLimit > 0 && u.CanConnect(now) {
-			l = append(l, "u"+strconv.FormatInt(u.ID, 10))
+			for _, k := range append(u.kinds(), "") {
+				l = append(l, userKey(u.ID, k))
+			}
 		}
 	}
 	return l

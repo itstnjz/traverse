@@ -52,7 +52,15 @@ public class Ikev2Test {
     /** Presses OK in Android's question, as a person would. */
     static void allow(android.content.Intent ask) throws Exception {
         android.app.Instrumentation i = InstrumentationRegistry.getInstrumentation();
-        android.app.Activity a = i.startActivitySync(new android.content.Intent(c(), AppActivity.class).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));
+        // Not startActivitySync: it waits until nothing on the screen moves, and the app's planet always does.
+        c().startActivity(new android.content.Intent(c(), AppActivity.class).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));
+        android.app.Activity[] at = new android.app.Activity[1];
+        for (int n = 0; n < 60 && at[0] == null; n++) {
+            Thread.sleep(500);
+            i.runOnMainSync(() -> { for (android.app.Activity x : androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED)) at[0] = x; });
+        }
+        android.app.Activity a = at[0];
+        assertNotNull("the app did not open", a);
         i.runOnMainSync(() -> a.startActivityForResult(ask, 77));
         for (int n = 0; n < 40; n++) {
             Thread.sleep(500);
@@ -104,9 +112,13 @@ public class Ikev2Test {
         try { Ikev2.connect(c(), () -> true); fail("a wrong password was accepted"); } catch (IllegalStateException e) { say("refused: " + e.getMessage()); }
         online("after a wrong password");
         say("== the server lets nothing through"); // the script blocks forwarding when it reads this line
-        Thread.sleep(6000); provision(a, a.getString("pass"));
+        Thread.sleep(15000); provision(a, a.getString("pass"));
         try { Ikev2.connect(c(), () -> true); fail("a dead VPN counted as connected"); } catch (IllegalStateException e) { say("noticed: " + e.getMessage()); }
         online("after a dead VPN");
+        // Android ends an app together with Google Play services if it uses anything of theirs.
+        java.util.Scanner w = new java.util.Scanner(new android.os.ParcelFileDescriptor.AutoCloseInputStream(InstrumentationRegistry.getInstrumentation().getUiAutomation().executeShellCommand("dumpsys activity providers " + c().getPackageName()))).useDelimiter("\\A");
+        String used = w.hasNext() ? w.next() : "";
+        for (String x : used.split("\n")) if (x.contains("gms") && x.contains(c().getPackageName() + "/")) say("uses " + x.trim());
         say("== done");
     }
 }
