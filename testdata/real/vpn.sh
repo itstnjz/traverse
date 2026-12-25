@@ -22,7 +22,7 @@ python3 - $W <<'P'
 import sys,urllib.parse as u,base64
 W=sys.argv[1]
 for l in open(W+'/links').read().split('\n'):
-    p=u.urlsplit(l); q=u.parse_qs(p.query)
+    p=u.urlsplit(l.replace('+app:',':')); q=u.parse_qs(p.query) # as a profile from the page, not as the app
     if p.scheme=='ikev2':
         d=base64.urlsafe_b64decode(q['ca'][0]+'==='); open(W+'/ca.pem','w').write('-----BEGIN CERTIFICATE-----\n'+base64.encodebytes(d).decode()+'-----END CERTIFICATE-----\n')
         open(W+'/swan.conf','w').write(f'''connections {{ t {{ version=2

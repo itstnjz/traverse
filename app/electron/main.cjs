@@ -65,7 +65,7 @@ const probe = ({ host, port, udp, quick }) => new Promise((ok) => { if (udp) ret
 const api = {
   async fetchText(url, { vpn = false, pin = "" } = {}) {
     if (!/^https?:\/\//.test(url)) throw new Error("address"); if (vpn && !core) throw new Error("off");
-    const o = { headers: { "User-Agent": "Traverse/2.0 v2ray" } }; let r;
+    const o = { headers: { "User-Agent": `Traverse/${app.getVersion().startsWith("2.") ? app.getVersion() : "2.0"} (${{ win32: "win", darwin: "mac" }[process.platform] || "linux"}) v2ray` } }; let r;
     if (vpn || pin) r = await side(url, vpn, 20000, o, /^[\da-f]{64}$/.test(pin) ? pin : ""); else r = await net.fetch(url, { ...o, signal: AbortSignal.timeout(20000) });
     return { status: r.status, body: (await r.text()).slice(0, 8 << 20), headers: Object.fromEntries(r.headers) };
   },

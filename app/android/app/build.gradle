@@ -3,6 +3,7 @@ apply plugin: 'com.android.application'
 android {
     namespace = "ac.accountor.traverse"
     compileSdk = rootProject.ext.compileSdkVersion
+    buildFeatures { buildConfig true }
     defaultConfig {
         applicationId "ac.accountor.traverse"
         minSdkVersion rootProject.ext.minSdkVersion

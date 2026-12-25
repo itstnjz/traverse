@@ -17,7 +17,7 @@ import { cityName } from "../../app/src/cities.js";
       ends: (d, n) => `Ends ${d}, ${n}`, ended: (d) => `Ended ${d}`, today: "today", days: (n) => (n === 1 ? "1 day left" : `${n} days left`), never: "No end date", waiting: (n) => `Your ${n === 1 ? "1 day starts" : n + " days start"} when you first connect`,
       stop: { limited: ["Your data is used up", "Renew your plan and this same link works again."], expired: ["Your plan has ended", "Renew it and this same link works again."], paused: ["Paused for a few minutes", "Too many devices were connected at once. Disconnect one and it comes back on its own."], disabled: ["This plan is turned off", "Contact the shop you bought it from."] },
       connect: { ios: "Connect your iPhone", android: "Connect your Android", win: "Connect your PC", mac: "Connect your Mac" }, choose: "Choose your device",
-      add: "Add VPN to iPhone", s1: "Add the VPN", s1b: "Tap Allow when the iPhone asks.", s2: "Install it in Settings", s2b: "Open the Settings app. Near the top, tap this:", s2c: "Then tap Install. The iPhone says the profile isn't signed, which is normal.", s3: "Switch it on", s3b: "In Settings, open VPN, pick a location and turn it on:",
+      add: "Add Traverse to iPhone", s1: "Add the Traverse app", s1b: "Tap Allow when the iPhone asks.", s2: "Install it in Settings", s2b: "Open the Settings app. Near the top, tap this:", s2c: "Then tap Install. The iPhone says the profile isn't signed, which is normal.", s3: "Open Traverse", s3b: "Its icon is on your Home Screen. Press the power button, and pick any location right there.", all: "Without the app: every location in Settings, VPN", allB: "Get the profile",
       priv: "The file holds your password, so don't send it to anyone.",
       safari: "Open this page in Safari", safariB: "The browser you're in can't add a VPN. Copy the address, open Safari and paste it there.", copyPage: "Copy page address",
       fix: "It doesn't connect?", fixB: "Some networks block this type of VPN. An app gets through more often: install one of these from the App Store, come back, and tap its name.",
@@ -36,7 +36,7 @@ import { cityName } from "../../app/src/cities.js";
       ends: (d, n) => `پایان ${d}، ${n}`, ended: (d) => `پایان: ${d}`, today: "امروز", days: (n) => `${n} روز مانده`, never: "بدون تاریخ پایان", waiting: (n) => `${n} روز شما با اولین اتصال شروع می‌شود`,
       stop: { limited: ["حجم شما تمام شده", "اشتراک را تمدید کنید؛ همین لینک دوباره کار می‌کند."], expired: ["اشتراک شما تمام شده", "آن را تمدید کنید؛ همین لینک دوباره کار می‌کند."], paused: ["چند دقیقه متوقف شده", "دستگاه‌های زیادی هم‌زمان وصل بودند. یکی را قطع کنید تا خودش دوباره وصل شود."], disabled: ["این اشتراک خاموش است", "با فروشگاهی که از آن خرید کرده‌اید تماس بگیرید."] },
       connect: { ios: "اتصال آیفون", android: "اتصال اندروید", win: "اتصال ویندوز", mac: "اتصال مک" }, choose: "دستگاه خود را انتخاب کنید",
-      add: "افزودن VPN به آیفون", s1: "VPN را اضافه کنید", s1b: "وقتی آیفون پرسید، Allow را بزنید.", s2: "در Settings نصبش کنید", s2b: "برنامهٔ Settings را باز کنید و بالای صفحه این را بزنید:", s2c: "سپس Install را بزنید. آیفون می‌گوید پروفایل امضا نشده؛ این طبیعی است.", s3: "روشنش کنید", s3b: "در Settings وارد VPN شوید، یک مکان انتخاب و آن را روشن کنید:",
+      add: "افزودن Traverse به آیفون", s1: "برنامهٔ Traverse را اضافه کنید", s1b: "وقتی آیفون پرسید، Allow را بزنید.", s2: "در Settings نصبش کنید", s2b: "برنامهٔ Settings را باز کنید و بالای صفحه این را بزنید:", s2c: "سپس Install را بزنید. آیفون می‌گوید پروفایل امضا نشده؛ این طبیعی است.", s3: "Traverse را باز کنید", s3b: "آیکنش روی صفحهٔ اصلی آیفون است. دکمهٔ روشن را بزنید و هر مکانی را همان‌جا انتخاب کنید.", all: "بدون برنامه: همهٔ مکان‌ها در Settings، بخش VPN", allB: "دریافت پروفایل",
       priv: "این فایل رمز شما را در خود دارد؛ آن را برای کسی نفرستید.",
       safari: "این صفحه را در Safari باز کنید", safariB: "مرورگر فعلی نمی‌تواند VPN اضافه کند. نشانی را کپی کنید، Safari را باز کنید و آنجا بچسبانید.", copyPage: "کپی نشانی صفحه",
       fix: "وصل نمی‌شود؟", fixB: "بعضی شبکه‌ها این نوع VPN را می‌بندند و برنامه‌ها بهتر عبور می‌کنند. یکی از این‌ها را از App Store نصب کنید، برگردید و نامش را بزنید.",
@@ -136,8 +136,8 @@ import { cityName } from "../../app/src/cities.js";
     const row = (label, end) => E("div", { class: "ios", "aria-hidden": "true" }, label, end);
     const out = here === "ios" && !safari
       ? [E("div", { class: "hand" }, E("h3", null, T.safari), P(T.safariB), E("button", { class: "btn", on: () => copy(location.href.split("#")[0]) }, I("copy"), T.copyPage))]
-      : [steps([T.s1, P(T.s1b), E("a", { class: "btn", href: base + "/iphone.mobileconfig" }, I("plus"), T.add)],
-        [T.s2, P(T.s2b), row("Profile Downloaded", I("next")), P(T.s2c)], [T.s3, P(T.s3b), row("VPN", E("span", { class: "sw" }))]),
+      : [steps([T.s1, P(T.s1b), E("a", { class: "btn", href: base + "/traverse.mobileconfig?l=" + lang }, I("plus"), T.add)],
+        [T.s2, P(T.s2b), row("Profile Downloaded", I("next")), P(T.s2c)], [T.s3, P(T.s3b), E("span", { class: "clip", "aria-hidden": "true" }, E("img", { src: base + "/page/icon.png", alt: "" }), E("small", null, "Traverse"))]),
       E("p", { class: "tip" }, I("lock"), T.priv)];
     if (canLink) out.push(fold("help", T.fix, null, "fix", E("p", { class: "mute" }, T.fixB), schemes(APPS.ios)));
     return out;
@@ -183,7 +183,7 @@ import { cityName } from "../../app/src/cities.js";
     }
     if (vpn.length) out.push(fold("tune", T.man, T.manB, null, E("ul", { class: "rows" },
       [[T.login, D.login], [T.pass, D.pass]].map(([k, v]) => E("li", null, E("div", { class: "grow" }, E("span", { class: "small" }, k), E("b", null, E("span", { class: "ltr" }, v))), copier(v, T.copy, k)))
-      ), byPlace().map((l) => E("details", { class: "spot" }, E("summary", null, flag(l[0].cc), E("span", { class: "grow" }, place(l[0]), E("small", null, E("span", { class: "ltr" }, l[0].addr))), I("down", "chev")),
+      ), D.iphone && E("ul", { class: "rows" }, E("li", null, E("div", { class: "grow" }, E("b", null, "iPhone"), E("span", { class: "small" }, T.all)), E("a", { class: "cp", href: base + "/iphone.mobileconfig" }, I("get"), T.allB))), byPlace().map((l) => E("details", { class: "spot" }, E("summary", null, flag(l[0].cc), E("span", { class: "grow" }, place(l[0]), E("small", null, E("span", { class: "ltr" }, l[0].addr))), I("down", "chev")),
         E("div", { class: "files" }, l.flatMap((x) => x.files.map((f) => E("a", { class: "cp", href: `${base}/${f.file}`, download: /mobileconfig$/.test(f.file) ? null : "" }, I("get"), E("span", { class: "ltr" }, f.label === "OpenVPN" ? x.kind : f.label)))))))));
     return out.length ? E("section", { class: "more", "aria-label": T.more }, out) : null;
   }

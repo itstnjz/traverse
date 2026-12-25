@@ -49,6 +49,7 @@ h3{font-size:18px;font-weight:600;letter-spacing:-.025em;line-height:1.3;padding
 .btn.soft{background:var(--tint);color:var(--ink)}.btn.soft svg{color:var(--blue)}.steps .btn{margin-top:14px}.btn+.btn{margin-top:10px}
 /* a row from the iPhone's own Settings, so people know what to look for */
 .ios{display:flex;align-items:center;justify-content:space-between;gap:12px;direction:ltr;margin-top:12px;padding:0 16px;min-height:50px;border-radius:14px;background:var(--well);font:400 17px/1.3 -apple-system,system-ui,sans-serif}.ios svg.i{width:18px;height:18px;color:var(--mute)}
+.clip{display:grid;justify-items:center;gap:5px;width:max-content;margin-top:12px;padding:14px 26px 10px;border-radius:18px;background:var(--well)}.clip img{width:60px;height:60px;border-radius:14px;box-shadow:0 6px 16px rgba(5,25,60,.2)}.clip small{font-size:12px;color:var(--ink)}
 .ios .sw{width:50px;height:30px;border-radius:15px;background:#34c759;position:relative}.ios .sw:after{content:"";position:absolute;right:2px;top:2px;width:26px;height:26px;border-radius:50%;background:#fff;box-shadow:0 2px 5px rgba(0,0,0,.2)}
 .tip{display:flex;gap:10px;margin-top:22px;font-size:14px;color:var(--mute)}.tip svg.i{width:21px;height:21px;color:var(--blue)}
 .hand{text-align:center;display:grid;justify-items:center;gap:8px;padding:6px 0}.hand p{color:var(--mute);max-width:26em}.hand .btn{max-width:320px;margin-top:10px}.hand .text{min-height:44px;color:var(--deep);font-weight:580}

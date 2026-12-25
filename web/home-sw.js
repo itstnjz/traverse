@@ -1,20 +1,24 @@
-// Keeps the app's last copy, so that it opens at once, also on a network that blocks the server.
-const C = "traverse-3";
+// Keeps the app on the phone. It opens from the kept copy at once, on any network, and gets the newest one in the background
+// for the next time.
+const C = "traverse-4";
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (e) => e.waitUntil((async () => { for (const k of await caches.keys()) if (k !== C) await caches.delete(k); await clients.claim(); })()));
+self.addEventListener("message", (e) => e.data && e.data.keep && e.waitUntil(page(new Request(e.data.keep)).catch(() => {}))); // the first time, the page came past this worker
 self.addEventListener("fetch", (e) => {
   const u = new URL(e.request.url), p = u.pathname;
   if (e.request.method !== "GET" || u.origin !== location.origin) return;
-  if (/\/home\/$/.test(p)) e.respondWith(page(u.origin + p, e.request));
-  else if (/\/home\/[\w./-]+\.\w+$/.test(p)) e.respondWith(caches.match(e.request).then((x) => x || net(e.request, e.request, p)));
+  if (/\/home\/$/.test(p)) {
+    const fresh = page(e.request); e.waitUntil(fresh.catch(() => {}));
+    e.respondWith(caches.match(u.origin + p).then((x) => x || fresh));
+  } else if (/\/home\/[\w./-]+\.\w+$/.test(p)) e.respondWith(caches.match(e.request).then((x) => x || file(e.request)));
 });
-async function net(req, key, p) {
-  const r = await fetch(req);
-  if (r.ok) { const c = await caches.open(C); if (/app\.(js|css)$/.test(p || "")) for (const k of await c.keys()) if (new URL(k.url).pathname === p) await c.delete(k); await c.put(key, r.clone()); } // the build before this one is no longer needed
+async function file(req) { const r = await fetch(req); if (r.ok) await (await caches.open(C)).put(req, r.clone()); return r; }
+/** A new page is kept only together with the program it belongs to, so the two always match. */
+async function page(req) {
+  const r = await fetch(req, { cache: "no-store" }); if (!r.ok) return r;
+  const u = new URL(req.url), c = await caches.open(C), text = await r.clone().text(), want = [...text.matchAll(/(?:src|href)="((?:app|onest)\.[^"]+)"/g)].map((m) => new URL(m[1], u.origin + u.pathname).href);
+  for (const x of want) if (!(await c.match(x))) await file(new Request(x));
+  await c.put(u.origin + u.pathname, r.clone());
+  for (const k of await c.keys()) { const v = new URL(k.url); if (/\/app\.(js|css)$/.test(v.pathname) && !want.includes(k.url)) await c.delete(k); }
   return r;
-}
-async function page(key, req) {
-  const late = new Promise((_, no) => setTimeout(no, 3500)); late.catch(() => {});
-  try { return await Promise.race([net(req, key), late]); }
-  catch { return (await caches.match(key)) || fetch(req); }
 }

@@ -91,8 +91,9 @@ secrets {{ eap-x {{ id={val('AuthName')}
  secret="{val('AuthPassword')}" }} }}
 """)
     open(W + "/ph.conf", "w").write(f"charon-systemd {{\n load_modular = yes\n plugins {{\n  include /etc/strongswan.d/charon/*.conf\n  vici {{\n   socket = unix://{W}/ph.vici\n  }}\n }}\n}}\n")
-    env = {"STRONGSWAN_CONF": W + "/ph.conf", "SWANCTL_DIR": W + "/ph"}; spawn(["ip", "netns", "exec", "phone", "/usr/sbin/charon-systemd"], "phone.log", env)
-    swan = lambda a, check=False: ns("phone", f"env STRONGSWAN_CONF={W}/ph.conf SWANCTL_DIR={W}/ph swanctl {a} --uri unix://{W}/ph.vici", check=check)
+    env = {"STRONGSWAN_CONF": W + "/ph.conf", "SWANCTL_DIR": W + "/ph"}; [shutil.copy(sh(f"command -v {x}"), W) for x in ("charon-systemd", "swanctl")] # copies, since AppArmor keeps the real ones away from this folder
+    spawn(["ip", "netns", "exec", "phone", W + "/charon-systemd"], "phone.log", env)
+    swan = lambda a, check=False: ns("phone", f"env STRONGSWAN_CONF={W}/ph.conf SWANCTL_DIR={W}/ph {W}/swanctl {a} --uri unix://{W}/ph.vici", check=check)
     until(lambda: os.path.exists(W + "/ph.vici")); swan("--load-all --noprompt", True)
     up = lambda: "ESTABLISHED" in swan("--list-sas"); state = lambda: call("GET", f"{site}/state?d={dev}&exit={curl('/', 3)}&ip={PHONE}")
     go = lambda a: call("POST", f"{site}/go?d={dev}&to={a}", {}); ok("not connected at first", not state()["on"])

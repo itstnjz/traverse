@@ -262,7 +262,7 @@ public class VpnPlugin extends Plugin {
                 if (!pin.isEmpty() && c instanceof javax.net.ssl.HttpsURLConnection) Pin.apply((javax.net.ssl.HttpsURLConnection) c, pin);
                 c.setConnectTimeout(12000);
                 c.setReadTimeout(15000);
-                c.setRequestProperty("User-Agent", "Traverse/2.0 v2ray");
+                c.setRequestProperty("User-Agent", "Traverse/" + BuildConfig.VERSION_NAME + " (android) v2ray");
                 int status = c.getResponseCode();
                 JSObject h = new JSObject();
                 for (Map.Entry<String, List<String>> e : c.getHeaderFields().entrySet()) if (e.getKey() != null) h.put(e.getKey(), e.getValue().get(0));

@@ -111,27 +111,24 @@ function App() {
   useEffect(() => { if ((st === "on" || st === "off") && warned.current) { const k = warned.current; warned.current = ""; if (st === "on" || k !== "end") setTimeout(() => warned.current || bridge.alert?.(null)?.catch?.(() => {}), st === "on" ? Math.max(0, 7000 - Date.now() + warnAt.current) : 0); } }, [st]);
   useEffect(() => { let i = 0; const f = () => { clearTimeout(i); i = setTimeout(() => navigator.onLine === false && S.current.st === "on" && warn("net"), 4000); }, g = () => { clearTimeout(i); if (warned.current === "net") { warned.current = ""; bridge.alert?.(null)?.catch?.(() => {}); } }; addEventListener("offline", f); addEventListener("online", g); return () => { removeEventListener("offline", f); removeEventListener("online", g); }; }, []);
   const stopNative = async () => { if (nat.current) { nat.current = null; await bridge.ikev2?.stop().catch((e) => { if (bridge.clip) throw e; }); } };
-  const disconnect = async () => { wish.current = ""; const was = nat.current, id = ++run.current; setSt("off"); setStat({ up: 0, down: 0, best: -1 }); ending.current++; try { await stopNative(); } catch (e) { if (e.code === "STILL" && run.current === id) { adoptNative({ ...was, since }); setGuide("still"); } } finally { ending.current--; } await bridge.stop(); };
+  const disconnect = async () => { const was = nat.current, id = ++run.current; setSt("off"); setStat({ up: 0, down: 0, best: -1 }); ending.current++; try { await stopNative(); } catch (e) { if (e.code === "STILL" && run.current === id) { adoptNative({ ...was, since }); setGuide("still"); } } finally { ending.current--; } await bridge.stop(); };
   const ending = useRef(0); // the VPN takes a moment to end, and until then it is still seen as on
-  // On the Home Screen the iPhone's Settings decide which location is used, and the VPN can also be switched there. So the app
-  // follows: it takes over whatever is connected, and says how to reach the location that was asked for.
-  const [guide, setGuide] = useState(""), wish = useRef("");
+  // On the Home Screen the VPN can also be switched in the iPhone's Settings, so the app follows whatever is connected.
+  const [guide, setGuide] = useState("");
   const atOf = (s) => [s.country, s.city].filter((x) => x && x !== "??").join("/"), known = (s) => S.current.all.find((x) => x.native === "ikev2" && x.host === s.host) || { native: "ikev2", kind: "IKEv2", port: 500, ...s };
   const adoptNative = (x) => {
     const s = known(x), at = atOf(s); restart(false); nat.current = s; used.current = [{ c: s.country || "??", city: s.city, route: "ikev2", port: 500, kind: "IKEv2", host: s.host }]; prev.current = null; save("last", at);
     setStat({ up: 0, down: 0, best: 0 }); setSince(x.since || Date.now()); setErr(""); setSt("on"); if (load("sel", "auto") !== "auto" && inPlace(S.current.all, at).length) { setSel(at); save("sel", at); }
   };
   useEffect(() => {
-    if (!bridge.clip || !sub) return; let busy = false, came = false; // came: back from Settings, and not answered yet
+    if (!bridge.clip || !sub) return; let busy = false;
     const f = async () => {
-      if (document.hidden || busy || ending.current || S.current.st === "connecting") return; const back = came; busy = true; const id = run.current;
-      try { const s = await bridge.clip.now(); if (run.current !== id || ending.current || S.current.st === "connecting") return; came = false;
-        if (back && s && wish.current && atOf(known(s)) !== wish.current) { nat.current = null; setSt("connecting"); try { await bridge.ikev2.stop(); } catch {} return S.current.connect(); }
-        if (s && (S.current.st !== "on" || nat.current?.host !== s.host)) { adoptNative(s); if (wish.current && atOf(known(s)) === wish.current) { wish.current = ""; setGuide(""); } }
+      if (document.hidden || busy || ending.current || S.current.st === "connecting") return; busy = true; const id = run.current;
+      try { const s = await bridge.clip.now(); if (run.current !== id || ending.current || S.current.st === "connecting") return;
+        if (s && (S.current.st !== "on" || nat.current?.host !== s.host)) { adoptNative(s); setGuide(""); }
         else if (!s && S.current.st === "on") { nat.current = null; setSt("off"); setStat({ up: 0, down: 0, best: -1 }); }
-        if (!s && back && wish.current) { setGuide(""); S.current.connect(); }
       } catch {} finally { busy = false; }
-    }, i = setInterval(() => (S.current.st !== "on" || came) && f(), 2500), v = () => { if (!document.hidden) { came = true; f(); } }; document.addEventListener("visibilitychange", v); return () => { clearInterval(i); document.removeEventListener("visibilitychange", v); };
+    }, i = setInterval(() => S.current.st !== "on" && f(), 2500), v = () => document.hidden || f(); document.addEventListener("visibilitychange", v); return () => { clearInterval(i); document.removeEventListener("visibilitychange", v); };
   }, [!!sub]);
   /** IKEv2 runs in the device's own VPN; OpenVPN opens in the OpenVPN app. */
   const connectNative = async (s) => {
@@ -142,7 +139,7 @@ function App() {
     try {
       await bridge.stop().catch(() => {}); if (bridge.clip?.dead()) throw new Error({ limited: "Your data is used up", expired: "Your plan has ended", paused: "Paused for a few minutes: too many devices" }[bridge.clip.dead()] || "This plan is turned off");
       const got = await bridge.ikev2.start(s, all.filter((x) => x.native === "ikev2")); if (!live()) return;
-      if (bridge.clip) { const to = wish.current || cur; wish.current = ""; setGuide(""); adoptNative(got); if (to !== "auto" && atOf(known(got)) !== to.split("|")[0] && !(to.length === 2 && got.country === to)) { wish.current = placeOf(to); setGuide("move"); } return; }
+      if (bridge.clip) { setGuide(""); adoptNative(got); navigator.vibrate?.(18); return; }
       restart(false); nat.current = s; used.current = [{ c: s.country || "??", city: s.city, route: "ikev2", port: 500, kind: "IKEv2", host: s.host }]; save("used", []);
       setStat({ up: 0, down: 0, best: 0 }); setSince(Date.now()); setSt("on"); navigator.vibrate?.(18);
     } catch (e) { if (live()) { setErr(t(e.message)); setSt("error"); if (e.code === "TICK") setGuide("tick"); } }
@@ -212,12 +209,10 @@ function App() {
   }, [st]);
   S.current.connect = connect;
   S.current.act = (a) => { if (a === "toggle") st === "on" || st === "connecting" ? disconnect() : connect(); else if (a === "settings" || a === "home") { setSheet(""); setP(a === "home" ? HOME : 2); } };
-  const choose = (c) => { if (bridge.clip) return pickHere(c); chooseAny(c); };
-  /** On the Home Screen: a location that the iPhone is not set to needs its Settings, so that comes first. */
-  const pickHere = (c) => { const last = st === "on" ? here : load("last", ""), same = c === "auto" || !last || c.split("|")[0] === last || (c.length === 2 && last.startsWith(c)); setP(HOME); if (c === "auto" || same) { setSel(c); save("sel", c); wish.current = ""; if (st === "off" || st === "error") connect(c); return; } wish.current = placeOf(c); setGuide("move"); };
-  /** A country stands for its first city, since the iPhone lists each location by its own name. */
-  const placeOf = (c) => atOf(inPlace(all, c)[0] || {}) || c.split("|")[0];
-  const chooseAny = (c) => { setSel(c); save("sel", c); setP(HOME); if (want !== "auto" && choice(all, c, want).proto === "auto") toast(t("{0} is not available in {1}, so Automatic is used there.", want, placeName(c))); if (c !== cur && (st === "on" || st === "connecting")) connect(c); };
+  const choose = (c) => { if (bridge.clip && !bridge.clip.direct) return pickHere(c); chooseAny(c); };
+  /** A profile from before 2.17 leaves the choice of location to the iPhone's Settings. The new one is added once. */
+  const pickHere = (c) => { const last = st === "on" ? here : load("last", ""); setP(HOME); if (c !== "auto" && last && c.split("|")[0] !== last && !(c.length === 2 && last.startsWith(c))) return setGuide("renew"); setSel(c); save("sel", c); if (st === "off" || st === "error") connect(c); };
+  const chooseAny = (c) => { setSel(c); save("sel", c); setP(HOME); if (want !== "auto" && choice(all, c, want).proto === "auto") toast(t("{0} is not available in {1}, so Automatic is used there.", want, placeName(c))); if (c !== cur ? st === "on" || st === "connecting" || bridge.clip : bridge.clip && st !== "on" && st !== "connecting") connect(c); };
   const setProto = (k) => { const was = proto; setWant(k); save("proto", k); if (k !== was && (st === "on" || st === "connecting")) connect(cur, opt, false, k); };
   const option = (k) => (v) => { setOpt((p) => { const o = { ...p, [k]: v }; save("opt", o); return o; }); changed.current = true; }, again = () => force(Math.random());
   // Settings take effect at once: when a sheet closes after a change, a live connection is rebuilt with them.
@@ -254,7 +249,7 @@ function App() {
   {bridge.geo && <GeoSheet open={sheet === "geo"} close={closeSheet} geo={geo} set={setGeo} now={here} toast={toast} />}
   {bridge.update && <UpdateSheet open={sheet === "update"} close={closeSheet} u={up} check={checkUp} on={st === "on"} toast={toast} />}
   <DataSheet open={sheet === "data"} close={closeSheet} />
-  {bridge.clip && <GuideSheet kind={guide} close={() => setGuide("")} to={wish.current || placeOf(cur)} from={here} set={(v) => (v === "short" ? setGuide("short") : (bridge.clip.setShortcut(v), again()))} />}
+  {bridge.clip && <GuideSheet kind={guide} close={() => setGuide("")}  set={(v) => (v === "short" ? setGuide("short") : (bridge.clip.setShortcut(v), again()))} />}
   <OvpnSheet s={ovpn} close={() => setOvpn(null)} toast={toast} />
   <Sheet open={!!ask} close={() => setAsk("")} title={ask === "replace" ? t("Replace link") : t("Remove this subscription?")}><p class="mute" style="margin-bottom:20px">{t("You will need a subscription link to connect again.")}</p><div class="duo"><button class="btn soft" onClick={() => setAsk("")}>{t("Cancel")}</button><button class={"btn" + (ask === "replace" ? "" : " red")} onClick={async () => { setAsk(""); if (st !== "off") await disconnect(); setPings({}); setP(HOME); put(null); }}>{ask === "replace" ? t("Continue") : t("Remove")}</button></div></Sheet>
   {msg && <div class={"toast" + (msg.bad ? " bad" : "")} key={msg.k} role="status">{msg.m}</div>}</>;
@@ -262,4 +257,4 @@ function App() {
 // The loading screen stays until the planet can be drawn (or there is none to wait for), and long enough to be seen.
 const boot = document.getElementById("boot"); globalThis.booting = !!boot;
 render(<App />, document.getElementById("app"));
-if (boot) { boot.classList.add("play"); const from = performance.now(), i = setInterval(() => { const n = performance.now() - from, g = document.querySelector(".globe"); if (n < (globalThis.__fast ? 0 : 1250) || (g && g.children.length && !g.dataset.map && n < 4000 && !globalThis.oldEngine)) return; clearInterval(i); globalThis.booting = false; boot.classList.add("out"); setTimeout(() => boot.remove(), 620); }, 40); }
+if (boot) { boot.classList.add("play"); const from = performance.now(), i = setInterval(() => { const n = performance.now() - from, g = document.querySelector(".globe"); if (n < (globalThis.__fast ? 0 : bridge.clip ? 300 : 1250) || (g && g.children.length && !g.dataset.map && n < (bridge.clip ? 700 : 4000) && !globalThis.oldEngine)) return; clearInterval(i); globalThis.booting = false; boot.classList.add("out"); setTimeout(() => boot.remove(), 620); }, 40); }
