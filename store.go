@@ -115,6 +115,7 @@ type Server struct {
 	TunnelConf
 	Seq      int64  `json:"seq"`
 	LastHost string `json:"lastHost"`
+	App      string `json:"app,omitempty"` // AcclineVPN version, as last heard
 }
 
 // TunnelConf is how one location reaches Cloudflare.
@@ -237,6 +238,7 @@ type Settings struct {
 	TGChat         string          `json:"tgChat"`
 	TGBackup       bool            `json:"tgBackup"`
 	SetupDone      bool            `json:"setupDone"`
+	Sites          string          `json:"sites"` // which sites take the traffic: "" for everyone together, users, off
 }
 
 func defaultSettings() Settings {

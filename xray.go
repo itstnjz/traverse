@@ -238,6 +238,7 @@ type Xray struct {
 	vpn     *vpnMgr
 	side    *sideMgr
 	opened  []portUse
+	sites   siteWatch
 }
 
 func (x *Xray) vpnMgr() *vpnMgr {
@@ -592,7 +593,9 @@ func (x *Xray) once(ctx context.Context, path string) error {
 		sc := bufio.NewScanner(pr)
 		sc.Buffer(nil, 1<<20)
 		for sc.Scan() {
-			x.log.add(sc.Text())
+			if l := sc.Text(); !x.sites.line(l) {
+				x.log.add(l)
+			}
 		}
 		io.Copy(io.Discard, pr)
 	}()

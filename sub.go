@@ -373,7 +373,11 @@ func (a *App) subHeaders(u *User) map[string]string {
 	if u.ExpiresAt > 0 {
 		info += fmt.Sprintf("; expire=%d", u.ExpiresAt)
 	}
-	return map[string]string{"Subscription-Userinfo": info, "Profile-Update-Interval": strconv.Itoa(s.SubHours), "Profile-Title": "base64:" + base64.StdEncoding.EncodeToString([]byte(render(s.SubName, s, u, nil, "")))}
+	h := map[string]string{"Subscription-Userinfo": info, "Profile-Update-Interval": strconv.Itoa(s.SubHours), "Profile-Title": "base64:" + base64.StdEncoding.EncodeToString([]byte(render(s.SubName, s, u, nil, "")))}
+	if s.Sites == "users" {
+		h["Traverse-Notes"] = "sites" // the apps tell their user
+	}
+	return h
 }
 
 func (a *App) serveSub(w http.ResponseWriter, r *http.Request) {
@@ -606,5 +610,5 @@ func (a *App) subPage(w http.ResponseWriter, r *http.Request, u *User, l []Endpo
 	}
 	w.Header().Set("Vary", "Accept-Encoding")
 	userTpl.Execute(out, M{"Server": a.st.Settings().ServerName, "Nonce": nonce, "Base": "/s/" + u.Token, "CSS": template.CSS(userCSS), "JS": template.JS(userJS), "QR": template.JS(qrJS), "Data": M{
-		"server": a.st.Settings().ServerName, "name": u.Name, "status": u.Status, "used": u.Used, "quota": u.Quota, "expires": u.ExpiresAt, "days": u.StartDays, "sub": a.subURL(u), "items": items, "vpn": a.vpnFiles(u), "iphone": iphone, "apps": a.apps.view()["files"], "login": vpnLogins(a.st.Users())[u.ID], "pass": vpnPass(u)}})
+		"server": a.st.Settings().ServerName, "sites": a.st.Settings().Sites == "users", "name": u.Name, "status": u.Status, "used": u.Used, "quota": u.Quota, "expires": u.ExpiresAt, "days": u.StartDays, "sub": a.subURL(u), "items": items, "vpn": a.vpnFiles(u), "iphone": iphone, "apps": a.apps.view()["files"], "login": vpnLogins(a.st.Users())[u.ID], "pass": vpnPass(u)}})
 }

@@ -9,7 +9,7 @@ import { t, N, mbps, load, save, loc, lang } from "./i18n.js";
 /** An icon: two tones for things, plain lines for small signs. */
 export const I = ({ n, c = "" }) => (n === "power" ? <svg class={"i " + c} viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.200v8.600M17.800 6.400a8.200 8.200 0 1 1-11.600 0" fill="none" stroke="currentColor" stroke-linecap="round" /></svg> : <svg class={"i " + c} viewBox="0 0 24 24" aria-hidden="true" dangerouslySetInnerHTML={{ __html: G[n] }} />);
 export const Mark = () => <svg class="m" viewBox="0 0 32 32" aria-hidden="true">{MARK.map((d) => <path key={d} d={d} />)}</svg>;
-export const Logo = () => <div class="logo" dir="ltr" role="img" aria-label="AcclineVPN by Accountor"><Mark /><svg class="w" viewBox="0 -1 429 41" width="150" height="14.300">{WORD.map((d) => <path key={d} d={d} />)}</svg><small>by Accountor</small></div>;
+export const Logo = () => <div class="logo" dir="ltr" role="img" aria-label="AcclineVPN by Accountor"><Mark /><svg class="w" viewBox="0 -1 429 41" width="108" height="10.320">{WORD.map((d) => <path key={d} d={d} />)}</svg><small>by Accountor</small></div>;
 
 /* A number that glides to its next value without re-rendering the page. */
 export function Num({ v, f }) {

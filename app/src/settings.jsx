@@ -124,7 +124,7 @@ export function OvpnSheet({ s, close, toast }) {
 }
 
 /** What happens to people's data. Apple wants VPN apps to say this before they are used, and it is only fair. */
-export const DataNote = () => <div class="note"><p>{t("On this phone: AcclineVPN keeps your subscription link, settings and speed tests. It has no ads and no tracking, and sends no reports about you.")}</p><p>{t("Your provider: the server you connect to counts how much data you use, for your plan. Like any VPN, it can see which addresses you connect to, but not what is inside encrypted pages.")}</p><p>{t("Speed tests use Cloudflare, which sees your IP address during a test.")}</p></div>;
+export const DataNote = () => <div class="note"><p>{t("On this phone: AcclineVPN keeps your subscription link, settings and speed tests. It has no ads and no tracking, and sends no reports about you.")}</p><p>{t("Your provider: the server you connect to counts how much data you use, for your plan. Like any VPN, it can see which addresses you connect to, but not what is inside encrypted pages. It may count which sites use the most data. If it does that for you by name, Settings tells you.")}</p><p>{t("Speed tests use Cloudflare, which sees your IP address during a test.")}</p></div>;
 export const DataSheet = ({ open, close }) => <Sheet open={open} close={close} title={t("Your data")}><DataNote /></Sheet>;
 
 /** One palette: the planet in its colors, over the colors themselves. */

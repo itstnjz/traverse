@@ -32,11 +32,12 @@ import (
 )
 
 type App struct {
-	st   *Store
-	xr   *Xray
-	tun  *Tunnel
-	sys  Sys
-	auth throttle
+	sites *siteStore
+	st    *Store
+	xr    *Xray
+	tun   *Tunnel
+	sys   Sys
+	auth  throttle
 
 	syncMu sync.Mutex
 	loginM sync.Mutex
@@ -60,7 +61,7 @@ type App struct {
 func notFound(w http.ResponseWriter) { http.Error(w, "404 page not found", 404) }
 
 func newApp(st *Store, bin string) *App {
-	a := &App{st: st, live: map[int64]live{}, rem: map[int64]*remote{}}
+	a := &App{sites: &siteStore{dir: filepath.Join(st.dir, "sites")}, st: st, live: map[int64]live{}, rem: map[int64]*remote{}}
 	a.apps = &appStore{dir: filepath.Join(st.dir, "apps"), fresh: func(v string) { a.st.Event("location", "App "+v+" is ready for users") }}
 	a.apps.load()
 	a.fixed = &fixedLink{dir: st.dir}
@@ -117,11 +118,16 @@ func (a *App) configFor(server int64) (M, error) {
 	} else if e == nil && a.hasIKE(server) {
 		ways = a.addExits(c, server)
 	}
+	v, _ := a.st.Server(server)
+	c["log"] = siteLog(a.st.Settings(), v)
 	port := a.st.Settings().EdgePort
 	if server != 0 {
 		port = 30080
 	}
 	inside(c, port)
+	if l := c["log"].(M); v != nil && !v.Bridge && l["loglevel"] == "info" && l["access"] == nil {
+		lanes(c)
+	}
 	if s := sideConf(ins, a.st.Users(), allower(a.st.Groups())); s != nil {
 		c["_side"] = normalize(s)
 	}
@@ -328,9 +334,13 @@ func (a *App) loop(ctx context.Context) {
 			secs := max(int64(now.Sub(last).Seconds()+.5), 1)
 			last = now
 			a.account(0, now, secs, us, is, a.xr.readIPs(a.limited(), us), 0)
+			a.sites.book(a.xr.sites.take(), now, a.st.Settings().Sites == "users")
 			a.enforce(now.Unix(), secs)
 			if err := a.Sync(); err != nil {
 				a.xr.log.add("[AcclineVPN] " + err.Error())
+			}
+			if n%18 == 0 {
+				a.sites.flush()
 			}
 			if n%3 == 0 {
 				if err := a.st.Flush(); err != nil {

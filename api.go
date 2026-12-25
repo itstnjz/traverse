@@ -30,7 +30,7 @@ var distFS embed.FS
 //go:embed web/dist/qr.js
 var qrJS string
 
-var version = "2.19.1"
+var version = "2.20.0"
 
 type handler func(r *http.Request) (any, error)
 
@@ -133,7 +133,16 @@ func (a *App) buildPanel() {
 	api("GET /users", false, func(*http.Request) (any, error) { return a.usersView(), nil })
 	api("POST /users", false, a.createUsers)
 	api("PATCH /users/{id}", false, a.patchUser)
-	api("DELETE /users/{id}", false, func(r *http.Request) (any, error) { return nil, a.after(a.st.DeleteUser(id(r))) })
+	api("DELETE /users/{id}", false, func(r *http.Request) (any, error) {
+		err := a.st.DeleteUser(id(r))
+		if err == nil {
+			a.sites.forget(id(r))
+		}
+		return nil, a.after(err)
+	})
+	api("GET /users/{id}/sites", true, a.sitesView)
+	api("GET /sites", true, a.sitesView)
+	api("PUT /sites", true, a.setSites)
 	api("POST /users/bulk", false, a.bulk)
 	api("GET /users/{id}/share", false, a.share)
 	api("GET /inbounds", false, func(*http.Request) (any, error) { return a.inboundsView(), nil })
@@ -447,7 +456,7 @@ func (a *App) state(*http.Request) (any, error) {
 	slices.Reverse(ev)
 	return M{"serverName": s.ServerName, "setupDone": s.SetupDone, "version": version, "counts": c, "online": online, "expiring": soon, "edgePort": s.EdgePort, "country": s.Country,
 		"servers": a.serversView(), "inbounds": a.inboundsView(), "groups": a.groupsView(), "events": ev, "today": today, "month": month,
-		"top": tops[:min(len(tops), 6)], "serverBytes": bySrv, "apps": apps, "names": M{"config": s.ConfigName, "sub": s.SubName}}, nil
+		"top": tops[:min(len(tops), 6)], "serverBytes": bySrv, "apps": apps, "sites": s.Sites, "names": M{"config": s.ConfigName, "sub": s.SubName}}, nil
 }
 
 func (a *App) usage(r *http.Request) (any, error) {
@@ -687,6 +696,9 @@ func (a *App) bulk(r *http.Request) (any, error) {
 	}
 	return nil, a.after(a.st.edit(func(d *Data) error {
 		if b.Action == "delete" {
+			for _, u := range b.IDs {
+				a.sites.forget(u)
+			}
 			d.Users = slices.DeleteFunc(d.Users, func(u *User) bool { return slices.Contains(b.IDs, u.ID) })
 			return nil
 		}
@@ -1152,9 +1164,9 @@ func validAddr(h string) bool { return net.ParseIP(h) != nil || hostNameRe.Match
 
 func (a *App) patchSettings(r *http.Request) (any, error) {
 	return a.changeSettings(func(n *Settings) error {
-		host, key, push := n.ArvanHost, n.ArvanKey, n.PushKey // these have a request of their own
+		host, key, push, sites := n.ArvanHost, n.ArvanKey, n.PushKey, n.Sites // these have a request of their own
 		err := body(r, n)
-		n.ArvanHost, n.ArvanKey, n.PushKey = host, key, push
+		n.ArvanHost, n.ArvanKey, n.PushKey, n.Sites = host, key, push, sites
 		return err
 	})
 }

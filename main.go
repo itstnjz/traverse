@@ -222,6 +222,8 @@ func serve(dir, bin string) error {
 		a.account(0, time.Now(), 10, us, is, nil, 0)
 	}
 	a.xr.Stop()
+	a.sites.book(a.xr.sites.take(), time.Now(), a.st.Settings().Sites == "users")
+	a.sites.flush()
 	if e := a.st.save(); err == nil {
 		err = e
 	}

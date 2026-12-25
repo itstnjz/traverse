@@ -5,3 +5,4 @@ const q = new URLSearchParams(location.search), get = (k) => { try { return JSON
 const c = q.get("c"), d = DARK.some((p) => p.k === c);
 if (q.get("d") && !get("palette") && c !== "sky" && (d || LIGHT.some((p) => p.k === c))) { set("palette", { [d ? "dark" : "light"]: c, icon: c }); if (!get("theme")) set("theme", d ? "dark" : "light"); }
 if (!get("lang")) set("lang", /^(fa|en)$/.test(q.get("l")) ? q.get("l") : navigator.language.startsWith("fa") ? "fa" : "en");
+document.documentElement.dataset.clip = "1";

@@ -109,8 +109,9 @@ export function parseSubscription(text, headers = {}) {
   const servers = t.split(/\r?\n/).map((l, i) => { const s = l.trim() && parseLink(l), at = pl?.p?.[pl.i?.[i]]; if (s && at) { if (/^[A-Z]{2}$/.test(at[0])) s.country = at[0]; if (typeof at[1] === "string" && at[1]) s.city = at[1].slice(0, 40); } return s; }).filter(Boolean);
   let title = h["profile-title"] || "";
   if (title.startsWith("base64:")) try { title = b64(title.slice(7)); } catch {}
+  const told = /\bsites\b/.test(h["traverse-notes"] || "");
   const i = Object.fromEntries((h["subscription-userinfo"] || "").split(";").map((x) => x.trim().split("=")).filter((x) => x[1]).map(([k, v]) => [k, +v]));
-  return { servers, title: title.replace(/\s*\([^)]*\)\s*$/, ""), used: (i.upload || 0) + (i.download || 0), total: i.total || 0, expire: i.expire || 0, hours: Math.max(1, +h["profile-update-interval"] || 6) };
+  return { told, servers, title: title.replace(/\s*\([^)]*\)\s*$/, ""), used: (i.upload || 0) + (i.download || 0), total: i.total || 0, expire: i.expire || 0, hours: Math.max(1, +h["profile-update-interval"] || 6) };
 }
 
 /** Countries in the order they appear, each with its servers. */

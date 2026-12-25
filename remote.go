@@ -51,6 +51,7 @@ type syncRes struct {
 	Secs      int64               `json:"secs"`
 	Users     map[string]*traffic `json:"users"`
 	Inbounds  map[string]*traffic `json:"inbounds"`
+	Sites     siteMap             `json:"sites,omitempty"`
 	IPs       map[string][]string `json:"ips"`
 	Running   bool                `json:"running"`
 	Uptime    int64               `json:"uptime"`
@@ -243,6 +244,12 @@ func (a *App) syncRemote(id int64, renew, restart bool) error {
 	}
 	if res.Seq != v.Seq { // each batch is booked exactly once
 		a.account(id, time.Now(), max(res.Secs, 1), res.Users, res.Inbounds, res.IPs, res.Seq)
+		if s := a.st.Settings().Sites; s != "off" {
+			a.sites.book(res.Sites, time.Now(), s == "users")
+		}
+	}
+	if res.App != "" && res.App != v.App {
+		a.st.EditServer(id, func(x *Server) error { x.App = res.App; return nil })
 	}
 	if h := res.Tunnel.Host; h != "" && h != v.LastHost {
 		a.st.EditServer(id, func(x *Server) error { x.LastHost = h; return nil })
@@ -352,11 +359,14 @@ type Agent struct {
 }
 type batch struct {
 	Users, Inbounds map[string]*traffic
+	Sites           siteMap
 	From            time.Time
 	reads           int
 }
 
-func newBatch() *batch { return &batch{map[string]*traffic{}, map[string]*traffic{}, time.Now(), 0} }
+func newBatch() *batch {
+	return &batch{map[string]*traffic{}, map[string]*traffic{}, siteMap{}, time.Now(), 0}
+}
 
 func (g *Agent) file(n string) string { return filepath.Join(g.dir, n) }
 
@@ -376,6 +386,7 @@ func (g *Agent) collect() {
 	defer g.mu.Unlock()
 	g.ips = ips
 	g.acc.reads++
+	g.acc.Sites.join(g.xr.sites.take())
 	for _, p := range []struct{ to, from map[string]*traffic }{{g.acc.Users, us}, {g.acc.Inbounds, is}} {
 		for k, t := range p.from {
 			if t.Up+t.Down == 0 {
@@ -491,7 +502,7 @@ func (g *Agent) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if on {
 		up = int64(time.Since(since).Seconds())
 	}
-	reply(w, 200, syncRes{Error: g.errMsg, Seq: seq, Secs: max(int64(out.reads)*10, 1), Users: out.Users, Inbounds: out.Inbounds, IPs: g.ips,
+	reply(w, 200, syncRes{Error: g.errMsg, Seq: seq, Secs: max(int64(out.reads)*10, 1), Users: out.Users, Inbounds: out.Inbounds, Sites: out.Sites, IPs: g.ips,
 		Running: on, Uptime: up, Version: g.xr.Version(), App: version, Tunnel: g.tun.Status(g.tunnelSettings()), Sys: g.sys.view(), IP: g.here.get()})
 }
 

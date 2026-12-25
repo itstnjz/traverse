@@ -23,6 +23,7 @@ import { cityName } from "../../app/src/cities.js";
       safari: "Open this page in Safari", safariB: "The browser you're in can't add a VPN. Copy the address, open Safari and paste it there.", copyPage: "Copy page address",
       fix: "It doesn't connect?", fixB: "Some networks block this type of VPN. An app gets through more often: install one of these from the App Store, come back, and tap its name.",
       a1: "Install an app", a1b: "Get one of these from the App Store: Streisand, Happ, V2Box or Hiddify.", a2: "Add your plan to it", a2b: "Come back here and tap the app you installed.", a3: "Connect", a3b: "Choose a location in the app and switch it on.",
+      getMac: "Download for Mac", intel: "Older Mac with an Intel chip? Download this one", getAny: "Get the app", toSafari: "Copy address, open in Safari", copySub: "Copy subscription link", told: (n) => `${n} counts how much data each site uses on your plan. It keeps the names of the sites for 30 days, but not the pages or what you do there.`,
       get: { android: "Download for Android", win: "Download for Windows", "mac-arm64": "Download for Apple silicon", "mac-x64": "Download for Intel" },
       d1: "Install the AcclineVPN app", d1b: { android: "Open the file when it finishes. If Android asks, allow your browser to install it.", win: "Open the file when it finishes and follow the installer.", mac: "Most Macs since late 2020 have Apple silicon. To check, open the Apple menu, then About This Mac." },
       d2: "Copy your link", d2b: "This link holds your plan and every location.", d3: "Paste it and connect", d3b: "Open AcclineVPN, paste the link, then press the power button.",
@@ -42,6 +43,7 @@ import { cityName } from "../../app/src/cities.js";
       safari: "این صفحه را در Safari باز کنید", safariB: "مرورگر فعلی نمی‌تواند VPN اضافه کند. نشانی را کپی کنید، Safari را باز کنید و آنجا بچسبانید.", copyPage: "کپی نشانی صفحه",
       fix: "وصل نمی‌شود؟", fixB: "بعضی شبکه‌ها این نوع VPN را می‌بندند و برنامه‌ها بهتر عبور می‌کنند. یکی از این‌ها را از App Store نصب کنید، برگردید و نامش را بزنید.",
       a1: "یک برنامه نصب کنید", a1b: "یکی از این‌ها را از App Store بگیرید: Streisand، ‏Happ، ‏V2Box یا Hiddify.", a2: "اشتراک را به آن اضافه کنید", a2b: "به اینجا برگردید و برنامه‌ای را که نصب کردید بزنید.", a3: "وصل شوید", a3b: "در برنامه یک مکان انتخاب و آن را روشن کنید.",
+      getMac: "دانلود برای مک", intel: "مک قدیمی با تراشهٔ Intel دارید؟ این را دانلود کنید", getAny: "دریافت برنامه", toSafari: "کپی آدرس و باز کردن در Safari", copySub: "کپی لینک اشتراک", told: (n) => `${n} مصرف هر سایت را در اشتراک شما می‌شمارد. نام سایت‌ها ۳۰ روز نگه داشته می‌شود، اما نه صفحه‌ها و نه کارهایی که آنجا می‌کنید.`,
       get: { android: "دانلود برای اندروید", win: "دانلود برای ویندوز", "mac-arm64": "دانلود برای Apple silicon", "mac-x64": "دانلود برای Intel" },
       d1: "برنامهٔ AcclineVPN را نصب کنید", d1b: { android: "بعد از دانلود، فایل را باز کنید. اگر اندروید پرسید، به مرورگر اجازهٔ نصب بدهید.", win: "بعد از دانلود، فایل را باز کنید و مراحل نصب را بروید.", mac: "بیشتر مک‌های بعد از اواخر ۲۰۲۰ Apple silicon دارند. برای اطمینان، از منوی اپل About This Mac را باز کنید." },
       d2: "لینک خود را کپی کنید", d2b: "این لینک اشتراک و همهٔ مکان‌های شما را دارد.", d3: "بچسبانید و وصل شوید", d3b: "AcclineVPN را باز کنید، لینک را بچسبانید و دکمهٔ روشن را بزنید.",
@@ -124,10 +126,24 @@ import { cityName } from "../../app/src/cities.js";
     if (stop) { bar.style.strokeDasharray = 0; bar.style.opacity = 1; } else if (D.quota) fill(bar, big, rest, pct);
     const globe = E("div", { class: "globe", "aria-hidden": "true" }, spots.map((p) => p.el)), fact = (icon, k, v, sub) => E("div", null, I(icon), E("span", null, k), E("b", null, v), sub && E("small", null, sub));
     const out = E("section", { class: "plan" + (stop ? " stop" : pct < 12 ? " low" : "") }, E("div", { class: "sky" }, globe, E("header", null, E(navigator.standalone ? "a" : "div", { class: "brand ltr", href: navigator.standalone && base + "/home" }, navigator.standalone && I("back"), svg(MARK, "0 0 32 32"), D.server), E("button", { class: "lang", lang: lang === "fa" ? "en" : "fa", on: () => { lang = lang === "fa" ? "en" : "fa"; keep.set(lang); draw(); } }, I("lang"), T.swap))),
-      E("div", { class: "base" }, dial, E("h1", { dir: "auto" }, stop ? stop[0] : D.name), stop && E("p", { class: "who", dir: "auto" }, D.name), E("p", { class: "when" }, when),
+      E("div", { class: "base" }, dial, E("h1", { dir: "auto" }, stop ? stop[0] : D.name), stop && E("p", { class: "who", dir: "auto" }, D.name), E("p", { class: "when" }, when), !stop && first(),
         E("div", { class: "facts" }, fact("data", T.usedK, E("span", { class: "ltr" }, gb(D.used) + (lang === "fa" ? "" : " GB")), D.quota ? T.of(gb(D.quota)) : lang === "fa" ? T.gb : null), fact("day", T.timeK, D.expires ? num(days) : D.days ? num(D.days) : "∞", D.expires || D.days ? T.dayU(days || D.days) : T.noEnd), lands > 0 && fact("pin", T.placesK, num(lands), T.placeU(lands)))));
     drop?.(); drop = null; const go = () => { drop = planet(globe, base + "/page/earth.webp", spots, (w, h) => ({ x: w / 2, y: h - 46, r: Math.min(w * 0.58, h - 46 - 92, 250) }), !!stop); };
     queueMicrotask(go); return out;
+  }
+
+  // ---------- the first thing to do: the app for this device, and right after it the link
+  const filesOf = (os) => (os === "mac" ? ["mac-arm64", "mac-x64"] : [os]).filter((k) => D.apps && D.apps[k] && D.apps[k].ready);
+  const toSteps = () => setTimeout(() => $("how")?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" }), 700); // the download starts first
+  function first() {
+    const l = [], add = (label, icon, a) => l.push(E(a.href ? "a" : "button", { class: "btn" + (l.length ? " soft" : ""), ...a }, I(icon), label));
+    const steps = (k) => () => { tab = k; anyway = true; draw(); $("how")?.scrollIntoView({ block: "start" }); };
+    if (here === "ios" && D.iphone) safari ? add(T.add, "plus", { href: base + "/traverse.mobileconfig?l=" + lang, on: toSteps }) : add(T.toSafari, "copy", { on: () => copy(location.href.split("#")[0]) });
+    else if (here && here !== "ios" && filesOf(here).length) filesOf(here).slice(0, 1).forEach((k) => add(here === "mac" ? T.getMac : T.get[k], "get", { download: "", href: `${base}/app/${D.apps[k].name}`, on: toSteps }));
+    else if (!here && canLink) add(T.getAny, "get", { on: steps(D.iphone ? "ios" : "android") });
+    const intel = here === "mac" && filesOf("mac")[1];
+    if (canLink) add(T.copySub, "copy", { on: () => copy(D.sub) });
+    return l.length > 0 && E("div", { class: "first" }, l[0], intel && E("a", { class: "text", download: "", href: `${base}/app/${D.apps[intel].name}`, on: toSteps }, T.intel), l.slice(1));
   }
 
   // ---------- one path for each device
@@ -143,7 +159,7 @@ import { cityName } from "../../app/src/cities.js";
     return out;
   }
   function app(os) {
-    const files = (os === "mac" ? ["mac-arm64", "mac-x64"] : [os]).filter((k) => D.apps && D.apps[k] && D.apps[k].ready);
+    const files = filesOf(os);
     if (!canLink) return null;
     const link = [T.d2, P(T.d2b), E("button", { class: files.length ? "btn soft" : "btn", on: () => copy(D.sub) }, I("copy"), T.copyLink)];
     if (!files.length) return [steps([T.oInstall, P(T.oInstallB[os])], [T.a2, P(os === "win" ? T.otherB.win : T.a2b), schemes(APPS[os]), os === "win" && link[2]], [T.a3, P(T.a3b)])];
@@ -194,7 +210,7 @@ import { cityName } from "../../app/src/cities.js";
     T = TEXT[lang]; loc = lang === "fa" ? "fa-IR" : "en-GB"; names = null;
     document.documentElement.lang = lang; document.documentElement.dir = lang === "fa" ? "rtl" : "ltr";
     const open = [...document.querySelectorAll(".more>details")].map((d) => d.open);
-    const rest = [connect(), more()].filter(Boolean);
+    const rest = [connect(), more(), D.sites && E("p", { class: "tip told" }, I("lock"), E("span", {}, T.told(D.server)))].filter(Boolean);
     if (hero && hero.isConnected) { while (hero.nextSibling) hero.nextSibling.remove(); hero.after(...rest); } else $("m").replaceChildren(E("main", { class: "wrap" }, (hero = plan()), rest));
     document.querySelectorAll(".more>details").forEach((d, i) => (d.open = !!open[i]));
     shown = true;

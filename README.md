@@ -124,6 +124,7 @@ A tunnel on your own domain removes the last two limits, not the first. Point it
 
 ## How limits behave
 
+- **Statistics** shows which sites take the traffic, for today, 7 or 30 days. Only the site's name and the amounts are kept, for 30 days. By default they are counted for everyone together; counting them for each user is a choice there, and users are then told in the app and on their page. IKEv2, OpenVPN, calls and games have no site name; TUIC, AnyTLS, Mieru and SOCKS5 count only for everyone together. Locations need version 2.20.
 - Traffic is read every 10 seconds, so a user can go slightly over their data limit.
 - When a user expires, runs out or is paused, new connections are refused. One that is already open can last until it closes. **Restart Xray** ends all of them at once.
 - The device limit counts different IP addresses. Phones behind one router count as one.
