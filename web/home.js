@@ -48,8 +48,11 @@
   // ---------- the VPN itself
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   async function ask(path, o) { const c = new AbortController(), t = setTimeout(() => c.abort(), 3000); try { const r = await fetch(BASE + path, { ...o, cache: "no-store", signal: c.signal }); if (!r.ok) throw 0; return await r.json(); } finally { clearTimeout(t); } }
+  // The address other sites see. When it can't be read, the server judges from its sessions.
+  async function exit() { const c = new AbortController(), t = setTimeout(() => c.abort(), 2500); try { return /^ip=(\S+)/m.exec(await (await fetch("https://www.cloudflare.com/cdn-cgi/trace", { cache: "no-store", signal: c.signal })).text())?.[1] || ""; } catch { return ""; } finally { clearTimeout(t); } }
+  let seen = "";
   async function look() {
-    try { S = await ask("/state"); blind = false; if (!S.on) keep.set("own", S.ip); return true; } catch { blind = true; return false; }
+    try { seen = await exit(); S = await ask("/state?exit=" + encodeURIComponent(seen)); blind = false; if (!S.on) keep.set("own", S.ip); return true; } catch { blind = true; return false; }
   }
   // Opening an address that exists only inside the VPN makes iOS start it. A new name each time, so no old answer is reused.
   const knock = () => fetch(`https://c${Date.now().toString(36)}.${D.trigger}/`, { mode: "no-cors", cache: "no-store" }).catch(() => {});
@@ -67,7 +70,7 @@
   }
   async function disconnect() {
     const mine = ++run; mode = "stop"; help = ""; draw();
-    if (keep.get("sc")) shortcut(); else await ask("/off?ip=" + encodeURIComponent(keep.get("own") || ""), { method: "POST" }).catch(() => {});
+    if (keep.get("sc")) shortcut(); else await ask(`/off?exit=${encodeURIComponent(seen)}&ip=${encodeURIComponent(keep.get("own") || "")}`, { method: "POST" }).catch(() => {});
     const ok = await until(false, 10, mine);
     if (ok === null) return;
     mode = ok ? "off" : "on"; help = ok ? "" : "still"; draw();
@@ -94,7 +97,7 @@
       E("section", { class: "sky" }, E("div", { class: "sun" }), E("div", { class: "globe" }),
         E("div", { class: "bar" }, E("div", { class: "logo ltr" }, svg(MARK, "0 0 32 32"), "Traverse", E("small", null, "by Accountor")), E("button", { lang: lang === "fa" ? "en" : "fa", on: swap }, T.swap)),
         E("div", { class: "say", role: "status" }, E("h1", null, dead && mode === "off" ? T.ended[S.status] || T.off : T[mode]), E("p", null, dead && mode === "off" ? T.renew : mode === "on" ? T.onP(where) : mode === "wait" ? T.waitP : mode === "stop" ? "" : blind ? T.blind : T.offP),
-          !blind && (mode === "on" || mode === "off") && S.ip && E("span", { class: "pill" }, T.ip, E("span", { class: "ltr" }, S.ip))),
+          !blind && (mode === "on" || mode === "off") && S.ip && E("span", { class: "pill" }, T.ip, E("span", { class: "ltr" }, seen || S.ip))),
         E("button", { class: "power", "aria-label": T.power[mode], disabled: (dead && mode === "off") || mode === "stop", on: press }, I("power"))),
       E("section", { class: "sheet" },
         help && E("div", { class: "help", role: "alert" }, E("b", null, help === "fail" ? T.failT : T.offT), E("p", null, help === "fail" ? T.failP : T.offF), help === "fail" && E("button", { on: quick }, T.failB)),

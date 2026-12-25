@@ -1,11 +1,12 @@
 package main
 
 import (
-	"bytes"
 	"encoding/base64"
 	"html/template"
 	"net"
 	"net/http"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -75,23 +76,24 @@ func (a *App) serveHome(w http.ResponseWriter, r *http.Request, u *User, file st
 		h.Set("Cache-Control", "no-store")
 		h.Set("X-Robots-Tag", "noindex")
 		h.Set("Referrer-Policy", "no-referrer")
-		h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://*."+homeTrigger+"; worker-src 'self'; script-src 'nonce-"+nonce+"'; frame-ancestors 'none'")
+		h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://www.cloudflare.com https://*."+homeTrigger+"; worker-src 'self'; script-src 'nonce-"+nonce+"'; frame-ancestors 'none'")
 		homeTpl.Execute(w, M{"Nonce": nonce, "Base": "/s/" + u.Token, "CSS": template.CSS(homeCSS), "JS": template.JS(homeJS), "Data": M{
-			"server": a.st.Settings().ServerName, "ready": ok || !u.CanConnect(time.Now().Unix()), "trigger": homeTrigger, "now": a.homeState(u, clientIP(r))}})
+			"server": a.st.Settings().ServerName, "ready": ok || !u.CanConnect(time.Now().Unix()), "trigger": homeTrigger, "now": a.homeState(u, clientIP(r), "")}})
 	case "home-sw.js":
 		h.Set("Content-Type", "text/javascript")
 		h.Set("Cache-Control", "no-cache")
 		w.Write([]byte(homeSW))
 	case "state":
 		h.Set("Cache-Control", "no-store")
-		reply(w, 200, a.homeState(u, clientIP(r)))
+		reply(w, 200, a.homeState(u, clientIP(r), r.URL.Query().Get("exit")))
 	case "off":
 		if r.Method != "POST" {
 			http.Error(w, "use POST", http.StatusMethodNotAllowed)
 			return true
 		}
 		h.Set("Cache-Control", "no-store")
-		reply(w, 200, M{"ended": a.homeOff(u, clientIP(r), r.URL.Query().Get("ip"))})
+		q := r.URL.Query()
+		reply(w, 200, M{"ended": a.homeOff(u, clientIP(r), q.Get("exit"), q.Get("ip"))})
 	default:
 		return false
 	}
@@ -99,18 +101,20 @@ func (a *App) serveHome(w http.ResponseWriter, r *http.Request, u *User, file st
 }
 
 // homeState tells the page about the plan and whether this phone's traffic comes through one of the servers.
-func (a *App) homeState(u *User, ip string) M {
+func (a *App) homeState(u *User, ip, exit string) M {
 	out := M{"status": u.Status, "can": u.CanConnect(time.Now().Unix()), "used": u.Used, "quota": u.Quota, "expires": u.ExpiresAt, "days": u.StartDays, "ip": ip, "on": false}
-	if v := a.homeServer(u, ip); v != nil {
+	if v := a.homeServer(u, ip, exit); v != nil {
 		out["on"], out["cc"], out["city"], out["id"] = true, strings.ToUpper(v.Country), v.City, v.ID
 	}
 	return out
 }
 
 // homeServer finds the server a phone is connected to. Through a location, the panel sees that location's address. On
-// the panel's own server iOS keeps traffic to the VPN server outside the tunnel, so there the live sessions decide.
-func (a *App) homeServer(u *User, ip string) *Server {
-	p := net.ParseIP(ip)
+// the panel's own server iOS keeps traffic to the VPN server outside the tunnel, so the panel sees the phone's real one.
+// exit is the address other sites see, which the page looks up itself. Without it the live sessions decide, but those
+// can also belong to another device on the same network, or to a phone that dropped off without saying so.
+func (a *App) homeServer(u *User, ip, exit string) *Server {
+	p, x := net.ParseIP(ip), net.ParseIP(exit)
 	if p == nil {
 		return nil
 	}
@@ -120,11 +124,11 @@ func (a *App) homeServer(u *User, ip string) *Server {
 		if v.ID == 0 {
 			main = v
 		}
-		if v.Enabled && !v.Bridge && hostIs(v.Addr, p) {
+		if v.Enabled && !v.Bridge && (hostIs(v.Addr, p) || x != nil && hostIs(v.Addr, x)) {
 			return v
 		}
 	}
-	if main == nil {
+	if main == nil || x != nil && x.Equal(p) {
 		return nil
 	}
 	if inside.Contains(p) || len(a.xr.phones(vpnLogins(a.st.Users())[u.ID], ip)) > 0 {
@@ -159,14 +163,14 @@ func hostIs(host string, ip net.IP) bool {
 }
 
 // homeOff ends the phone's session on the server it is connected to. own is the phone's address without the VPN.
-func (a *App) homeOff(u *User, ip, own string) int {
-	v := a.homeServer(u, ip)
+func (a *App) homeOff(u *User, ip, exit, own string) int {
+	v := a.homeServer(u, ip, exit)
 	if v == nil {
 		return 0
 	}
 	q := vpnOff{Login: vpnLogins(a.st.Users())[u.ID], IP: own}
 	if v.ID == 0 {
-		if p := net.ParseIP(ip); p != nil && !bytes.HasPrefix(p.To4(), []byte{10, 66}) {
+		if len(a.xr.phones(q.Login, ip)) > 0 {
 			q.IP = ip
 		}
 		return a.xr.vpnOff(q)
@@ -198,15 +202,15 @@ func (x *Xray) phones(login, ip string) (l []session) {
 		return nil
 	}
 	for _, s := range parseSAs(out) {
-		if s.login == login && (ip == "" || s.ip == ip) {
+		if s.login == login && (ip == "" || s.ip == ip || s.vip == ip) {
 			l = append(l, s)
 		}
 	}
 	return
 }
 
-// vpnOff ends one phone's session: the one from its address, or else the user's only one. Someone's other devices are
-// never signed out by guessing.
+// vpnOff ends one phone's session: the newest from its address, or else the user's only one. Someone's devices elsewhere
+// are never signed out by guessing.
 func (x *Xray) vpnOff(q vpnOff) int {
 	var l []session
 	if q.IP != "" {
@@ -217,11 +221,10 @@ func (x *Xray) vpnOff(q vpnOff) int {
 			return 0
 		}
 	}
+	s := slices.MaxFunc(l, func(a, b session) int { x, _ := strconv.Atoi(a.kill); y, _ := strconv.Atoi(b.kill); return x - y })
 	go func() {
 		time.Sleep(400 * time.Millisecond) // the answer may travel through the session itself
-		for _, s := range l {
-			sysRun("swanctl", "--terminate", "--ike-id", s.kill, "--force")
-		}
+		sysRun("swanctl", "--terminate", "--ike-id", s.kill, "--force")
 	}()
-	return len(l)
+	return 1
 }
