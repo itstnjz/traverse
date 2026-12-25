@@ -2,10 +2,10 @@
 <resources>
     <string name="disconnect">قطع اتصال</string>
     <string name="updates">به‌روزرسانی‌ها</string>
-    <string name="update_title">Traverse %1$s</string>
+    <string name="update_title">AcclineVPN %1$s</string>
     <string name="update_ready">به‌روزرسانی آماده است. برای نصب بزنید.</string>
     <string name="update_found">نسخهٔ جدید آماده است. برای به‌روزرسانی بزنید.</string>
-    <string name="update_done">Traverse به %1$s به‌روز شد</string>
+    <string name="update_done">AcclineVPN به %1$s به‌روز شد</string>
     <string name="update_open">برای باز کردن بزنید</string>
     <string name="geo">موقعیت مکانی ساختگی</string>
     <string name="alerts">هشدار اتصال</string>

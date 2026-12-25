@@ -1,8 +1,9 @@
-// The customer's page, in the look of the Traverse app. First the plan at a glance, then one question: how do I connect the
+// The customer's page, in the look of the AcclineVPN app. First the plan at a glance, then one question: how do I connect the
 // device in my hand? Everything else is folded.
 import ICONS from "./icons.json";
 import { planet } from "./planet.js";
 import { GEO } from "../../app/src/geo.js";
+import { MARK } from "../../app/src/mark.js";
 import { cityName } from "../../app/src/cities.js";
 (() => {
   const $ = (id) => document.getElementById(id), ua = navigator.userAgent, base = location.pathname.replace(/\/$/, "");
@@ -17,14 +18,14 @@ import { cityName } from "../../app/src/cities.js";
       ends: (d, n) => `Ends ${d}, ${n}`, ended: (d) => `Ended ${d}`, today: "today", days: (n) => (n === 1 ? "1 day left" : `${n} days left`), never: "No end date", waiting: (n) => `Your ${n === 1 ? "1 day starts" : n + " days start"} when you first connect`,
       stop: { limited: ["Your data is used up", "Renew your plan and this same link works again."], expired: ["Your plan has ended", "Renew it and this same link works again."], paused: ["Paused for a few minutes", "Too many devices were connected at once. Disconnect one and it comes back on its own."], disabled: ["This plan is turned off", "Contact the shop you bought it from."] },
       connect: { ios: "Connect your iPhone", android: "Connect your Android", win: "Connect your PC", mac: "Connect your Mac" }, choose: "Choose your device",
-      add: "Add Traverse to iPhone", s1: "Add the Traverse app", s1b: "Tap Allow when the iPhone asks.", s2: "Install it in Settings", s2b: "Open the Settings app. Near the top, tap this:", s2c: "Then tap Install. The iPhone says the profile isn't signed, which is normal.", s3: "Open Traverse", s3b: "Its icon is on your Home Screen. Press the power button, and pick any location right there.", all: "Without the app: every location in Settings, VPN", allB: "Get the profile",
+      add: "Add AcclineVPN to iPhone", s1: "Add the AcclineVPN app", s1b: "Tap Allow when the iPhone asks.", s2: "Install it in Settings", s2b: "Open the Settings app. Near the top, tap this:", s2c: "Then tap Install. The iPhone says the profile isn't signed, which is normal.", s3: "Open AcclineVPN", s3b: "Its icon is on your Home Screen. Press the power button, and pick any location right there.", all: "Without the app: every location in Settings, VPN", allB: "Get the profile",
       priv: "The file holds your password, so don't send it to anyone.",
       safari: "Open this page in Safari", safariB: "The browser you're in can't add a VPN. Copy the address, open Safari and paste it there.", copyPage: "Copy page address",
       fix: "It doesn't connect?", fixB: "Some networks block this type of VPN. An app gets through more often: install one of these from the App Store, come back, and tap its name.",
       a1: "Install an app", a1b: "Get one of these from the App Store: Streisand, Happ, V2Box or Hiddify.", a2: "Add your plan to it", a2b: "Come back here and tap the app you installed.", a3: "Connect", a3b: "Choose a location in the app and switch it on.",
       get: { android: "Download for Android", win: "Download for Windows", "mac-arm64": "Download for Apple silicon", "mac-x64": "Download for Intel" },
-      d1: "Install the Traverse app", d1b: { android: "Open the file when it finishes. If Android asks, allow your browser to install it.", win: "Open the file when it finishes and follow the installer.", mac: "Most Macs since late 2020 have Apple silicon. To check, open the Apple menu, then About This Mac." },
-      d2: "Copy your link", d2b: "This link holds your plan and every location.", d3: "Paste it and connect", d3b: "Open Traverse, paste the link, then press the power button.",
+      d1: "Install the AcclineVPN app", d1b: { android: "Open the file when it finishes. If Android asks, allow your browser to install it.", win: "Open the file when it finishes and follow the installer.", mac: "Most Macs since late 2020 have Apple silicon. To check, open the Apple menu, then About This Mac." },
+      d2: "Copy your link", d2b: "This link holds your plan and every location.", d3: "Paste it and connect", d3b: "Open AcclineVPN, paste the link, then press the power button.",
       other: "Use another app", otherB: { android: "Already have one of these? Tap its name to add your plan.", win: "Already have Hiddify? Click it to add your plan. For v2rayN, copy your link and paste it in.", mac: "Already have one of these? Click its name to add your plan." }, oInstall: "Install one of these apps", oInstallB: { android: "Hiddify, Happ or v2rayNG.", win: "Hiddify or v2rayN.", mac: "Streisand, V2Box or Hiddify." },
       hand: { ios: "Continue on your iPhone", android: "Continue on your phone", win: "Continue on your PC", mac: "Continue on your Mac" }, scan: "Point its camera at this code. This page opens there with the right steps.", send: "Copy this page's address and open it on that computer.", sendP: "Copy this page's address and open it on that phone.", steps: "Show the steps here",
       link: "Your link", linkB: "For any VPN app, or another phone", copyLink: "Copy link", copy: "Copy", copied: "Copied",
@@ -36,14 +37,14 @@ import { cityName } from "../../app/src/cities.js";
       ends: (d, n) => `پایان ${d}، ${n}`, ended: (d) => `پایان: ${d}`, today: "امروز", days: (n) => `${n} روز مانده`, never: "بدون تاریخ پایان", waiting: (n) => `${n} روز شما با اولین اتصال شروع می‌شود`,
       stop: { limited: ["حجم شما تمام شده", "اشتراک را تمدید کنید؛ همین لینک دوباره کار می‌کند."], expired: ["اشتراک شما تمام شده", "آن را تمدید کنید؛ همین لینک دوباره کار می‌کند."], paused: ["چند دقیقه متوقف شده", "دستگاه‌های زیادی هم‌زمان وصل بودند. یکی را قطع کنید تا خودش دوباره وصل شود."], disabled: ["این اشتراک خاموش است", "با فروشگاهی که از آن خرید کرده‌اید تماس بگیرید."] },
       connect: { ios: "اتصال آیفون", android: "اتصال اندروید", win: "اتصال ویندوز", mac: "اتصال مک" }, choose: "دستگاه خود را انتخاب کنید",
-      add: "افزودن Traverse به آیفون", s1: "برنامهٔ Traverse را اضافه کنید", s1b: "وقتی آیفون پرسید، Allow را بزنید.", s2: "در Settings نصبش کنید", s2b: "برنامهٔ Settings را باز کنید و بالای صفحه این را بزنید:", s2c: "سپس Install را بزنید. آیفون می‌گوید پروفایل امضا نشده؛ این طبیعی است.", s3: "Traverse را باز کنید", s3b: "آیکنش روی صفحهٔ اصلی آیفون است. دکمهٔ روشن را بزنید و هر مکانی را همان‌جا انتخاب کنید.", all: "بدون برنامه: همهٔ مکان‌ها در Settings، بخش VPN", allB: "دریافت پروفایل",
+      add: "افزودن AcclineVPN به آیفون", s1: "برنامهٔ AcclineVPN را اضافه کنید", s1b: "وقتی آیفون پرسید، Allow را بزنید.", s2: "در Settings نصبش کنید", s2b: "برنامهٔ Settings را باز کنید و بالای صفحه این را بزنید:", s2c: "سپس Install را بزنید. آیفون می‌گوید پروفایل امضا نشده؛ این طبیعی است.", s3: "AcclineVPN را باز کنید", s3b: "آیکنش روی صفحهٔ اصلی آیفون است. دکمهٔ روشن را بزنید و هر مکانی را همان‌جا انتخاب کنید.", all: "بدون برنامه: همهٔ مکان‌ها در Settings، بخش VPN", allB: "دریافت پروفایل",
       priv: "این فایل رمز شما را در خود دارد؛ آن را برای کسی نفرستید.",
       safari: "این صفحه را در Safari باز کنید", safariB: "مرورگر فعلی نمی‌تواند VPN اضافه کند. نشانی را کپی کنید، Safari را باز کنید و آنجا بچسبانید.", copyPage: "کپی نشانی صفحه",
       fix: "وصل نمی‌شود؟", fixB: "بعضی شبکه‌ها این نوع VPN را می‌بندند و برنامه‌ها بهتر عبور می‌کنند. یکی از این‌ها را از App Store نصب کنید، برگردید و نامش را بزنید.",
       a1: "یک برنامه نصب کنید", a1b: "یکی از این‌ها را از App Store بگیرید: Streisand، ‏Happ، ‏V2Box یا Hiddify.", a2: "اشتراک را به آن اضافه کنید", a2b: "به اینجا برگردید و برنامه‌ای را که نصب کردید بزنید.", a3: "وصل شوید", a3b: "در برنامه یک مکان انتخاب و آن را روشن کنید.",
       get: { android: "دانلود برای اندروید", win: "دانلود برای ویندوز", "mac-arm64": "دانلود برای Apple silicon", "mac-x64": "دانلود برای Intel" },
-      d1: "برنامهٔ Traverse را نصب کنید", d1b: { android: "بعد از دانلود، فایل را باز کنید. اگر اندروید پرسید، به مرورگر اجازهٔ نصب بدهید.", win: "بعد از دانلود، فایل را باز کنید و مراحل نصب را بروید.", mac: "بیشتر مک‌های بعد از اواخر ۲۰۲۰ Apple silicon دارند. برای اطمینان، از منوی اپل About This Mac را باز کنید." },
-      d2: "لینک خود را کپی کنید", d2b: "این لینک اشتراک و همهٔ مکان‌های شما را دارد.", d3: "بچسبانید و وصل شوید", d3b: "Traverse را باز کنید، لینک را بچسبانید و دکمهٔ روشن را بزنید.",
+      d1: "برنامهٔ AcclineVPN را نصب کنید", d1b: { android: "بعد از دانلود، فایل را باز کنید. اگر اندروید پرسید، به مرورگر اجازهٔ نصب بدهید.", win: "بعد از دانلود، فایل را باز کنید و مراحل نصب را بروید.", mac: "بیشتر مک‌های بعد از اواخر ۲۰۲۰ Apple silicon دارند. برای اطمینان، از منوی اپل About This Mac را باز کنید." },
+      d2: "لینک خود را کپی کنید", d2b: "این لینک اشتراک و همهٔ مکان‌های شما را دارد.", d3: "بچسبانید و وصل شوید", d3b: "AcclineVPN را باز کنید، لینک را بچسبانید و دکمهٔ روشن را بزنید.",
       other: "استفاده از برنامه‌ای دیگر", otherB: { android: "یکی از این‌ها را دارید؟ نامش را بزنید تا اشتراک اضافه شود.", win: "اگر Hiddify دارید، آن را بزنید تا اشتراک اضافه شود. برای v2rayN لینک را کپی کنید و در آن بچسبانید.", mac: "یکی از این‌ها را دارید؟ نامش را بزنید تا اشتراک اضافه شود." }, oInstall: "یکی از این برنامه‌ها را نصب کنید", oInstallB: { android: "Hiddify، ‏Happ یا v2rayNG.", win: "Hiddify یا v2rayN.", mac: "Streisand، ‏V2Box یا Hiddify." },
       hand: { ios: "روی آیفون ادامه دهید", android: "روی گوشی ادامه دهید", win: "روی ویندوز ادامه دهید", mac: "روی مک ادامه دهید" }, scan: "دوربینش را روی این کد بگیرید. همین صفحه با مراحل درست آنجا باز می‌شود.", send: "نشانی این صفحه را کپی و در آن رایانه باز کنید.", sendP: "نشانی این صفحه را کپی و در آن گوشی باز کنید.", steps: "مراحل را همین‌جا نشان بده",
       link: "لینک شما", linkB: "برای هر برنامهٔ VPN یا گوشی دیگر", copyLink: "کپی لینک", copy: "کپی", copied: "کپی شد",
@@ -51,7 +52,6 @@ import { cityName } from "../../app/src/cities.js";
       leftGB: "گیگابایت مانده", noLimit: "نامحدود", usedK: "مصرف شده", of: (a) => `از ${a} گیگابایت`, timeK: "زمان مانده", dayU: () => "روز", noEnd: "بدون پایان", placesK: "مکان‌ها", placeU: () => "کشور",
     },
   };
-  const MARK = ["M3.1 4.6H10.3Q11.4 4.6 11.08 5.65L9.75 10.05Q9.43 11.1 8.33 11.1H3.1Q2 11.1 2 10V5.7Q2 4.6 3.1 4.6Z", "M15.1 4.6H20.6Q21.75 4.6 21.4 5.7L14.86 26.7Q14.5 27.8 13.35 27.8H8.9Q7.75 27.8 8.1 26.7L13.95 5.6Q14.25 4.6 15.1 4.6Z", "M25.2 4.6H29.5Q30.6 4.6 30.27 5.65L28.9 10.05Q28.57 11.1 27.47 11.1H22.95Q21.85 11.1 22.2 10.05L23.55 5.65Q23.88 4.6 25.2 4.6Z"];
 
   // Text always goes in as text, never as markup.
   function E(tag, a, ...kids) {
@@ -137,7 +137,7 @@ import { cityName } from "../../app/src/cities.js";
     const out = here === "ios" && !safari
       ? [E("div", { class: "hand" }, E("h3", null, T.safari), P(T.safariB), E("button", { class: "btn", on: () => copy(location.href.split("#")[0]) }, I("copy"), T.copyPage))]
       : [steps([T.s1, P(T.s1b), E("a", { class: "btn", href: base + "/traverse.mobileconfig?l=" + lang }, I("plus"), T.add)],
-        [T.s2, P(T.s2b), row("Profile Downloaded", I("next")), P(T.s2c)], [T.s3, P(T.s3b), E("span", { class: "clip", "aria-hidden": "true" }, E("img", { src: base + "/page/icon.png", alt: "" }), E("small", null, "Traverse"))]),
+        [T.s2, P(T.s2b), row("Profile Downloaded", I("next")), P(T.s2c)], [T.s3, P(T.s3b), E("span", { class: "clip", "aria-hidden": "true" }, E("img", { src: base + "/page/icon.png", alt: "" }), E("small", null, "AcclineVPN"))]),
       E("p", { class: "tip" }, I("lock"), T.priv)];
     if (canLink) out.push(fold("help", T.fix, null, "fix", E("p", { class: "mute" }, T.fixB), schemes(APPS.ios)));
     return out;

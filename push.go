@@ -311,7 +311,7 @@ func (a *App) watchPhones(context.Context) {
 				if gone, err := a.pushTo(x.phone.Push, kind); gone {
 					a.phoneOf(x.id, x.phone.ID, func(p *Phone) { p.Push = nil })
 				} else if err != nil {
-					a.xr.log.add(time.Now().Format("2006/01/02 15:04:05") + " [Traverse] a notification for an iPhone was not sent: " + err.Error())
+					a.xr.log.add(time.Now().Format("2006/01/02 15:04:05") + " [AcclineVPN] a notification for an iPhone was not sent: " + err.Error())
 				}
 			}()
 		}

@@ -258,7 +258,7 @@ func (a *App) buildPanel() {
 	})
 	api("POST /telegram/test", true, func(*http.Request) (any, error) {
 		s := a.st.Settings()
-		return nil, sendTelegram(s, s.ServerName+": test message from Traverse", "", nil)
+		return nil, sendTelegram(s, s.ServerName+": test message from AcclineVPN", "", nil)
 	})
 	m.HandleFunc("GET "+base+"/api/backup", func(w http.ResponseWriter, r *http.Request) {
 		if !a.authed(r) || r.Header.Get("Authorization") != "" {
@@ -788,7 +788,7 @@ func (a *App) prepare(i *Inbound) error {
 			old := !r.seen.IsZero() && !atLeast(r.last.App, 2, 18)
 			r.smu.RUnlock()
 			if old {
-				return bad("update Traverse on %s first: run \"sudo traverse update\" there", srv.Name)
+				return bad("update AcclineVPN on %s first: run \"sudo traverse update\" there", srv.Name)
 			}
 		}
 	}
@@ -799,7 +799,7 @@ func (a *App) prepare(i *Inbound) error {
 				old := !r.seen.IsZero() && r.last.App == ""
 				r.smu.RUnlock()
 				if old {
-					return bad("update Traverse on %s first: run \"sudo traverse update\" there", srv.Name)
+					return bad("update AcclineVPN on %s first: run \"sudo traverse update\" there", srv.Name)
 				}
 			}
 		}
@@ -889,7 +889,7 @@ func (a *App) prepare(i *Inbound) error {
 			return bad("the port must be between 1 and 65535")
 		}
 		if slices.Contains([]int{srv.Port, s.EdgePort, a.xr.apiPort, a.tun.metrics, sidePort}, i.Port) || i.Port >= 31000 && i.Port < 33000 {
-			return bad("port %d is used by Traverse itself", i.Port)
+			return bad("port %d is used by AcclineVPN itself", i.Port)
 		}
 	} else {
 		i.Port = 0
@@ -1533,7 +1533,7 @@ func (a *App) restore(r *http.Request) (any, error) {
 	}
 	n, err := parseData(b)
 	if err != nil {
-		return nil, bad("this is not a Traverse backup: %v", err)
+		return nil, bad("this is not an AcclineVPN backup: %v", err)
 	}
 	for _, i := range n.Inbounds {
 		if _, ok := kinds[i.Kind]; !ok {

@@ -55,7 +55,7 @@ type syncRes struct {
 	Running   bool                `json:"running"`
 	Uptime    int64               `json:"uptime"`
 	Version   string              `json:"version"`
-	App       string              `json:"app"` // Traverse version, empty before 2.2
+	App       string              `json:"app"` // AcclineVPN version, empty before 2.2
 	Tunnel    TunnelStatus        `json:"tunnel"`
 	Sys       M                   `json:"sys"`
 	IP        string              `json:"ip"` // how the internet sees that server, empty before 2.18
@@ -564,7 +564,7 @@ func serveAgent(dir, bin string) error {
 		where := func() home { g.mu.Lock(); defer g.mu.Unlock(); return g.state.Home }
 		fail <- newServer(passHome(where, edgeRouter(routes, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { notFound(w) })))).Serve(edge)
 	}()
-	log.Printf("Traverse %s location agent listening on port %d", version, g.conf.Join.Port)
+	log.Printf("AcclineVPN %s location agent listening on port %d", version, g.conf.Join.Port)
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer stop()
 	go every(ctx, 10*time.Second, g.collect)

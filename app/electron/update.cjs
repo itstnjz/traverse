@@ -71,8 +71,8 @@ module.exports = ({ dir, version, exe, get, vpnOn, say, key, target = NAMES[proc
   /** Copies the new app next to the old one, and lets a small script swap them once this one has closed. */
   async function mac(dmg, again) {
     const app = path.resolve(exe, "../../.."), home = path.dirname(app), fresh = path.join(home, ".Traverse-new.app"), at = path.join(box, "disk");
-    if (!app.endsWith(".app") || app.includes("/AppTranslocation/") || app.startsWith("/Volumes/")) throw new Error("Move Traverse to the Applications folder first, then open it from there.");
-    try { fs.accessSync(home, fs.constants.W_OK); } catch { throw new Error("Traverse may not change its folder. Download the new version from your subscription page."); }
+    if (!app.endsWith(".app") || app.includes("/AppTranslocation/") || app.startsWith("/Volumes/")) throw new Error("Move AcclineVPN to the Applications folder first, then open it from there.");
+    try { fs.accessSync(home, fs.constants.W_OK); } catch { throw new Error("AcclineVPN may not change its folder. Download the new version from your subscription page."); }
     fs.rmSync(fresh, { recursive: true, force: true }); fs.mkdirSync(at, { recursive: true });
     await run("/usr/bin/hdiutil", ["attach", dmg, "-nobrowse", "-readonly", "-noautoopen", "-mountpoint", at]);
     try { await run("/usr/bin/ditto", [path.join(at, "Traverse.app"), fresh]); } finally { await run("/usr/bin/hdiutil", ["detach", at, "-force"]).catch(() => {}); }

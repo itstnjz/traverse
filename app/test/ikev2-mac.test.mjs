@@ -10,7 +10,7 @@ const fs=require("fs"),f=${JSON.stringify(f)},m=${JSON.stringify(mode)},[c,id]=p
 let l=JSON.parse(fs.readFileSync(f)),e=l.find(x=>x.id===id);const put=()=>fs.writeFileSync(f,JSON.stringify(l));fs.appendFileSync(f+".log",c+" "+(e?e.server:"")+"\\n");
 for(const v of l)if(m==="dead"&&v.state===1&&Date.now()-v.at>2600){v.state=0;put()}
 if(c==="list")console.log(JSON.stringify(l));else if(c==="stop"){e.state=0;put();console.log(0)}else{if(m!=="ignored"){e.state=m==="dead"?1:2;e.at=Date.now();put()}console.log(m==="ignored"?0:1)}`, { mode: 0o755 });
-  const api = N(d, d, (m) => { said.push(m); if (m === "approve") setTimeout(() => { const x = fs.readFileSync(path.join(d, "Traverse VPN.mobileconfig"), "utf8"); save([...all().filter((v) => !v.name.startsWith("Traverse VPN ")), ...[...x.matchAll(/<key>UserDefinedName<\/key><string>(.*?)<\/string>/g)].map((r, i) => ({ id: "id" + i + "-" + Math.random(), name: r[1], server: r[1].split(" ").pop(), state: 0 }))]); }, 300); }, "darwin");
+  const api = N(d, d, (m) => { said.push(m); if (m === "approve") setTimeout(() => { const x = fs.readFileSync(path.join(d, "AcclineVPN.mobileconfig"), "utf8"); save([...all().filter((v) => !v.name.startsWith("AcclineVPN ")), ...[...x.matchAll(/<key>UserDefinedName<\/key><string>(.*?)<\/string>/g)].map((r, i) => ({ id: "id" + i + "-" + Math.random(), name: r[1], server: r[1].split(" ").pop(), state: 0 }))]); }, 300); }, "darwin");
   N.mac.up = () => { const e = all().find((v) => v.state === 2); return e || api.__on ? "ipsec0" : ""; };
   return { api, said, all, save, on: () => all().filter((v) => v.state === 2).map((v) => v.server).join(), log: () => fs.readFileSync(f + ".log", "utf8") };
 }
@@ -22,7 +22,7 @@ test("asked once for every location, then on, moved and off by itself", async ()
 });
 test("a new password is installed again, an old profile still works", async () => {
   const w = world(); await w.api.ikev2Start(A, [A]); await w.api.ikev2Stop(); await w.api.ikev2Start(srv("1.1.1.1", "new"), []); assert.deepEqual(w.said, ["approve", "approve"]); await w.api.ikev2Stop();
-  const o = world(); o.save([{ id: "old", name: "Traverse 1.1.1.1", server: "1.1.1.1", state: 0 }]); const d = path.dirname(N.mac.tool); fs.writeFileSync(path.join(d, "ikev2-installed.json"), JSON.stringify([N.profileId(A)])); await o.api.ikev2Start(A, [A, B]); assert.equal(o.on(), "1.1.1.1"); assert.deepEqual(o.said, []); await o.api.ikev2Stop();
+  for (const old of ["Traverse 1.1.1.1", "Traverse VPN 1.1.1.1"]) { const o = world(); o.save([{ id: "old", name: old, server: "1.1.1.1", state: 0 }]); const d = path.dirname(N.mac.tool); fs.writeFileSync(path.join(d, "ikev2-installed.json"), JSON.stringify([N.profileId(A)])); await o.api.ikev2Start(A, [A, B]); assert.equal(o.on(), "1.1.1.1"); assert.deepEqual(o.said, []); await o.api.ikev2Stop(); }
 });
 test("a server that does not answer is told apart from a macOS that refuses", async () => {
   const w = world("dead"); await assert.rejects(w.api.ikev2Start(A, [A]), (e) => e.code === "NOANSWER"); assert.deepEqual(w.said, ["approve"]);

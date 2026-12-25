@@ -451,7 +451,7 @@ func (a *App) serveSub(w http.ResponseWriter, r *http.Request) {
 	}
 	kind, name := whichApp(ua)
 	a.sawApp(u.ID, kind, name)
-	if app { // each kind of Traverse app signs in under its own identity, on every server that already knows it
+	if app { // each kind of AcclineVPN app signs in under its own identity, on every server that already knows it
 		if x, err := a.st.User(u.ID); err == nil {
 			u = x
 		}
@@ -495,7 +495,7 @@ func (a *App) serveSub(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// places tells the Traverse apps which country and city each line of the subscription belongs to.
+// places tells the AcclineVPN apps which country and city each line of the subscription belongs to.
 func (a *App) places(at []int64) string {
 	srv := map[int64]*Server{}
 	for _, v := range a.st.Servers() {
@@ -536,7 +536,7 @@ var pageAsset = regexp.MustCompile(`^(icon\.png|onest\.woff2|vazir\.woff2|earth\
 func subAsset(w http.ResponseWriter, r *http.Request, name string) {
 	b, err := distFS.ReadFile("web/dist/assets/" + name)
 	if name == "icon.png" {
-		b, err = homeIcon, nil
+		b, err = homeIcon("sky"), nil
 	}
 	if !pageAsset.MatchString(name) || err != nil {
 		notFound(w)
@@ -565,7 +565,7 @@ func sendAsset(w http.ResponseWriter, r *http.Request, name string, b []byte) {
 }
 
 // font sends the typeface that the apps use for Persian. It is licensed, so it is not among this program's files: it is
-// taken from the Traverse app that this panel hands out. Without it the pages use Vazirmatn.
+// taken from the AcclineVPN app that this panel hands out. Without it the pages use Vazirmatn.
 func (a *App) font(w http.ResponseWriter, r *http.Request) {
 	b := a.apps.font()
 	if b == nil {

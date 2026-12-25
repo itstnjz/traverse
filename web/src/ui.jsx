@@ -1,5 +1,6 @@
 import { h, Fragment } from "preact";
 import { useState, useEffect, useRef, useMemo, useLayoutEffect } from "preact/hooks";
+import { MARK, WORD } from "../../app/src/mark.js";
 import qrcode from "qrcode-generator";
 import { t, onToast, loc } from "./base.js";
 
@@ -12,8 +13,8 @@ const P = {
   grip: "M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01", edit: "M4 20h4L19.500 8.500l-4-4L4 16zM13 7l4 4", reset: "M4 12a8 8 0 1 0 2.500-5.800M4 4v4.500h4.500", phone: "M7 2.500h10v19H7zM11 18.500h2", data: "M4 20V10M10 20V4M16 20v-7M21 20H3", up: "M12 19V5M6 11l6-6 6 6", dn: "M12 5v14M6 13l6 6 6-6", globe: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM3 12h18M12 3c3 3 3.500 6 3.500 9S15 18 12 21c-3-3-3.500-6-3.500-9S9 6 12 3Z", menu: "M4 7h16M4 12h16M4 17h16", send: "M20.500 3.500 10 14M20.500 3.500 14 20.500l-4-6.500-6.500-4z",
 };
 export const I = ({ n, c }) => <svg class={"i " + (c || "")} viewBox="0 0 24 24" aria-hidden="true"><path d={P[n]} stroke-width={n === "dots" || n === "grip" ? 3 : undefined} /></svg>;
-export const Mark = ({ c = "m" }) => <svg class={c} viewBox="0 0 32 32" aria-hidden="true"><path d="M1.500 5h9.400l-2.070 6.800H1.500zM14.200 5h7.200l-7 23H7.200zM24.700 5H31l-2.070 6.800h-6.300z" /></svg>;
-export const Word = () => <span class="word" dir="ltr">Traverse<small>by Accountor</small></span>;
+export const Mark = ({ c = "m" }) => <svg class={c} viewBox="0 0 32 32" aria-hidden="true">{MARK.map((d) => <path key={d} d={d} />)}</svg>;
+export const Word = () => <span class="word" dir="ltr" role="img" aria-label="AcclineVPN by Accountor"><svg viewBox="0 -1 429 41" width="126" height="12">{WORD.map((d) => <path key={d} d={d} />)}</svg><small>by Accountor</small></span>;
 export const Flag = ({ c, l }) => (c ? <img class={"fl" + (l ? " l" : "")} src={`assets/flags/${c}.svg`} alt={c} /> : <span class={"fl" + (l ? " l" : "")} style="background:var(--soft2)" />);
 const COL = ["#e6ecff", "#e2f1ea", "#fbeedb", "#efe8fd", "#fce6ec", "#e9ecf0"], TXT = ["#2646c4", "#1b6447", "#8a5200", "#5b34c0", "#a82a4d", "#48535f"];
 export const Ava = ({ name }) => { const w = name.trim().split(/[\s._@-]+/), k = [...name].reduce((a, c) => a + c.codePointAt(0), 0) % 6; return <span class="ava" aria-hidden="true" style={{ background: COL[k], color: TXT[k] }}>{([...w[0]][0] + (w[1] ? [...w[1]][0] || "" : [...w[0]][1] || "")).toUpperCase()}</span>; };

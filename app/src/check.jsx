@@ -20,7 +20,7 @@ export async function check({ st, native, sub, proto, own }, say) {
   const net = (await out) || !!(await seen); put("Internet", net ? "ok" : "bad", net ? t("Works") : t("This device has no internet. Check Wi-Fi or mobile data."));
   let live = on, ms = 0;
   if (on) { if (native) live = (await limit(bridge.ikev2.status(), 6000)) !== false; else { const m = await limit(bridge.metrics().then(readMetrics), 4000); live = !!m && m.best >= 0; ms = m?.delays[m.best] || 0; } }
-  put("VPN", live ? "ok" : "bad", live ? t("On") + (proto ? t(", ") + proto : "") + (ms > 0 ? t(", ") + N(ms) + " ms" : "") : on ? t("It is on, but no server answers. Traverse is looking for another route.") : t("Off. Press the power button to connect."));
+  put("VPN", live ? "ok" : "bad", live ? t("On") + (proto ? t(", ") + proto : "") + (ms > 0 ? t(", ") + N(ms) + " ms" : "") : on ? t("It is on, but no server answers. AcclineVPN is looking for another route.") : t("Off. Press the power button to connect."));
   const ip = await seen, real = own?.ip && ip?.ip === own.ip;
   put("Your address", !on || !ip || real ? "bad" : "ok", !ip ? t("No website answered.") : on && !real ? t("Hidden. Websites see {0}.", "\u2068" + ip.ip + (ip.c ? " (" + country(ip.c) + ")" : "") + "\u2069") : t("Websites see your real address, {0}.", "\u2068" + ip.ip + "\u2069"));
   if (on) {
@@ -63,7 +63,7 @@ export function CheckSheet({ open, close, ctx, all, at, pause, toast }) {
   useEffect(() => { if (open) go(); else { n.current++; setB(false); } }, [open]);
   const every = async () => { setT(true); setK({}); try { await pause(() => everyProtocol(all, at, setK)); } catch (e) { setK(null); if (e.code !== "DENIED") toast(t(e.message), 1); } setT(false); };
   const bad = l.find((x) => x.s === "bad" && x.k !== "VPN") || l.find((x) => x.s === "bad"), done = !busy && l.length > 0, fine = done && !bad;
-  const kinds = k ? Object.entries(k).sort((a, b) => (b[1] > 0) - (a[1] > 0) || a[1] - b[1]) : [], report = () => [`Traverse ${__VERSION__} (${bridge.platform})`, ...l.map((x) => `${{ ok: "+", bad: "-", warn: "!" }[x.s] || "?"} ${x.k}: ${x.text || ""}`), ...kinds.map(([a, b]) => `${b > 0 ? "+" : "-"} ${a}: ${b > 0 ? b + " ms" : "no answer"}`), new Date().toISOString()].join("\n").replace(/[\u2066-\u2069]/g, "");
+  const kinds = k ? Object.entries(k).sort((a, b) => (b[1] > 0) - (a[1] > 0) || a[1] - b[1]) : [], report = () => [`AcclineVPN ${__VERSION__} (${bridge.platform})`, ...l.map((x) => `${{ ok: "+", bad: "-", warn: "!" }[x.s] || "?"} ${x.k}: ${x.text || ""}`), ...kinds.map(([a, b]) => `${b > 0 ? "+" : "-"} ${a}: ${b > 0 ? b + " ms" : "no answer"}`), new Date().toISOString()].join("\n").replace(/[\u2066-\u2069]/g, "");
   const copy = async () => { try { await navigator.clipboard.writeText(report()); toast(t("Copied")); } catch { toast(t("It could not be copied"), 1); } };
   return <Sheet open={open} close={close} title={t("Connection check")} c="tall">
     <div class={"safe" + (!done ? "" : fine ? " on" : " no")} role="status"><I n={!done || fine ? "safe" : "unsafe"} /><span class="grow"><b>{t(!done ? "Checking your connection" : fine ? "Everything works" : on ? "Something needs attention" : "You are not protected")}</b><br /><span class="small">{done && bad ? t(bad.k) + ": " + bad.text : done ? t("You are protected") : t("This takes a few seconds")}</span></span></div>

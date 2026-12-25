@@ -1,4 +1,4 @@
-// Traverse is a control panel for Xray with built-in Cloudflare Tunnel support.
+// AcclineVPN is a control panel for Xray with built-in Cloudflare Tunnel support.
 package main
 
 import (
@@ -48,15 +48,15 @@ func printInfo(st *Store) {
 	fmt.Println("  Username  " + st.Admin().Name)
 }
 
-const help = `Traverse ` + "%s" + `
+const help = `AcclineVPN ` + "%s" + `
 
   traverse info            show the panel address and username, or the join code on a location
   traverse status          show whether the panel and tunnel are running
   traverse logs            follow the panel log
   traverse restart         restart the panel and Xray
   traverse reset-admin     set a new password and turn off two-step sign-in
-  traverse update          upgrade Traverse, Xray and cloudflared; users and settings stay
-  traverse uninstall       remove Traverse
+  traverse update          upgrade AcclineVPN, Xray and cloudflared; users and settings stay
+  traverse uninstall       remove AcclineVPN
 `
 
 func main() {
@@ -181,7 +181,7 @@ func serve(dir, bin string) error {
 		fail <- ps.Serve(newMux(pub, &tls.Config{GetCertificate: a.fixed.certFor(&cert), MinVersion: tls.VersionTLS12, NextProtos: []string{"http/1.1"}}))
 	}()
 	go func() { fail <- es.Serve(edge) }()
-	log.Printf("Traverse %s listening on port %d, certificate SHA-256 %s", version, s.PanelPort, fingerprint(cert))
+	log.Printf("AcclineVPN %s listening on port %d, certificate SHA-256 %s", version, s.PanelPort, fingerprint(cert))
 
 	if err := a.Sync(); err != nil {
 		log.Print(err)

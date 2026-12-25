@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Traverse installer. Run as root:  bash install.sh
+# AcclineVPN installer. Run as root:  bash install.sh
 #   on an extra server in another country:  bash install.sh location
 # Options: --port N   panel port      --addr HOST   public address of this server
 set -euo pipefail
@@ -12,7 +12,7 @@ TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 
 say() { printf '\033[36m•\033[0m %s\n' "$*"; }
 die() { printf '\033[31mError:\033[0m %s\n' "$*" >&2; exit 1; }
-# Traverse's own files come from a private repository, so they need a read-only GitHub token.
+# AcclineVPN's own files come from a private repository, so they need a read-only GitHub token.
 TOKEN="${TRAVERSE_TOKEN:-}"; [ -n "$TOKEN" ] || TOKEN="$(cat "$APP/token" 2>/dev/null || true)"
 own() {
   [[ "$TOKEN" =~ ^[A-Za-z0-9_]*$ ]] || die "that GitHub token contains unexpected characters"
@@ -61,7 +61,7 @@ fetch_core() {
 # Version 1 was called Kariz. Its users, keys and settings move over.
 migrate() {
   [ -f /var/lib/kariz/kariz.json ] && [ ! -e "$DATA" ] || return 0
-  say "Moving your Kariz users and settings to Traverse"
+  say "Moving your Kariz users and settings to AcclineVPN"
   systemctl disable -q --now kariz 2>/dev/null || true; systemctl stop kariz-tunnel 2>/dev/null || true
   mv /var/lib/kariz "$DATA"; mv "$DATA/kariz.json" "$DATA/traverse.json"
   rm -f /etc/systemd/system/kariz.service /usr/local/bin/kariz /etc/sysctl.d/99-kariz.conf "$DATA/tunnel.key"; rm -rf /opt/kariz
@@ -80,11 +80,11 @@ do_install() {
   if [ $role = panel ] && [ -f "$DATA/agent.json" ]; then role=location; fi
   local prog="$HERE/traverse-linux-$ARCH"
   if [ ! -f "$prog" ]; then
-    say "Downloading Traverse"; prog="$TMP/traverse"
+    say "Downloading AcclineVPN"; prog="$TMP/traverse"
     own "traverse-linux-$ARCH" "$prog"
     own install.sh "$TMP/install.sh"; HERE="$TMP"
     own SHA256SUMS "$TMP/sums"
-    [ "$(awk -v f="traverse-linux-$ARCH" '$2==f{print $1}' "$TMP/sums")" = "$(sha256sum "$prog" | cut -d' ' -f1)" ] || die "the Traverse download is damaged; run this again"
+    [ "$(awk -v f="traverse-linux-$ARCH" '$2==f{print $1}' "$TMP/sums")" = "$(sha256sum "$prog" | cut -d' ' -f1)" ] || die "the AcclineVPN download is damaged; run this again"
   fi
   fetch_core
   install -m 755 "$prog" "$APP/traverse"
@@ -94,7 +94,7 @@ do_install() {
 
   cat > "$UNIT" <<U
 [Unit]
-Description=Traverse $role
+Description=AcclineVPN $role
 After=network-online.target
 Wants=network-online.target
 
@@ -137,7 +137,7 @@ N
   systemctl daemon-reload
   local info; info="$("$APP/traverse" $([ $role = panel ] && echo init || echo init-location) -data "$DATA" ${args[@]+"${args[@]}"})"
   systemctl enable -q traverse; systemctl restart traverse
-  sleep 2; systemctl is-active -q traverse || die "Traverse did not start. See: journalctl -u traverse"
+  sleep 2; systemctl is-active -q traverse || die "AcclineVPN did not start. See: journalctl -u traverse"
 
   local port; port="$(printf '%s' "$info" | sed -nE -e 's|.*https://[^/]*:([0-9]+)/.*|\1|p' -e 's|^ *Port +([0-9]+)$|\1|p' | head -1)"
   if command -v ufw >/dev/null && ufw status | grep -q '^Status: active'; then
@@ -150,14 +150,14 @@ N
     echo "  Allow port $port and the ports of its connections in your provider's firewall."
     return
   fi
-  printf '\n\033[1mTraverse is running\033[0m\n\n%s\n\n' "$info"
+  printf '\n\033[1mAcclineVPN is running\033[0m\n\n%s\n\n' "$info"
   echo "  Your browser warns about the certificate the first time, because this server made it itself."
   echo "  If the page does not open, allow port $port in your hosting provider's firewall."
   echo "  Manage from here with: traverse"
 }
 
 do_uninstall() {
-  read -rp "Remove Traverse from this server? [y/N] " a </dev/tty; [[ "$a" == [yY]* ]] || exit 0
+  read -rp "Remove AcclineVPN from this server? [y/N] " a </dev/tty; [[ "$a" == [yY]* ]] || exit 0
   systemctl disable -q --now traverse 2>/dev/null || true; systemctl stop traverse-tunnel 2>/dev/null || true
   rm -f "$UNIT" /usr/local/bin/traverse /etc/sysctl.d/99-traverse.conf; rm -rf "$APP"; systemctl daemon-reload
   read -rp "Also delete all users, keys and backups in $DATA? [y/N] " a </dev/tty

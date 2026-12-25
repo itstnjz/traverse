@@ -1,13 +1,13 @@
 // The small card of the tray window and the Android notification: where, which address, how fast.
 import { t, country, city, lang } from "./i18n.js";
 import { iconOf } from "./palettes.js";
-import { MARK } from "./mark.js";
+import { MARK, SMALL } from "./mark.js";
 /** What is said when the connection is interrupted: title and text for each case. */
-export const alerts = () => ({ drop: t("Connection interrupted"), drop2: t("Your VPN connection dropped. Traverse is looking for another route."), net: t("No internet"), net2: t("Your device has no internet. The VPN goes on by itself when it is back."), end: t("VPN disconnected"), end2: t("The VPN has stopped, so you are not protected now. Open Traverse to connect again.") });
+export const alerts = () => ({ drop: t("Connection interrupted"), drop2: t("Your VPN connection dropped. AcclineVPN is looking for another route."), net: t("No internet"), net2: t("Your device has no internet. The VPN goes on by itself when it is back."), end: t("VPN disconnected"), end2: t("The VPN has stopped, so you are not protected now. Open AcclineVPN to connect again.") });
 export function cardOf({ st, at, ip, proto, ms, since, note, alert = true, platform }) {
   const [c, n] = (at || "").split("/");
   return { st, c: /^[A-Z]{2}$/.test(c) ? c : "", title: !c || c === "??" ? t("Fastest location") : n ? city(n) + (lang === "fa" ? "، " : ", ") + country(c) : country(c), proto: proto || "IP", ip: ip?.ip || "", ms: ms > 0 ? ms : 0, since: st === "on" ? since : 0, note, alert, lang,
-    words: { down: t("Download"), up: t("Upload"), ping: t("Ping"), state: t({ on: "Connected", connecting: "Connecting", error: "Could not connect", off: "Not connected" }[st]), act: t(st === "on" ? "Disconnect" : st === "connecting" ? "Cancel" : "Connect"), settings: t("Settings"), safe: t(st === "on" ? "You are protected" : "You are not protected"), bye: t("Traverse is still running"), stay: t(platform === "darwin" ? "The VPN stays connected. To quit, click the Traverse icon in the menu bar and choose Quit." : "The VPN stays connected. To quit, right-click the Traverse icon next to the clock and choose Quit."), okay: t("Got it"), open: t("Open Traverse"), quit: t("Quit"), ...alerts() } };
+    words: { down: t("Download"), up: t("Upload"), ping: t("Ping"), state: t({ on: "Connected", connecting: "Connecting", error: "Could not connect", off: "Not connected" }[st]), act: t(st === "on" ? "Disconnect" : st === "connecting" ? "Cancel" : "Connect"), settings: t("Settings"), safe: t(st === "on" ? "You are protected" : "You are not protected"), bye: t("AcclineVPN is still running"), stay: t(platform === "darwin" ? "The VPN stays connected. To quit, click the AcclineVPN icon in the menu bar and choose Quit." : "The VPN stays connected. To quit, right-click the AcclineVPN icon next to the clock and choose Quit."), okay: t("Got it"), open: t("Open AcclineVPN"), quit: t("Quit"), ...alerts() } };
 }
 const seen = {};
 /** A round flag as a picture, for places that cannot draw SVG. */
@@ -37,13 +37,13 @@ export function paintIcon(k, n, { margin = 0, round = 0.225, layer = "", inset =
     x.restore();
   }
   if (layer !== "back") {
-    x.save(); fit(); const w = small ? 23.4 : 20.6, ox = 512 - 16.15 * w, oy = (small ? 470 : 452) - 16.2 * w, m = MARK.map((d) => new Path2D(d)), draw = (f) => { x.save(); x.translate(ox, oy); x.scale(w, w); f(); x.restore(); };
+    x.save(); fit(); const w = small ? 25 : 21, ox = 512 - 16.2 * w, oy = (small ? 474 : 428) - 16.2 * w, m = (n < 72 ? SMALL : MARK).map((d) => new Path2D(d)), draw = (f) => { x.save(); x.translate(ox, oy); x.scale(w, w); f(); x.restore(); };
     if (!small) { x.save(); x.shadowColor = c.shade; x.shadowBlur = 46 * (s / P) * z; x.shadowOffsetY = 22 * (s / P) * z; draw(() => { x.fillStyle = c.ink; m.forEach((d) => x.fill(d)); }); x.restore(); }
     draw(() => {
-      // Light falls from the upper right, like on the planet; the foot of the T dips into the glow of the air.
-      const face = [lin(2, 4, 11, 11, [[0, c.ink2], [1, c.ink]]), lin(19, 4, 10, 28, [[0, "#ffffff"], [0.42, c.ink], [1, c.foot]]), lin(30, 4, 22, 11, [[0, "#ffffff"], [1, c.ink]])];
+      // Light falls from the upper right, like on the planet; the hull dips into the glow of the air.
+      const loose = lin(1, 17, 12, 8, [[0, c.ink2], [1, c.ink]]), face = [lin(30, 5, 9, 17, [[0, "#ffffff"], [0.6, c.ink], [1, c.ink2]]), lin(27, 15, 10, 29, [[0, "#ffffff"], [0.45, c.ink], [1, c.foot]]), loose, loose, loose];
       m.forEach((d, i) => { x.fillStyle = small ? c.ink : face[i]; x.fill(d); });
-      if (small) return; m.forEach((d) => { x.save(); x.clip(d); x.lineWidth = 0.42; x.strokeStyle = lin(0, 4, 0, 28, [[0, "#ffffffee"], [0.3, "#ffffff50"], [1, "#ffffff18"]]); x.stroke(d); x.restore(); });
+      if (n < 128) return; m.forEach((d) => { x.save(); x.clip(d); x.lineWidth = 0.3; x.strokeStyle = lin(0, 4, 0, 28, [[0, "#ffffffee"], [0.3, "#ffffff50"], [1, "#ffffff18"]]); x.stroke(d); x.restore(); });
     }); x.restore();
   }
   return e;

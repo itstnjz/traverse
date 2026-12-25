@@ -25,7 +25,7 @@ async function page(req) {
 // The server says that the VPN ended. iOS wants every message shown.
 self.addEventListener("push", (e) => {
   let m = {}; try { m = e.data.json(); } catch { /* shown without words of its own */ }
-  e.waitUntil(self.registration.showNotification(m.title || "Traverse", { body: m.body || "", tag: "vpn", icon: self.registration.scope + "icon.png", lang: m.lang || "en", dir: m.lang === "fa" ? "rtl" : "ltr" }));
+  e.waitUntil(self.registration.showNotification(m.title || "AcclineVPN", { body: m.body || "", tag: "vpn", icon: self.registration.scope + "icon.png", lang: m.lang || "en", dir: m.lang === "fa" ? "rtl" : "ltr" }));
 });
 self.addEventListener("notificationclick", (e) => {
   e.notification.close();

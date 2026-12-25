@@ -21,7 +21,8 @@ jobs:
           openssl genrsa -out key.pem 2048; openssl rsa -in key.pem -pubout -out electron/update-key.pem; mkdir -p bin/win-x64 bin/mac-x64
           if [ "$RUNNER_OS" = macOS ]; then bash scripts/helper.sh darwin amd64 bin/mac-x64; ./bin/mac-x64/traverse-vpn list; fi
           if [ "$RUNNER_OS" = Windows ]; then A="--win nsis"; F=Traverse-win-x64.exe; else A="--mac dmg --x64"; F=Traverse-mac-x64.dmg; fi
-          for v in 2.7.0 2.7.1; do node -e "const f=require('fs'),p=JSON.parse(f.readFileSync('package.json'));p.version='$v';f.writeFileSync('package.json',JSON.stringify(p))"; for n in 1 2 3; do npx electron-builder $A --publish never -c.compression=store > b.log 2>&1 && break; tail -5 b.log; sleep 10; done; mkdir -p r$v; mv dist/$F r$v/; rm -rf dist; done
+          for v in 2.7.0 2.7.1; do N=""; if [ "$RUNNER_OS" = Windows ]; then if [ $v = 2.7.0 ]; then N="-c.nsis.shortcutName=Traverse"; else N="-c.productName=AcclineVPN -c.win.executableName=Traverse"; fi; fi # as before and after the new name
+            node -e "const f=require('fs'),p=JSON.parse(f.readFileSync('package.json'));p.version='$v';f.writeFileSync('package.json',JSON.stringify(p))"; for n in 1 2 3; do npx electron-builder $A $N --publish never -c.compression=store > b.log 2>&1 && break; tail -5 b.log; sleep 10; done; mkdir -p r$v; mv dist/$F r$v/; rm -rf dist; done
           node test/update-real.mjs r2.7.0/$F r2.7.1/$F key.pem
   apk:
     runs-on: ubuntu-24.04

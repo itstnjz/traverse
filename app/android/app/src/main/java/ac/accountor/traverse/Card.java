@@ -91,7 +91,7 @@ public class Card extends BroadcastReceiver {
         PendingIntent stop = tunnel ? PendingIntent.getService(c, 1, new Intent(c, TunnelService.class).setAction(TunnelService.STOP), f) : PendingIntent.getBroadcast(c, 4, new Intent(c, Card.class).setAction(OFF), f);
         JSONObject d = data, k = d.optJSONObject("colors"), w = d.optJSONObject("words");
         NotificationCompat.Builder b = new NotificationCompat.Builder(c, "vpn").setSmallIcon(R.drawable.ic_stat).setOngoing(tunnel).setShowWhen(false).setOnlyAlertOnce(true).setSilent(true).setContentIntent(open).setCategory(NotificationCompat.CATEGORY_SERVICE);
-        if (k == null || w == null) return b.setContentTitle("Traverse").setContentText(fallback).addAction(0, c.getString(R.string.disconnect), stop).build();
+        if (k == null || w == null) return b.setContentTitle("AcclineVPN").setContentText(fallback).addAction(0, c.getString(R.string.disconnect), stop).build();
         boolean on = "on".equals(d.optString("st")), stats = on && tunnel;
         String title = d.optString("title"), ip = d.optString("ip"), who = on ? d.optString("proto") : w.optString("state"), addr = ip.isEmpty() ? who : who + ": \u2066" + ip + "\u2069";
         int ink = color(k, "ink", Color.WHITE), mute = color(k, "mute", Color.LTGRAY), accent = color(k, "accent", Color.CYAN), dir = "fa".equals(d.optString("lang")) ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR;

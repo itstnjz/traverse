@@ -1,4 +1,4 @@
-# Traverse apps
+# AcclineVPN apps
 
 One interface, four apps. A person pastes their subscription link once and every location appears.
 
@@ -34,20 +34,20 @@ Changes made while connected reconnect at once.
 
 ## IKEv2 and OpenVPN
 
-When the panel has IKEv2 or OpenVPN, they appear in each country's list. IKEv2 connects through the device's own VPN: Android 11 or newer asks to allow it once, Windows asks for administrator permission once, and macOS asks you to install a VPN profile once. macOS gives apps like this one no way to switch IKEv2 on, so Traverse opens the VPN page of System Settings and notices when you switch it on there. OpenVPN opens in the OpenVPN Connect app, with the user name and password shown to copy. On iPhone, the IKEv2 profile from the subscription page adds the VPN to Settings.
+When the panel has IKEv2 or OpenVPN, they appear in each country's list. IKEv2 connects through the device's own VPN: Android 11 or newer asks to allow it once, Windows asks for administrator permission once, and macOS asks you to install a VPN profile once. macOS gives apps like this one no way to switch IKEv2 on, so AcclineVPN opens the VPN page of System Settings and notices when you switch it on there. OpenVPN opens in the OpenVPN Connect app, with the user name and password shown to copy. On iPhone, the IKEv2 profile from the subscription page adds the VPN to Settings.
 
 ## Get the installers
 
-GitHub builds them on every change and puts them on the [`apps` branch](https://github.com/itstnjz/traverse/tree/apps): [Traverse.apk](https://raw.githubusercontent.com/itstnjz/traverse/apps/Traverse.apk) and [Traverse-mac-arm64.dmg](https://raw.githubusercontent.com/itstnjz/traverse/apps/Traverse-mac-arm64.dmg). The Windows and Intel Mac installers are over GitHub's 100 MB file limit, so they are there in parts (`cat NAME.part-* > NAME`), and whole under **Actions**, newest run, **Artifacts** (sign in first).
+GitHub builds them on every change and puts them on the [`apps` branch](https://github.com/itstnjz/traverse/tree/apps): [AcclineVPN.apk](https://raw.githubusercontent.com/itstnjz/traverse/apps/AcclineVPN.apk) and [AcclineVPN-mac-arm64.dmg](https://raw.githubusercontent.com/itstnjz/traverse/apps/AcclineVPN-mac-arm64.dmg). The Windows and Intel Mac installers are over GitHub's 100 MB file limit, so they are there in parts (`cat NAME.part-* > NAME`), and whole under **Actions**, newest run, **Artifacts** (sign in first).
 
-The apps are not signed with paid certificates. Windows shows a SmartScreen notice (**More info**, **Run anyway**). On a Mac, drag Traverse to Applications, open it once, then choose **Open Anyway** under **System Settings, Privacy & Security** (or run `xattr -dr com.apple.quarantine /Applications/Traverse.app`).
+The apps are not signed with paid certificates. Windows shows a SmartScreen notice (**More info**, **Run anyway**). On a Mac, drag AcclineVPN to Applications, open it once, then choose **Open Anyway** under **System Settings, Privacy & Security** (or run `xattr -dr com.apple.quarantine /Applications/AcclineVPN.app`).
 
 **To remove the Mac warning for everyone**, join the Apple Developer Program, create a *Developer ID Application* certificate, export it as a .p12 file and add these repository secrets: `MAC_CERTIFICATE` (the .p12 as base64), `MAC_CERTIFICATE_PASSWORD`, `APPLE_ID`, `APPLE_APP_PASSWORD` (an app-specific password from account.apple.com) and `APPLE_TEAM_ID`. The next build is then signed and notarised.
 
 **The key of all releases.** One key signs the Android app and the list of updates, and its public half is built into the Windows and Mac apps. It lives in two repository secrets, `ANDROID_KEYSTORE` (a PKCS12 file as base64, alias `traverse`) and `ANDROID_KEYSTORE_PASSWORD`. Keep the file safe: without it, no installed app can be updated again. Nothing is published while it is missing.
 
 ```
-P=$(openssl rand -hex 16); openssl req -x509 -newkey rsa:4096 -sha256 -nodes -days 10950 -subj /CN=Traverse -keyout k.pem -out c.pem
+P=$(openssl rand -hex 16); openssl req -x509 -newkey rsa:4096 -sha256 -nodes -days 10950 -subj /CN=AcclineVPN -keyout k.pem -out c.pem
 openssl pkcs12 -export -name traverse -inkey k.pem -in c.pem -passout pass:$P -out traverse-key.p12; rm k.pem c.pem; echo $P; base64 < traverse-key.p12
 ```
 
@@ -55,7 +55,7 @@ openssl pkcs12 -export -name traverse -inkey k.pem -in c.pem -passout pass:$P -o
 
 To release a new version, change the version in `package.json`, `package-lock.json` and `android/app/build.gradle` (both numbers there), write what is new in `RELEASE.json`, and push to `main`. GitHub builds and signs the apps. Every panel copies them within half an hour, and each app asks its own panel, through the person's subscription link, a few times a day; GitHub is the second source. An app installs only files that the signed list names, and never an older version.
 
-Android 12 and newer install updates silently after the person has switched on *Allow from this source* once; older versions ask each time. Updates download on Wi-Fi and wait while the VPN is on. Windows and Mac install when Traverse closes, or at once with *Install now*.
+Android 12 and newer install updates silently after the person has switched on *Allow from this source* once; older versions ask each time. Updates download on Wi-Fi and wait while the VPN is on. Windows and Mac install when AcclineVPN closes, or at once with *Install now*.
 
 ## When the subscription address dies
 
@@ -63,7 +63,7 @@ Every answer of a panel lists all its addresses (`Traverse-Home`). When the link
 
 ## Fake location
 
-On Android, every app gets the chosen place through Android's own mock location feature, which the person switches on in Developer options. Windows and macOS have nothing like it, so there Traverse opens Chrome or Edge in a separate profile where websites see the chosen place. City coordinates come from [GeoNames](https://www.geonames.org) (CC BY 4.0).
+On Android, every app gets the chosen place through Android's own mock location feature, which the person switches on in Developer options. Windows and macOS have nothing like it, so there AcclineVPN opens Chrome or Edge in a separate profile where websites see the chosen place. City coordinates come from [GeoNames](https://www.geonames.org) (CC BY 4.0).
 
 The IP address on the home screen comes from Cloudflare's `cdn-cgi/trace` page, asked through the VPN while it is on.
 
@@ -90,3 +90,7 @@ TRAVERSE_BIN=/folder/with/xray npm run desktop
 `src/engine.js` reads subscriptions and writes the Xray configuration. `src/flux.js` finds an open route. `src/sky.js` and `src/dial.js` draw the sky and the speed gauge. Colours for both themes are at the top of `src/app.css`. `test/desktop.mjs` drives the real desktop app through a simulated blackout. `electron` is Windows and Mac; `android/.../TunnelService.java` is the Android VPN, and `ios/App/Tunnel/PacketTunnelProvider.swift` the iPhone one.
 
 The typefaces are Onest and Vazirmatn (SIL Open Font License), flags are from country-flag-icons (MIT), and country outlines are from Natural Earth (public domain).
+
+## The name
+
+The app was called Traverse until 2.17. What people see says AcclineVPN; what programs look for keeps the old name, so that every older version can still update itself: the package `ac.accountor.traverse`, `Traverse.exe`, `Traverse.app` (shown as AcclineVPN through `names/*.lproj`), the names of the release files, and the `Traverse/…` user agent that panels recognise.

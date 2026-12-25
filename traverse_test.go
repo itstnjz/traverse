@@ -264,7 +264,7 @@ func TestEndToEnd(t *testing.T) {
 		}
 	}
 
-	// Traverse 2 gets one Flux link in place of its doors; other apps never see that scheme.
+	// AcclineVPN 2 gets one Flux link in place of its doors; other apps never see that scheme.
 	_, body, _ = get(edge+token, "Traverse/2.0 v2ray")
 	raw, _ = base64.StdEncoding.DecodeString(body)
 	if strings.Count(string(raw), "flux://") != 1 || !strings.Contains(string(raw), "host="+host) || strings.Contains(string(raw), "hysteria2://") {
@@ -816,7 +816,7 @@ func TestVPN(t *testing.T) {
 	if !ok || ct != "application/x-apple-aspen-config" || xml.Unmarshal(ip, new(any)) != nil || !bytes.Equal(ip, again) || strings.Count(string(ip), "com.apple.vpn.managed") != 1 || strings.Count(string(ip), "com.apple.security.root") != 1 || strings.Contains(regexp.MustCompile(`<data>[^<]*</data>`).ReplaceAllString(string(ip), ""), "GB") || strings.Contains(string(ip), "PRIVATE") {
 		t.Fatal(ct, string(ip))
 	}
-	// Traverse on the Home Screen: the same VPN, an icon and the Connect rule, and none of that in the plain profile.
+	// AcclineVPN on the Home Screen: the same VPN, an icon and the Connect rule, and none of that in the plain profile.
 	st.edit(func(d *Data) error { d.Settings.DirectSub = true; return nil })
 	call := func(method, p, from string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, "/s/tok/"+p, nil)
@@ -843,7 +843,7 @@ func TestVPN(t *testing.T) {
 		f, _ := x.Create("assets/public/kalameh-400.ttf")
 		f.Write([]byte("the font"))
 		x.Close()
-		dir, k := t.TempDir(), appFile{Version: "9", Name: "Traverse.apk", Size: int64(z.Len()), SHA256: strings.Repeat("a", 64)}
+		dir, k := t.TempDir(), appFile{Version: "9", Name: "AcclineVPN.apk", Size: int64(z.Len()), SHA256: strings.Repeat("a", 64)}
 		was := a.apps
 		a.apps = &appStore{dir: dir, rel: &appRelease{Files: map[string]appFile{"android": k}}}
 		os.WriteFile(a.apps.path(k), z.Bytes(), 0o600)
@@ -1009,9 +1009,9 @@ func TestCities(t *testing.T) {
 func TestApps(t *testing.T) {
 	apk, exe := []byte(strings.Repeat("apk", 5000)), []byte(strings.Repeat("exe", 9000))
 	sum := func(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(h[:]) }
-	files := map[string][]byte{"Traverse.apk": apk, "w.part-aa": exe[:10000], "w.part-ab": exe[10000:]}
+	files := map[string][]byte{"AcclineVPN.apk": apk, "w.part-aa": exe[:10000], "w.part-ab": exe[10000:]}
 	publish := func(v, bad string) {
-		d, _ := json.Marshal(M{"version": v, "files": M{"android": M{"version": v, "name": "Traverse.apk", "size": len(apk), "sha256": sum(apk), "parts": []string{"Traverse.apk"}}, "win": M{"version": v, "name": "w" + bad, "size": len(exe), "sha256": sum(exe), "parts": []string{"w.part-aa", "w.part-ab"}}}})
+		d, _ := json.Marshal(M{"version": v, "files": M{"android": M{"version": v, "name": "AcclineVPN.apk", "size": len(apk), "sha256": sum(apk), "parts": []string{"AcclineVPN.apk"}}, "win": M{"version": v, "name": "w" + bad, "size": len(exe), "sha256": sum(exe), "parts": []string{"w.part-aa", "w.part-ab"}}}})
 		files["latest.json"], _ = json.Marshal(M{"data": string(d), "sig": "c2ln"})
 	}
 	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -1043,7 +1043,7 @@ func TestApps(t *testing.T) {
 	if err := a.apps.check(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal(get("/s/tok/app/latest.json", "").Body.Bytes(), files["latest.json"]) || !bytes.Equal(get("/s/tok/app/w", "").Body.Bytes(), exe) || !bytes.Equal(get("/s/tok/app/Traverse.apk", "bytes=9000-").Body.Bytes(), apk[9000:]) {
+	if !bytes.Equal(get("/s/tok/app/latest.json", "").Body.Bytes(), files["latest.json"]) || !bytes.Equal(get("/s/tok/app/w", "").Body.Bytes(), exe) || !bytes.Equal(get("/s/tok/app/AcclineVPN.apk", "bytes=9000-").Body.Bytes(), apk[9000:]) {
 		t.Fatal("wrong files")
 	}
 	for _, p := range []string{"/s/nobody/app/latest.json", "/s/tok/app/../traverse.json", "/s/tok/app/w.part-aa", "/s/tok/app/"} {
@@ -1054,7 +1054,7 @@ func TestApps(t *testing.T) {
 	// A half-finished or damaged release never replaces the one users have.
 	files["w.part-ab"] = files["w.part-ab"][1:]
 	apk = append(apk, 1)
-	files["Traverse.apk"] = apk
+	files["AcclineVPN.apk"] = apk
 	exe = append(exe, 2)
 	publish("2.8.0", "")
 	if a.apps.check(context.Background()) == nil || a.apps.rel.Version != "2.7.0" {

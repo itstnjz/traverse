@@ -1,15 +1,15 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">Traverse</string>
-    <string name="title_activity_main">Traverse</string>
+    <string name="app_name">AcclineVPN</string>
+    <string name="title_activity_main">AcclineVPN</string>
     <string name="package_name">ac.accountor.traverse</string>
     <string name="custom_url_scheme">ac.accountor.traverse</string>
     <string name="disconnect">Disconnect</string>
     <string name="updates">Updates</string>
-    <string name="update_title">Traverse %1$s</string>
+    <string name="update_title">AcclineVPN %1$s</string>
     <string name="update_ready">The update is ready. Tap to install.</string>
     <string name="update_found">A new version is available. Tap to update.</string>
-    <string name="update_done">Traverse was updated to %1$s</string>
+    <string name="update_done">AcclineVPN was updated to %1$s</string>
     <string name="update_open">Tap to open</string>
     <string name="geo">Fake location</string>
     <string name="alerts">Connection alerts</string>

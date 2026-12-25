@@ -407,7 +407,7 @@ func (c *acme) certificate(ctx context.Context, host string, ip net.IP) (crt, ke
 
 /* ---------- the addresses of a subscription ---------- */
 
-// insideHost reaches this panel from inside any VPN connection, on every location. A Traverse app whose link has died
+// insideHost reaches this panel from inside any VPN connection, on every location. A AcclineVPN app whose link has died
 // asks here, so it finds the new address as long as one connection still works.
 const insideHost = "sub.traverse.internal"
 

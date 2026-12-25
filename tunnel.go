@@ -86,7 +86,7 @@ func (t *Tunnel) Apply(s Settings, force bool) error {
 	os.WriteFile(filepath.Join(t.dir, "cloudflared.yml"), []byte("no-autoupdate: true\n"), 0o600)
 	os.Remove(t.logPath())
 	if hasSystemd() {
-		a := append([]string{"--unit=" + t.unit, "--collect", "--description=Traverse Cloudflare tunnel",
+		a := append([]string{"--unit=" + t.unit, "--collect", "--description=AcclineVPN Cloudflare tunnel",
 			"-p", "Restart=always", "-p", "RestartSec=5", "-p", "StartLimitIntervalSec=0", t.bin}, t.args(s)...)
 		if out, err := exec.Command("systemd-run", a...).CombinedOutput(); err != nil {
 			return fmt.Errorf("could not start cloudflared: %s", strings.TrimSpace(string(out)))

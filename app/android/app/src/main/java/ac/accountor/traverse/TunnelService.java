@@ -209,11 +209,11 @@ public class TunnelService extends VpnService {
                 ready = true;
             }
             // Only IPv4 is configured. Android then blocks IPv6 while the VPN is on, so nothing leaks around it.
-            Builder b = new Builder().setSession("Traverse").setMtu(9000).addAddress("172.19.0.1", 30).addRoute("0.0.0.0", 0).addDnsServer("1.1.1.1").addDnsServer("8.8.8.8");
+            Builder b = new Builder().setSession("AcclineVPN").setMtu(9000).addAddress("172.19.0.1", 30).addRoute("0.0.0.0", 0).addDnsServer("1.1.1.1").addDnsServer("8.8.8.8");
             if (ipv6) b.addAddress("fdfe:dcba:9876::1", 126).addRoute("::", 0);
             if (Build.VERSION.SDK_INT >= 29) b.setMetered(false);
             org.json.JSONArray list = new org.json.JSONArray(apps);
-            if ("only".equals(appsMode) && list.length() > 0) { // only the chosen apps use the VPN; Traverse itself is never among them
+            if ("only".equals(appsMode) && list.length() > 0) { // only the chosen apps use the VPN; AcclineVPN itself is never among them
                 for (int i = 0; i < list.length(); i++) try { b.addAllowedApplication(list.getString(i)); } catch (PackageManager.NameNotFoundException ignored) { }
             } else {
                 try {

@@ -2,7 +2,7 @@ package main
 
 // How people connect, and the iPhone app's locations.
 //
-// Every kind of app signs in under a name of its own, so traffic can be told apart: Traverse on Android, Windows and Mac get
+// Every kind of app signs in under a name of its own, so traffic can be told apart: AcclineVPN on Android, Windows and Mac get
 // identities derived from the user's, other apps use the user's own, and the devices' built-in VPN has a login.
 //
 // An iPhone has one VPN entry, to one server (its entry server), because only iOS itself may change which entry is used.
@@ -39,7 +39,7 @@ type AppUse struct {
 	Names map[string]int64 `json:"names,omitempty"` // other apps by name, and when each last asked
 }
 
-// Phone is an iPhone with the Traverse profile.
+// Phone is an iPhone with the AcclineVPN profile.
 type Phone struct {
 	ID   string `json:"id"`
 	Exit int64  `json:"exit"` // the chosen location, -1 for the entry server itself
@@ -55,7 +55,7 @@ type PhoneSet struct {
 	Turbo  bool   `json:"turbo,omitempty"`  // several routes to the chosen location side by side
 }
 
-// ownKinds sign in with derived identities. "app" is a Traverse app from before it said which one it is.
+// ownKinds sign in with derived identities. "app" is an AcclineVPN app from before it said which one it is.
 var ownKinds = []string{"android", "win", "mac", "app"}
 
 const maxPhones = 12
@@ -187,7 +187,7 @@ func whichApp(ua string) (kind, name string) {
 	return "", ""
 }
 
-// sawApp notes that an app asked for its subscription. A Traverse app seen for the first time gets its identity on every
+// sawApp notes that an app asked for its subscription. A AcclineVPN app seen for the first time gets its identity on every
 // server before it is told about it.
 func (a *App) sawApp(id int64, kind, name string) {
 	if kind == "" {
@@ -228,7 +228,7 @@ func (a *App) sawApp(id int64, kind, name string) {
 // push brings this server up to date at once, and waits a moment for the others.
 func (a *App) push(wait time.Duration) {
 	if err := a.Sync(); err != nil {
-		a.xr.log.add("[Traverse] " + err.Error())
+		a.xr.log.add("[AcclineVPN] " + err.Error())
 	}
 	a.remMu.Lock()
 	ids := slices.Collect(maps.Keys(a.rem))

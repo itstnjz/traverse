@@ -12,7 +12,7 @@ const Group = ({ title, hint, children }) => <section class="grp"><h3>{title}</h
 export const Row = ({ i, a, b, go }) => <button class="row" onClick={go}><span class="ri"><I n={i} /></span><span class="grow"><span class="b">{a}</span><br /><span class="mute small one">{b}</span></span><I n="next" c="chev" /></button>;
 const desktop = () => ["win32", "darwin", "linux"].includes(bridge.platform), phone = () => bridge.platform === "android";
 
-export const ROUTES = () => [["auto", t("Fastest"), t("Traverse chooses, and prefers direct REALITY")], ["tcp", t("Direct"), "VLESS + REALITY"], ["udp", "UDP", "Hysteria2"], ["cdn", t("Through a CDN"), t("Cloudflare or ArvanCloud. Slower, but hard to block")]];
+export const ROUTES = () => [["auto", t("Fastest"), t("AcclineVPN chooses, and prefers direct REALITY")], ["tcp", t("Direct"), "VLESS + REALITY"], ["udp", "UDP", "Hysteria2"], ["cdn", t("Through a CDN"), t("Cloudflare or ArvanCloud. Slower, but hard to block")]];
 export const summary = {
   sites: (o) => { const a = o.sitesVpn.length, b = o.sitesDirect.length; return a + b ? t("{0} always through the VPN, {1} never", N(a), N(b)) : t("Choose sites that always or never use the VPN"); },
   conn: (o) => bridge.clip ? [o.turbo && "Turbo", o.auto && t("Connects by itself"), o.ads && t("No ads"), o.quic && t("No QUIC")].filter(Boolean).join(", ") || t("Start, speed and ads") : [o.whole && t("Whole computer"), o.kill && o.whole && t("Kill switch"), o.turbo && bridge.race && "Turbo", ROUTES().find((r) => r[0] === o.route)?.[1], o.quic && t("No QUIC"), o.fragment && t("Split greeting"), o.mux && "Mux"].filter(Boolean).join(", "),
@@ -23,9 +23,9 @@ export const summary = {
 /** What the server does for an iPhone, and what the page can do by itself. */
 function ClipConn({ open, close, o, set, direct }) {
   return <Sheet open={open} close={close} title={t("Connection")}>
-    <Group title={t("Start")}><div class="card list"><Toggle v={o.auto} set={set("auto")} a={t("Connect when Traverse opens")} /><Toggle v={o.again} set={set("again")} a={t("Reconnect by itself")} b={t("While Traverse is open on the screen")} /></div></Group>
+    <Group title={t("Start")}><div class="card list"><Toggle v={o.auto} set={set("auto")} a={t("Connect when AcclineVPN opens")} /><Toggle v={o.again} set={set("again")} a={t("Reconnect by itself")} b={t("While AcclineVPN is open on the screen")} /></div></Group>
     {direct ? <><Group title={t("Speed")}><div class="card list"><Toggle v={o.turbo} set={set("turbo")} a="Turbo" b={t("Uses several routes to your location at once")} /><Toggle v={o.quic} set={set("quic")} a={t("Use TCP instead of QUIC")} b={t("Often faster where UDP is slowed down")} /></div></Group>
-      <Group title={t("Traffic")}><div class="card list"><Toggle v={o.ads} set={set("ads")} a={t("Block ads and trackers")} b={t("Works in every app, through AdGuard's name server")} /></div></Group></> : <p class="mute small hint">{t("To change more here, add Traverse to this iPhone once more from your plan's page.")}</p>}
+      <Group title={t("Traffic")}><div class="card list"><Toggle v={o.ads} set={set("ads")} a={t("Block ads and trackers")} b={t("Works in every app, through AdGuard's name server")} /></div></Group></> : <p class="mute small hint">{t("To change more here, add AcclineVPN to this iPhone once more from your plan's page.")}</p>}
     <p class="mute small hint">{t("The whole iPhone always uses the VPN. Choosing single apps or websites, a kill switch and a fake location need an app from the App Store.")}</p></Sheet>;
 }
 
@@ -40,8 +40,8 @@ export function ConnSheet({ open, close, o, set }) {
       <Toggle v={o.whole && o.kill} set={(v) => { if (v) set("whole")(true); set("kill")(v); }} a={t("Kill switch")} b={t("If the VPN drops, the internet stays blocked until it is back")} />
       {helper && !o.whole && <button class="sw" onClick={() => bridge.helperRemove().then(() => setHelper(false))}><span class="grow"><span class="b">{t("Remove the background helper")}</span><br /><span class="mute small">{t("It is used only to protect the whole computer")}</span></span></button>}</div></Group>}
     {bridge.race && <Group title={t("Speed")}><div class="card list"><Toggle v={o.turbo} set={set("turbo")} a="Turbo" b={t("Measures each route with a short download, takes the fastest and uses several connections at once. Uses up to 30 MB of data every few hours.")} /></div></Group>}
-    <Group title={t("Start")}><div class="card list"><Toggle v={o.auto} set={set("auto")} a={t("Connect when Traverse opens")} />{desktop() && bridge.login && <Toggle v={login} set={(v) => bridge.login(v).then(setLogin)} a={t("Open Traverse when the computer starts")} />}</div></Group>
-    <Group title={t("Preferred route")} hint={t("For Flux servers. If the chosen route is closed, Traverse still uses another.")}><Radios list={ROUTES()} on={o.route} set={set("route")} /></Group>
+    <Group title={t("Start")}><div class="card list"><Toggle v={o.auto} set={set("auto")} a={t("Connect when AcclineVPN opens")} />{desktop() && bridge.login && <Toggle v={login} set={(v) => bridge.login(v).then(setLogin)} a={t("Open AcclineVPN when the computer starts")} />}</div></Group>
+    <Group title={t("Preferred route")} hint={t("For Flux servers. If the chosen route is closed, AcclineVPN still uses another.")}><Radios list={ROUTES()} on={o.route} set={set("route")} /></Group>
     <Group title={t("Traffic")}><div class="card list"><Toggle v={o.bypass} set={set("bypass")} a={t("Open Iranian sites directly")} b={bridge.platform === "ios" ? t("Addresses that end in .ir") : t("Banks and local services keep working")} />{bridge.platform !== "ios" && <Toggle v={o.ads} set={set("ads")} a={t("Block ads and trackers")} b={t("Works in every app")} />}<Toggle v={o.quic} set={set("quic")} a={t("Use TCP instead of QUIC")} b={t("Often faster where UDP is slowed down")} /></div></Group>
     <Group title={t("Getting through filters")}><div class="card list"><Toggle v={o.fragment} set={set("fragment")} a={t("Split the TLS greeting")} b={t("Hides the site name from filters on Cloudflare routes")} /><Toggle v={o.mux} set={set("mux")} a={t("Share connections")} b={t("Fewer handshakes on Cloudflare routes (Mux)")} /></div></Group>
     {desktop() && <Group title={t("This computer")} hint={o.lan ? t("Other devices can use 'this computer's address' and port {0} as an HTTP or SOCKS proxy.", N(o.port || 0) === N(0) ? t("shown after connecting") : String(o.port)) : ""}><div class="card list">{!o.whole && <Toggle v={o.sysProxy} set={set("sysProxy")} a={t("Set as system proxy")} b={t("Turn off to use the proxy only in apps you set up yourself")} />}<Toggle v={o.lan} set={set("lan")} a={t("Allow devices on this network")} b={t("Share this connection with your phone or TV over Wi-Fi")} /><label class="inp"><span class="b">{t("Proxy port")}</span><input type="number" inputMode="numeric" min="1024" max="65535" placeholder={t("Automatic")} value={o.port || ""} onChange={(e) => set("port")(Math.min(65535, Math.max(0, +e.target.value || 0)))} /></label></div></Group>}
@@ -68,7 +68,7 @@ export function AppsSheet({ open, close, o, set }) {
   useEffect(() => { if (open && !list) bridge.apps().then((l) => setList(l.sort((a, b) => a.name.localeCompare(b.name)))).catch(() => setList([])); }, [open]);
   const pick = new Set(o.apps), w = q.trim().toLowerCase(), shown = (list || []).filter((a) => (a.name + a.id).toLowerCase().includes(w));
   const flip = (id) => { const s = new Set(pick); s.has(id) ? s.delete(id) : s.add(id); set("apps")([...s]); };
-  if (desktop() && !o.whole) return <Sheet open={open} close={close} title={t("Apps")}><p class="mute">{t("To choose apps, Traverse must protect the whole computer. Without that, only browsers and apps that follow the system proxy use the VPN.")}</p><br /><button class="btn" onClick={() => set("whole")(true)}>{t("Protect the whole computer")}</button></Sheet>;
+  if (desktop() && !o.whole) return <Sheet open={open} close={close} title={t("Apps")}><p class="mute">{t("To choose apps, AcclineVPN must protect the whole computer. Without that, only browsers and apps that follow the system proxy use the VPN.")}</p><br /><button class="btn" onClick={() => set("whole")(true)}>{t("Protect the whole computer")}</button></Sheet>;
   return <Sheet open={open} close={close} title={t("Apps")}>
     <Seg label={t("Apps")} list={[["off", t("All apps")], ["skip", t("Skip chosen")], ["only", t("Only chosen")]]} on={o.appsMode} set={set("appsMode")} />
     <p class="mute small hint">{o.appsMode === "skip" ? t("Chosen apps connect without the VPN, for example banking apps.") : o.appsMode === "only" ? t("Only chosen apps use the VPN. Everything else connects normally.") : t("Every app uses the VPN.")}</p>
@@ -83,7 +83,7 @@ export function SitesSheet({ open, close, o, set }) {
   const add = (e) => { e.preventDefault(); if (!d) return; set(to)([...new Set([...l, d])]); if (o[other].includes(d)) set(other)(o[other].filter((x) => x !== d)); setV(""); };
   return <Sheet open={open} close={close} title={t("Websites")}>
     <Seg label={t("Websites")} list={[["sitesVpn", t("Always through the VPN")], ["sitesDirect", t("Never through the VPN")]]} on={to} set={setTo} />
-    <p class="mute small hint">{to === "sitesVpn" ? t("For sites that do not open because Traverse treats them as Iranian and opens them directly.") : t("For banks and other sites that refuse foreign addresses.")}</p>
+    <p class="mute small hint">{to === "sitesVpn" ? t("For sites that do not open because AcclineVPN treats them as Iranian and opens them directly.") : t("For banks and other sites that refuse foreign addresses.")}</p>
     <form class="siteadd" onSubmit={add}><input class="ltr" inputMode="url" autocapitalize="off" autocomplete="off" spellcheck={false} placeholder="example.com" aria-label={t("Website address")} value={v} onInput={(e) => setV(e.target.value)} /><button class="btn" disabled={!d}>{t("Add")}</button></form>
     {l.length > 0 && <div class="card list">{l.map((x) => <div class="siterow" key={x}><span class="grow ltr">{x}</span><button class="ib sm" aria-label={t("Remove {0}", x)} onClick={() => set(to)(l.filter((y) => y !== x))}><I n="x" /></button></div>)}</div>}
   </Sheet>;
@@ -104,7 +104,7 @@ export function Mine({ list, set, toast }) {
 export { countryOf };
 
 const copy = async (v, toast) => { try { await navigator.clipboard.writeText(v); } catch { const a = document.createElement("textarea"); a.value = v; document.body.append(a); a.select(); document.execCommand("copy"); a.remove(); } toast(t("Copied")); };
-/** OpenVPN runs in the OpenVPN Connect app: Traverse hands it the profile and shows the sign-in. */
+/** OpenVPN runs in the OpenVPN Connect app: AcclineVPN hands it the profile and shows the sign-in. */
 export function OvpnSheet({ s, close, toast }) {
   const [busy, setBusy] = useState(false);
   const open = async () => {
@@ -117,14 +117,14 @@ export function OvpnSheet({ s, close, toast }) {
     setBusy(false);
   };
   return <Sheet open={!!s} close={close} title={s?.kind || ""}>{s && <>
-    <p class="mute" style="margin-bottom:14px">{t("OpenVPN connects in the OpenVPN Connect app. Traverse opens it with this server; sign in with:")}</p>
+    <p class="mute" style="margin-bottom:14px">{t("OpenVPN connects in the OpenVPN Connect app. AcclineVPN opens it with this server; sign in with:")}</p>
     <div class="card list"><div class="cfg"><span class="grow"><span class="mute small">{t("User name")}</span><br /><b class="ltr">{s.login}</b></span><button class="mini" onClick={() => copy(s.login, toast)}>{t("Copy")}</button></div><div class="cfg"><span class="grow"><span class="mute small">{t("Password")}</span><br /><b class="ltr">{s.pass}</b></span><button class="mini" onClick={() => copy(s.pass, toast)}>{t("Copy")}</button></div></div>
     <button class="btn" style="margin-top:16px" disabled={busy || !bridge.openProfile} onClick={open}>{busy ? t("Opening") : t("Open in OpenVPN Connect")}</button>
     <p class="mute small hint" style="margin-top:10px">{t("No OpenVPN Connect yet? Install it from Google Play, the App Store or openvpn.net first.")}</p></>}</Sheet>;
 }
 
 /** What happens to people's data. Apple wants VPN apps to say this before they are used, and it is only fair. */
-export const DataNote = () => <div class="note"><p>{t("On this phone: Traverse keeps your subscription link, settings and speed tests. It has no ads and no tracking, and sends no reports about you.")}</p><p>{t("Your provider: the server you connect to counts how much data you use, for your plan. Like any VPN, it can see which addresses you connect to, but not what is inside encrypted pages.")}</p><p>{t("Speed tests use Cloudflare, which sees your IP address during a test.")}</p></div>;
+export const DataNote = () => <div class="note"><p>{t("On this phone: AcclineVPN keeps your subscription link, settings and speed tests. It has no ads and no tracking, and sends no reports about you.")}</p><p>{t("Your provider: the server you connect to counts how much data you use, for your plan. Like any VPN, it can see which addresses you connect to, but not what is inside encrypted pages.")}</p><p>{t("Speed tests use Cloudflare, which sees your IP address during a test.")}</p></div>;
 export const DataSheet = ({ open, close }) => <Sheet open={open} close={close} title={t("Your data")}><DataNote /></Sheet>;
 
 /** One palette: the planet in its colors, over the colors themselves. */
@@ -133,9 +133,10 @@ const Swatch = ({ p, dark, on, set }) => { const c = colors(p, dark), [space, wa
 /** One line in the settings, with the colors in use. */
 export const LooksRow = ({ dark, pick, mode, go }) => { const p = (dark ? DARK : LIGHT).find((x) => x.k === pick[dark ? "dark" : "light"]) || LIGHT[0], c = colors(p, dark); return <button class="row" onClick={go} aria-haspopup="dialog"><span class="ri"><I n="brush" /></span><span class="grow"><span class="b">{t("Colors")}</span><br /><span class="mute small one">{t(p.n)}{mode === "auto" ? (lang === "fa" ? "، " : ", ") + t("follows my device") : ""}</span></span><span class="five" aria-hidden="true">{c.set.map((x, i) => <i key={i} style={{ background: x }} />)}</span><I n="next" c="chev" /></button>; };
 /** All palettes, light and dark apart, in one sheet. A tap shows the colors at once, behind the sheet. */
-export function LooksSheet({ open, close, mode, pick, dark, choose, auto }) {
+export function LooksSheet({ open, close, mode, pick, dark, choose, auto, wear }) {
   const [tab, setTab] = useState(dark ? "d" : "l"), d = tab === "d"; useEffect(() => { if (open) setTab(dark ? "d" : "l"); }, [open]);
   return <Sheet open={open} close={close} title={t("Colors")} c="tall"><Seg label={t("Colors")} list={[["l", t("Light colors")], ["d", t("Dark colors")]]} on={tab} set={setTab} />
     <div class="swatches" key={tab}>{(d ? DARK : LIGHT).map((p) => <Swatch key={p.k} p={p} dark={d} on={(mode === "auto" || dark === d) && pick[d ? "dark" : "light"] === p.k} set={() => choose(p.k, d)} />)}</div>
+    {wear && bridge.clip?.worn && pick.icon !== bridge.clip.worn && <button class="card wear" onClick={wear}><img src={"icon.png?c=" + pick.icon} alt="" /><span class="grow"><b>{t("Give the app icon this color")}</b><br /><span class="mute small">{t("Your iPhone asks you to install the profile once. Your location and settings stay.")}</span></span><I n="next" /></button>}
     <div class="card list" style="margin-top:18px"><Toggle v={mode === "auto"} set={(v) => { auto(v); }} a={t("Follow my device")} b={t("Your light colors by day and your dark colors at night")} /></div></Sheet>;
 }

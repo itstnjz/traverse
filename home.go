@@ -3,6 +3,7 @@ package main
 import (
 	"compress/gzip"
 	"crypto/sha256"
+	"embed"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -17,11 +18,9 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	_ "embed"
 )
 
-// Traverse on an iPhone's Home Screen. Apple allows VPN apps only from paid accounts, so this is a page that opens full
+// AcclineVPN on an iPhone's Home Screen. Apple allows VPN apps only from paid accounts, so this is a page that opens full
 // screen from its own icon, and the iPhone's own IKEv2 client does the work. A profile carries the icon and one rule:
 // when anything opens an address under homeTrigger, iOS starts the VPN that is ticked in its settings. That is what the
 // Connect button does. Disconnect asks the server to end the phone's session. The page itself is the real app, built from
@@ -33,15 +32,16 @@ const (
 )
 
 var (
-	//go:embed web/icon.png
-	homeIcon []byte
+	//go:embed web/home-icons/*.png
+	homeIcons embed.FS // the Home Screen icon in the color of every palette
 	//go:embed web/home.html
 	homeHTML string
 	//go:embed web/home-sw.js
-	homeSW  string
-	homeTpl = template.Must(template.New("h").Parse(homeHTML))
-	homeRe  = regexp.MustCompile(`^(app\.js|app\.css|onest\.woff2|vazir\.woff2|earth/[a-z]+\.png|flags/[A-Z]{2}\.svg)$`)
-	homeVer = func() string { // changes with every build, so that a phone never mixes two of them
+	homeSW    string
+	homeTpl   = template.Must(template.New("h").Parse(homeHTML))
+	homeRe    = regexp.MustCompile(`^(app\.js|app\.css|onest\.woff2|vazir\.woff2|earth/[a-z]+\.png|flags/[A-Z]{2}\.svg)$`)
+	paletteRe = regexp.MustCompile(`^[a-z]{3,12}$`)
+	homeVer   = func() string { // changes with every build, so that a phone never mixes two of them
 		h := sha256.New()
 		for _, n := range []string{"app.js", "app.css"} {
 			b, _ := distFS.ReadFile("web/dist/home/" + n)
@@ -55,21 +55,24 @@ const homeRules = `<key>OnDemandEnabled</key><integer>1</integer><key>OnDemandRu
 
 // homeProfile is the iPhone profile: one VPN entry with the Connect rule, and the Home Screen icon. It has the same
 // identifiers as the plain one, so either replaces the other. dev is the name the phone goes by from now on.
-func (a *App) homeProfile(u *User, lang, dev string) ([]byte, bool) {
+func (a *App) homeProfile(u *User, lang, dev, palette string) ([]byte, bool) {
 	link, e := a.subURL(u), a.entry(u)
 	if link == "" || e == nil {
 		return nil, false
 	}
-	if link += "/home/?d=" + dev + "&v=" + a.profileVer(u); lang == "fa" || lang == "en" {
+	if !paletteRe.MatchString(palette) {
+		palette = "sky"
+	}
+	if link += "/home/?d=" + dev + "&v=" + a.profileVer(u) + "&c=" + palette; lang == "fa" || lang == "en" {
 		link += "&l=" + lang
 	}
 	id := strings.ToUpper(id2("iphoneclip" + u.UUID))
 	return a.appleProfile(u, homeRules, `
-<dict><key>PayloadType</key><string>com.apple.webClip.managed</string><key>PayloadIdentifier</key><string>ac.accountor.traverse.iphone.clip.`+id+`</string><key>PayloadUUID</key><string>`+id+`</string><key>PayloadVersion</key><integer>1</integer><key>PayloadDisplayName</key><string>Traverse</string><key>Label</key><string>Traverse</string><key>URL</key><string>`+xmlEsc(link)+`</string><key>FullScreen</key><true/><key>IsRemovable</key><true/><key>Precomposed</key><true/><key>IgnoreManifestScope</key><true/><key>Icon</key><data>`+base64.StdEncoding.EncodeToString(homeIcon)+`</data></dict>`, dev, e.ID)
+<dict><key>PayloadType</key><string>com.apple.webClip.managed</string><key>PayloadIdentifier</key><string>ac.accountor.traverse.iphone.clip.`+id+`</string><key>PayloadUUID</key><string>`+id+`</string><key>PayloadVersion</key><integer>1</integer><key>PayloadDisplayName</key><string>AcclineVPN</string><key>Label</key><string>AcclineVPN</string><key>URL</key><string>`+xmlEsc(link)+`</string><key>FullScreen</key><true/><key>IsRemovable</key><true/><key>Precomposed</key><true/><key>IgnoreManifestScope</key><true/><key>Icon</key><data>`+base64.StdEncoding.EncodeToString(homeIcon(palette))+`</data></dict>`, dev, e.ID)
 }
 
 // profileRev grows when the profile itself has to be installed anew on every iPhone, such as for another name or icon.
-const profileRev = 1
+const profileRev = 2
 
 // profileVer changes when an installed profile no longer fits: another server, certificate, login, name or address. The icon
 // opens the page with the one that it was made for, so the page notices.
@@ -92,6 +95,16 @@ var homeInfo = func() (m M) {
 	return
 }()
 
+// homeIcon is the icon in the palette that the phone uses. iOS keeps the one that it was installed with, so the page offers
+// to install the profile again after a change of colors.
+func homeIcon(palette string) []byte {
+	if b, err := homeIcons.ReadFile("web/home-icons/" + palette + ".png"); err == nil {
+		return b
+	}
+	b, _ := homeIcons.ReadFile("web/home-icons/sky.png")
+	return b
+}
+
 // serveHome answers the Home Screen page's own addresses, and reports whether file was one of them.
 func (a *App) serveHome(w http.ResponseWriter, r *http.Request, u *User, file string) bool {
 	h := w.Header()
@@ -111,7 +124,7 @@ func (a *App) serveHome(w http.ResponseWriter, r *http.Request, u *User, file st
 		} else {
 			dev = "iphone-" + randHex(5)
 		}
-		b, ok := a.homeProfile(u, r.URL.Query().Get("l"), dev)
+		b, ok := a.homeProfile(u, r.URL.Query().Get("l"), dev, r.URL.Query().Get("c"))
 		if !ok {
 			notFound(w)
 			return true
@@ -159,8 +172,8 @@ func (a *App) serveHome(w http.ResponseWriter, r *http.Request, u *User, file st
 	case "home/manifest.json":
 		h.Set("Content-Type", "application/manifest+json")
 		h.Set("Cache-Control", "no-cache")
-		b, _ := json.Marshal(M{"name": "Traverse", "short_name": "Traverse", "display": "standalone", "start_url": "./?" + r.URL.RawQuery, "scope": "./", "background_color": "#f5f9fe", "theme_color": "#f5f9fe",
-			"icons": []M{{"src": "icon.png", "type": "image/png", "sizes": "512x512"}}})
+		b, _ := json.Marshal(M{"name": "AcclineVPN", "short_name": "AcclineVPN", "display": "standalone", "start_url": "./?" + r.URL.RawQuery, "scope": "./", "background_color": "#f5f9fe", "theme_color": "#f5f9fe",
+			"icons": []M{{"src": "icon.png?c=" + url.QueryEscape(r.URL.Query().Get("c")), "type": "image/png", "sizes": "180x180"}}})
 		w.Write(b)
 	case "home/sub":
 		h.Set("Cache-Control", "no-store")
@@ -169,7 +182,8 @@ func (a *App) serveHome(w http.ResponseWriter, r *http.Request, u *User, file st
 		h.Set("Cache-Control", "no-store")
 		reply(w, 200, a.homeMore(u))
 	case "home/icon.png":
-		subAsset(w, r, "icon.png")
+		h.Set("Cache-Control", "max-age=86400")
+		sendAsset(w, r, "icon.png", homeIcon(r.URL.Query().Get("c")))
 	case "home/kalameh-400.ttf":
 		a.font(w, r)
 	case "home-sw.js":

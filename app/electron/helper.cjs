@@ -1,5 +1,5 @@
 // Talks to the background helper that carries the whole computer's traffic (see ../helper). Installing it takes one
-// permission prompt; after that nothing asks again until an update of Traverse brings a new helper.
+// permission prompt; after that nothing asks again until an update of AcclineVPN brings a new helper.
 const { execFile } = require("node:child_process"), fs = require("node:fs"), path = require("node:path"), http = require("node:http"), crypto = require("node:crypto");
 const run = (cmd, args, timeout = 180000) => new Promise((ok) => execFile(cmd, args, { windowsHide: true, timeout }, (err, out, e) => ok({ code: err ? (typeof err.code === "number" ? err.code : 1) : 0, out: String(out) + String(e) })));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), win = process.platform === "win32", mac = process.platform === "darwin", exe = win ? ".exe" : "";
@@ -26,10 +26,10 @@ module.exports = (dir, bin) => {
     } catch { return false; }
   }
   async function call(cmd, data) {
-    if (!(await ready())) throw fail("The Traverse helper does not answer");
+    if (!(await ready())) throw fail("The AcclineVPN helper does not answer");
     const body = data === undefined ? "" : JSON.stringify(data), ts = String(Date.now());
     let a; try { a = await ask("POST", "/" + cmd, body, { "X-Time": ts, "X-Mac": sign(cmd, ts, body), "Content-Type": "application/json" }); } catch (e) { good = 0; throw e; }
-    const j = JSON.parse(a.text || "{}"); if (a.status !== 200) throw fail(j.error || "The Traverse helper refused"); return j;
+    const j = JSON.parse(a.text || "{}"); if (a.status !== 200) throw fail(j.error || "The AcclineVPN helper refused"); return j;
   }
   async function install() {
     fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(file, crypto.randomBytes(32).toString("hex"), { mode: 0o600 }); good = 0;
@@ -52,9 +52,9 @@ X
 chown root:wheel "$P"; chmod 644 "$P"
 launchctl bootstrap system "$P"
 `, { mode: 0o700 });
-      const r = process.env.TRAVERSE_SUDO ? await run("sudo", ["-n", "/bin/bash", sh]) : await run("/usr/bin/osascript", ["-e", `do shell script "/bin/bash " & quoted form of ${JSON.stringify(sh)} with prompt "Traverse needs your permission once, to protect the whole computer." with administrator privileges`]);
+      const r = process.env.TRAVERSE_SUDO ? await run("sudo", ["-n", "/bin/bash", sh]) : await run("/usr/bin/osascript", ["-e", `do shell script "/bin/bash " & quoted form of ${JSON.stringify(sh)} with prompt "AcclineVPN needs your permission once, to protect the whole computer." with administrator privileges`]);
       fs.rmSync(sh, { force: true });
-      if (r.code) throw fail(/-128|cancel/i.test(r.out) ? "Traverse needs your permission once to protect the whole computer." : "The helper could not be installed: " + r.out.trim().split("\n").pop().slice(0, 160), "DENIED");
+      if (r.code) throw fail(/-128|cancel/i.test(r.out) ? "AcclineVPN needs your permission once to protect the whole computer." : "The helper could not be installed: " + r.out.trim().split("\n").pop().slice(0, 160), "DENIED");
     } else {
       const q = (s) => "'" + String(s).replace(/'/g, "''") + "'", ps = path.join(dir, "install-helper.ps1"), log = path.join(dir, "install-helper.log");
       fs.rmSync(log, { force: true });
@@ -72,7 +72,7 @@ launchctl bootstrap system "$P"
       ].join("\r\n"));
       const r = await run("powershell", ["-NoProfile", "-Command", `try { $p=Start-Process powershell -Verb RunAs -Wait -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile -ExecutionPolicy Bypass -File "${ps.replace(/'/g, "''")}"'; exit $p.ExitCode } catch { exit 5 }`]);
       const why = fs.existsSync(log) ? fs.readFileSync(log, "utf16le").replace(/^\ufeff/, "").trim() : ""; fs.rmSync(ps, { force: true });
-      if (r.code) throw fail(r.code === 5 ? "Traverse needs your permission once to protect the whole computer. Choose Yes when Windows asks." : "The helper could not be installed: " + why.slice(0, 200), "DENIED");
+      if (r.code) throw fail(r.code === 5 ? "AcclineVPN needs your permission once to protect the whole computer. Choose Yes when Windows asks." : "The helper could not be installed: " + why.slice(0, 200), "DENIED");
     }
     for (let i = 0; i < 40; i++) { if (await ready(true)) return; await sleep(400); }
     throw fail("The helper was installed but does not answer. Restart the computer and try again.");

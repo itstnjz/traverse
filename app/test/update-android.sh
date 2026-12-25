@@ -17,7 +17,7 @@ for v in 2.7.1 2.7.2; do
 done
 adb logcat -d -s UPTEST:V -v time | cut -c1-200
 N=$(adb logcat -d -s UPTEST:V | grep -c 'Android asks'); [ $API -lt 31 ] || { [ $N = 0 ] && echo "ok   Android 12+ asked nothing more" || { echo "FAIL Android asked $N times"; bad=1; }; }
-adb shell dumpsys notification --noredact 2> /dev/null | grep -m2 "Traverse was updated"
+adb shell dumpsys notification --noredact 2> /dev/null | grep -m2 "AcclineVPN was updated"
 adb shell appops set $P android:mock_location allow
 (timeout 60 adb shell am instrument -w -e class $P.UpdateTest#location $T > geo.txt) & sleep 9; adb shell dumpsys location > loc.txt; grep -iE "last location=|last mock|Location\[(gps|network|fused)" loc.txt | head -8 | cut -c1-160
 grep -qE "52\.5(1|2)[0-9]*,13\.40" loc.txt && echo "ok   apps see Berlin" || { echo "FAIL no fake location"; bad=1; }

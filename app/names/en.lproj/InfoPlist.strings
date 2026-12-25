@@ -1,0 +1,3 @@
+/* The name that the Mac shows. The file itself stays Traverse.app, which earlier versions look for when they update. */
+"CFBundleDisplayName" = "AcclineVPN";
+"CFBundleName" = "AcclineVPN";

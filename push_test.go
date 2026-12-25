@@ -152,6 +152,11 @@ func TestPush(t *testing.T) {
 	if strings.Contains(w.Body.String(), "iphone-0123456789") {
 		t.Fatal("a name that nobody gave out was accepted")
 	}
+	w = httptest.NewRecorder()
+	a.serveSub(w, httptest.NewRequest("GET", "/s/tok/"+homeFile+"?d="+dev+"&c=emerald", nil))
+	if string(homeIcon("emerald")) == string(homeIcon("../sky")) || string(homeIcon("nothing")) != string(homeIcon("sky")) || !strings.Contains(w.Body.String(), "&amp;c=emerald") || !strings.Contains(w.Body.String(), base64.StdEncoding.EncodeToString(homeIcon("emerald"))) {
+		t.Fatal("the icon is not in the chosen color")
+	}
 	st.edit(func(d *Data) error { d.Settings.ServerName = "Another"; return nil })
 	if a.profileVer(u) == ver {
 		t.Fatal("the change was not noticed")

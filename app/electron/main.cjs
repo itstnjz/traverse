@@ -1,6 +1,8 @@
 const { app, BrowserWindow, ipcMain, net, clipboard, shell, session, Tray, Menu, nativeTheme, nativeImage, Notification, screen } = require("electron");
 const { spawn } = require("node:child_process"), fs = require("node:fs"), path = require("node:path"), N = require("node:net"), proxy = require("./sysproxy.cjs");
 const bin = process.env.TRAVERSE_BIN || (app.isPackaged ? path.join(process.resourcesPath, "bin") : path.join(__dirname, "../bin/dev"));
+// The app was called Traverse until 2.17. Its folder, its files and the names in its installers stay, so updates and settings go on.
+app.setPath("userData", app.getPath("userData")); if (process.platform === "darwin") app.setName("AcclineVPN");
 let win, tray, look, core = null, since = 0, ports = [0, 0, 0], quitting = false, whole = false, watch = 0;
 const file = (n) => path.join(app.getPath("userData"), n), saved = () => file("proxy.json");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), SLOW = app.isPackaged ? 0 : +process.env.TRAVERSE_SLOW || 0; // tests: changing the system proxy takes time on real computers
@@ -12,7 +14,7 @@ const show = () => { card.quiet(); if (!win) return; win.show(); win.focus(); };
 function open(hidden) {
   let t = {}; try { t = JSON.parse(fs.readFileSync(file("theme.json"), "utf8")); if (typeof t === "string") t = { m: t }; } catch {}
   nativeTheme.themeSource = ["light", "dark"].includes(t.m) ? t.m : "system";
-  win = new BrowserWindow({ show: !hidden, width: 430, height: 830, minWidth: 370, minHeight: 600, backgroundColor: t.page || (nativeTheme.shouldUseDarkColors ? "#080d18" : "#f7fafd"), autoHideMenuBar: true, title: "Traverse", icon: look.window(), webPreferences: { preload: path.join(__dirname, "preload.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: true } });
+  win = new BrowserWindow({ show: !hidden, width: 430, height: 830, minWidth: 370, minHeight: 600, backgroundColor: t.page || (nativeTheme.shouldUseDarkColors ? "#080d18" : "#f7fafd"), autoHideMenuBar: true, title: "AcclineVPN", icon: look.window(), webPreferences: { preload: path.join(__dirname, "preload.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: true } });
   win.loadFile(path.join(__dirname, "../www/index.html"));
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" })); win.webContents.on("will-navigate", (e) => e.preventDefault());
   win.on("close", (e) => { if (!quitting && (core || native.active())) { e.preventDefault(); win.hide(); card.bye(tray?.getBounds()); } }); win.on("show", () => card.quiet()); win.on("closed", () => (win = null));
@@ -48,7 +50,7 @@ async function start(cfg, title, o, old) {
   if (o.whole) return startWhole(cfg, o, old);
   await halt(); if (old()) throw new Error("replaced");
   fs.writeFileSync(file("run.json"), JSON.stringify(cfg), { mode: 0o600 });
-  // Once the person has allowed Traverse, macOS should not stop its own Xray as a separate download.
+  // Once the person has allowed AcclineVPN, macOS should not stop its own Xray as a separate download.
   if (process.platform === "darwin") try { require("node:child_process").execFileSync("/usr/bin/xattr", ["-dr", "com.apple.quarantine", bin], { stdio: "ignore" }); } catch {}
   let out = "";
   const c = spawn(path.join(bin, process.platform === "win32" ? "xray.exe" : "xray"), ["run", "-c", file("run.json")], { windowsHide: true, env: { ...process.env, XRAY_LOCATION_ASSET: bin } });
@@ -90,7 +92,7 @@ const side = async (url, vpn, ms, o, pin = "") => {
 let told = "";
 const update = require("./update.cjs")({ dir: app.getPath("userData"), version: app.getVersion(), exe: process.execPath, get: side, vpnOn: () => !!core, key: process.env.TRAVERSE_UPDATE_KEY && !app.isPackaged ? process.env.TRAVERSE_UPDATE_KEY : undefined, say: (s) => {
   win?.webContents.send("t:update", s);
-  if ((s.state === "ready" || (s.state === "found" && !s.auto)) && told !== s.version && !win?.isFocused() && Notification.isSupported()) { told = s.version; const n = new Notification({ title: "Traverse " + s.version, body: update_text[s.state][app.getLocale().startsWith("fa") ? 1 : 0] }); n.on("click", () => (win ? show() : open())); n.show(); }
+  if ((s.state === "ready" || (s.state === "found" && !s.auto)) && told !== s.version && !win?.isFocused() && Notification.isSupported()) { told = s.version; const n = new Notification({ title: "AcclineVPN " + s.version, body: update_text[s.state][app.getLocale().startsWith("fa") ? 1 : 0] }); n.on("click", () => (win ? show() : open())); n.show(); }
 } });
 const update_text = { ready: ["The update is ready. Click to install.", "به‌روزرسانی آماده است. برای نصب کلیک کنید."], found: ["A new version is available. Click to update.", "نسخهٔ جدید آماده است. برای به‌روزرسانی کلیک کنید."] };
 const geo = require("./geo.cjs")(app.getPath("userData")); let updating = false;
@@ -120,13 +122,13 @@ app.whenReady().then(async () => {
   await session.defaultSession.setProxy({ mode: "direct" });
   open(process.argv.includes("--hidden") || app.getLoginItemSettings().wasOpenedAtLogin); app.on("activate", () => (win ? show() : open()));
   setInterval(() => update.sources().length && update.check().catch(() => {}), 6 * 3600e3);
-  tray = new Tray(look.tray()); look.apply(); setTimeout(look.apply, 30000); // an installer may still be writing the shortcuts at first tray.setToolTip("Traverse");
+  tray = new Tray(look.tray()); tray.setToolTip("AcclineVPN"); look.apply(); setTimeout(look.apply, 30000); // an installer may still be writing the shortcuts at first
   const app_ = () => (win ? show() : open()), small = () => { if (!win) open(true); card.toggle(tray.getBounds()); };
   if (!app.isPackaged) globalThis.traverseTray = small, (globalThis.traverseLook = look);
   if (process.platform === "darwin") native.warm(); // lets the test open it
   if (process.platform === "darwin") { tray.on("click", small); tray.on("right-click", small); } // on a Mac a click opens it
   else if (process.platform === "win32") { tray.on("click", app_); tray.on("right-click", small); }
-  else { tray.on("click", app_); tray.setContextMenu(Menu.buildFromTemplate([{ label: "Open Traverse", click: app_ }, { label: "Quit", click: () => app.quit() }])); }
+  else { tray.on("click", app_); tray.setContextMenu(Menu.buildFromTemplate([{ label: "Open AcclineVPN", click: app_ }, { label: "Quit", click: () => app.quit() }])); }
 });
 app.on("window-all-closed", () => { if (process.platform !== "darwin") app.quit(); });
 app.on("before-quit", (e) => {

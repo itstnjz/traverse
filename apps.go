@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-// The Traverse apps update themselves from this panel, through each user's own subscription link. The panel copies every
+// The AcclineVPN apps update themselves from this panel, through each user's own subscription link. The panel copies every
 // release from GitHub first, so users need no access to GitHub. The apps check the release's signature themselves: this
 // server only passes the files on and cannot change them.
 

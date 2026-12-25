@@ -212,7 +212,7 @@ func TestPhones(t *testing.T) {
 		t.Fatal(x)
 	}
 
-	// A Traverse app signs in under its own identity, on the servers that already know it.
+	// A AcclineVPN app signs in under its own identity, on the servers that already know it.
 	base := user().UUID
 	links := func(ua string) string { return decode64(t, call("GET", "", ua).Body.String()) }
 	l := links("Traverse/2.15 (win) v2ray")

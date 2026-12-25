@@ -75,7 +75,7 @@ func newApp(st *Store, bin string) *App {
 				if s := a.st.Settings(); s.FixedLink && a.fixed.ready(s.fixedHost()) {
 					a.notify("tunnel", "The Cloudflare address changed to "+h+". Users keep their permanent link; there is nothing to do.")
 				} else {
-					a.notify("tunnel", "The Cloudflare address changed to "+h+". Traverse apps find it by themselves. Send everyone else their new subscription link.")
+					a.notify("tunnel", "The Cloudflare address changed to "+h+". AcclineVPN apps find it by themselves. Send everyone else their new subscription link.")
 				}
 			} else {
 				a.notify("tunnel", "Cloudflare tunnel connected at "+h)
@@ -330,7 +330,7 @@ func (a *App) loop(ctx context.Context) {
 			a.account(0, now, secs, us, is, a.xr.readIPs(a.limited(), us), 0)
 			a.enforce(now.Unix(), secs)
 			if err := a.Sync(); err != nil {
-				a.xr.log.add("[Traverse] " + err.Error())
+				a.xr.log.add("[AcclineVPN] " + err.Error())
 			}
 			if n%3 == 0 {
 				if err := a.st.Flush(); err != nil {

@@ -78,7 +78,9 @@ jobs:
           # macOS sometimes reports a busy disk while making the image, so try again before giving up
           # With an Apple Developer ID (repository secrets), the Mac app is signed and notarised, so macOS opens it without warnings.
           SIGN=""; if [ "$RUNNER_OS" = macOS ] && [ -n "$CSC_LINK" ]; then SIGN="-c.mac.identity=$APPLE_TEAM_ID -c.mac.hardenedRuntime=true -c.mac.notarize=true"; else unset CSC_LINK; fi
-          for n in 1 2 3; do npx electron-builder --publish never $SIGN && break; [ $n = 3 ] && exit 1; sleep 15; rm -rf dist; done
+          # On Windows the name is given here: the program file stays Traverse.exe, which shortcuts and firewalls know (see README).
+          NAME=""; [ "$RUNNER_OS" = Windows ] && NAME="-c.productName=AcclineVPN -c.win.executableName=Traverse"
+          for n in 1 2 3; do npx electron-builder --publish never $NAME $SIGN && break; [ $n = 3 ] && exit 1; sleep 15; rm -rf dist; done
           if [ "$RUNNER_OS" = macOS ]; then for d in dist/*.dmg; do hdiutil convert "$d" -quiet -format ULMO -o small.dmg && mv -f small.dmg "$d"; done; fi
           ls -la dist
         env:

@@ -1,8 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <group android:translateX="30.5" android:translateY="30.5" android:scaleX="1.46" android:scaleY="1.46">
-        <path android:fillColor="#FFFFFF" android:pathData="M3.1 4.6H10.3Q11.4 4.6 11.08 5.65L9.75 10.05Q9.43 11.1 8.33 11.1H3.1Q2 11.1 2 10V5.7Q2 4.6 3.1 4.6Z" />
-        <path android:fillColor="#FFFFFF" android:pathData="M15.1 4.6H20.6Q21.75 4.6 21.4 5.7L14.86 26.7Q14.5 27.8 13.35 27.8H8.9Q7.75 27.8 8.1 26.7L13.95 5.6Q14.25 4.6 15.1 4.6Z" />
-        <path android:fillColor="#FFFFFF" android:pathData="M25.2 4.6H29.5Q30.6 4.6 30.27 5.65L28.9 10.05Q28.57 11.1 27.47 11.1H22.95Q21.85 11.1 22.2 10.05L23.55 5.65Q23.88 4.6 25.2 4.6Z" />
+    <group android:translateX="30.2" android:translateY="30.2" android:scaleX="1.47" android:scaleY="1.47">
+        <path android:fillColor="#FFFFFF" android:pathData="M9.99 8.27L14.51 8.27L10.04 12.74L14.51 12.74L10.04 17.22L14.42 17.22L14.42 13.17C16.15 12.6 18.05 12.17 19.85 11.89C21.69 11.61 23.52 11.48 25.38 11.47C26.86 11.47 28.23 11.58 29.7 11.72C29.89 11.19 30.08 10.66 30.25 10.13C30.51 9.26 30.74 8.2 30.93 7.42C28.92 7.93 27.43 8.39 25.39 8.37C23.44 8.36 21.63 8.01 19.83 7.25C18.99 6.89 18.17 6.45 17.41 5.94C17.03 5.68 16.67 5.4 16.31 5.11C15.72 4.62 15.23 4.12 14.67 3.58L9.99 8.27Z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M1 22.2C4.99 27.38 11.73 29.73 18.09 28.22C24.16 26.78 28.98 22.03 30.46 15.96C29.36 15.86 28.29 15.75 27.19 15.7C26.62 15.67 26.04 15.66 25.47 15.66C21.75 15.65 18.08 16.17 14.51 17.22L9.92 21.81L9.91 17.34L5.44 21.81L5.44 17.34L1 21.78L1 22.2Z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M1.04 17.22L5.44 17.22L5.44 12.82L1.04 17.22Z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M5.51 12.74L9.91 12.74L9.91 8.34L5.51 12.74Z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M5.56 17.22L9.91 17.22L9.91 12.87L5.56 17.22Z" />
     </group>
 </vector>

@@ -4,7 +4,7 @@
   "version": "2.17.0",
   "private": true,
   "type": "module",
-  "description": "Traverse client",
+  "description": "AcclineVPN",
   "author": "Accountor.ac",
   "main": "electron/main.cjs",
   "scripts": {
@@ -44,7 +44,9 @@
     "nsis": {
       "oneClick": true,
       "perMachine": false,
-      "differentialPackage": false
+      "differentialPackage": false,
+      "shortcutName": "AcclineVPN",
+      "uninstallDisplayName": "AcclineVPN ${version}"
     },
     "mac": {
       "target": [
@@ -59,7 +61,17 @@
       "icon": "assets/icon-mac.png",
       "identity": "-",
       "hardenedRuntime": false,
-      "category": "public.app-category.utilities"
+      "category": "public.app-category.utilities",
+      "extendInfo": {
+        "LSHasLocalizedDisplayName": true,
+        "CFBundleDisplayName": "Traverse"
+      },
+      "extraResources": [
+        {
+          "from": "names",
+          "to": "."
+        }
+      ]
     },
     "compression": "maximum",
     "electronLanguages": [

@@ -561,7 +561,7 @@ func (x *Xray) restart(path string) {
 			if ctx.Err() != nil {
 				return
 			}
-			x.log.add(time.Now().Format("2006/01/02 15:04:05") + " [Traverse] Xray stopped: " + fmt.Sprint(err))
+			x.log.add(time.Now().Format("2006/01/02 15:04:05") + " [AcclineVPN] Xray stopped: " + fmt.Sprint(err))
 			if x.onCrash != nil && wait == time.Second {
 				go x.onCrash()
 			}

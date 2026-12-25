@@ -1,6 +1,7 @@
 // The app on an iPhone's Home Screen. Apple allows VPN apps only from paid accounts, so this is the same app as on Android,
 // Windows and Mac, opened full screen from its own icon, and the iPhone's own IKEv2 client carries the traffic. This file is
 // its native side: it starts and ends that VPN and asks the panel (home.go) what is going on.
+import "./clip-first.js"; // before anything reads the settings
 import { h, render } from "preact";
 import { Install } from "./clip-install.jsx";
 const D = globalThis.D, BASE = location.pathname.replace(/\/home\/.*$/, ""), q = new URLSearchParams(location.search), dev = /^iphone-[\da-f]{10}$/.test(q.get("d")) ? q.get("d") : "", me = dev ? `d=${dev}&` : "", sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -30,7 +31,7 @@ const server = (s) => (s.on ? { host: s.addr, country: s.cc || "??", city: s.cit
 /** The server sends this phone's traffic out through another location. The VPN itself stays as it is. */
 async function go(to) { if (!to || (known && S.exit === to)) return; const r = await timed(`${BASE}/go?${me}to=${encodeURIComponent(to)}`, 12000, { method: "POST" }).catch(() => null); if (!r?.ok) throw new Error("The location could not be changed. Check your internet and try again."); S = { ...S, exit: to }; }
 // Opening an address that exists only inside the VPN makes iOS start it. A new name each time, so no old answer is reused.
-const knock = () => fetch(`https://c${Date.now().toString(36)}.${D.trigger}/`, { mode: "no-cors", cache: "no-store" }).catch(() => {}), shortcut = () => { location.href = "shortcuts://run-shortcut?name=Traverse"; };
+const knock = () => fetch(`https://c${Date.now().toString(36)}.${D.trigger}/`, { mode: "no-cors", cache: "no-store" }).catch(() => {}), shortcut = () => { location.href = "shortcuts://run-shortcut?name=" + (keep.get("sc") === true ? "Traverse" : "AcclineVPN"); };
 async function until(want, secs, each) { const mine = ++run; for (let i = 0, end = Date.now() + secs * 1000; Date.now() < end; i++) { each?.(i); await sleep(700); if (mine !== run) throw new Error("replaced"); const s = await look().catch(() => null); if (mine !== run) throw new Error("replaced"); if (s && s.on === want) return s; } return null; }
 
 /* The app updates itself like the others. The page is replaced by a newer one; the profile, with the VPN's own settings, only by
@@ -45,12 +46,15 @@ async function newest(auto) {
 }
 let guide = null, polled = Date.now(); document.addEventListener("visibilitychange", () => { if (!document.hidden && Date.now() - polled > 36e5) { polled = Date.now(); newest().catch(() => {}); } });
 async function renew() { for (const k of await caches.keys()) await caches.delete(k); location.reload(); return { ...UP }; }
-const profileLink = () => `${location.origin}${BASE}/traverse.mobileconfig?${me}l=${keep.get("lang") || "en"}`;
+/* The Home Screen icon has the color that it was installed with; another one comes with the profile, too. */
+const color = () => (keep.get("palette") || {}).icon || "sky", worn = /^[a-z]{3,12}$/.test(q.get("c")) ? q.get("c") : "sky";
+function wear() { document.querySelector("link[rel=apple-touch-icon]")?.setAttribute("href", "icon.png?c=" + color()); const p = new URLSearchParams(location.search); p.set("c", color()); document.querySelector("link[rel=manifest]")?.setAttribute("href", "manifest.json?" + p); } // for icons added from Safari
+const profileLink = () => `${location.origin}${BASE}/traverse.mobileconfig?${me}c=${color()}&l=${keep.get("lang") || "en"}`;
 /* Notifications come from the server through Apple, so they arrive while this page is closed. */
 const canPush = () => "Notification" in globalThis && "PushManager" in globalThis && "serviceWorker" in navigator && !!D.push && !!dev;
 async function push(lang) {
   if (!canPush()) throw Object.assign(new Error("push"), { code: "SETUP" });
-  const ok = Notification.permission === "granted" ? "granted" : await Notification.requestPermission(); if (ok !== "granted") throw new Error("Notifications are off for Traverse. Switch them on in the iPhone's Settings, under Notifications.");
+  const ok = Notification.permission === "granted" ? "granted" : await Notification.requestPermission(); if (ok !== "granted") throw new Error("Notifications are off for AcclineVPN. Switch them on in the iPhone's Settings, under Notifications.");
   const w = await navigator.serviceWorker.ready, raw = Uint8Array.from(atob(D.push.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (D.push.length % 4)) % 4)), (c) => c.charCodeAt(0));
   const make = () => w.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: raw }), s = await make().catch(async () => { await (await w.pushManager.getSubscription())?.unsubscribe(); return make(); }), j = s.toJSON();
   const r = await timed(`${BASE}/push?${me}`, 25000, { method: "POST", body: JSON.stringify({ endpoint: j.endpoint, key: j.keys.p256dh, auth: j.keys.auth, lang }) }).catch(() => null); if (!r?.ok) throw new Error("Notifications could not be switched on. Try again in a minute.");
@@ -58,8 +62,8 @@ async function push(lang) {
 async function unpush() { const r = await timed(`${BASE}/push?${me}`, 9000, { method: "POST", body: "{}" }).catch(() => null); if (!r?.ok) throw new Error("This setting could not be saved. Check your internet and try again."); try { await (await (await navigator.serviceWorker.ready).pushManager.getSubscription())?.unsubscribe(); } catch { /* the server no longer sends any */ } }
 
 globalThis.traverse = {
-  update: { on: (f) => { told.push(f); }, check: (_, auto) => newest(auto), install: async () => { if (UP.profile) guide?.(); else await renew(); } },
-  platform: "clip", clip: { canPush, push, unpush, profileLink, onProfile: (f) => { guide = f; }, here: () => `${location.origin}${BASE}/home/?d=${dev}&v=${profile}`, newProfile: () => { location.href = profileLink().replace(/^https:/, "x-safari-https:"); }, time: async () => ((await look()).time || 0) * 1000, safari: () => { location.href = BASE; }, server: D.server, shortcut: () => !!keep.get("sc"), setShortcut: (v) => keep.set("sc", v), makeShortcut: () => { location.href = "shortcuts://create-shortcut"; }, now: async () => server(await look()), more: async () => { const r = await timed(`${BASE}/home/more?${me}`, 9000); if (!r.ok) throw new Error("more"); return r.json(); }, tell: async (body) => { const r = await timed(`${BASE}/set?${me}`, 9000, { method: "POST", body }).catch(() => null); if (!r?.ok) throw new Error("This setting could not be saved. Check your internet and try again."); }, dead: () => (S.can || !known ? "" : S.status), direct: !!dev, link: location.origin + BASE },
+  icon: async () => wear(), update: { on: (f) => { told.push(f); }, check: (_, auto) => newest(auto), install: async () => { if (UP.profile) guide?.(); else await renew(); } },
+  platform: "clip", clip: { color, worn: dev ? worn : "", wear, canPush, push, unpush, profileLink, onProfile: (f) => { guide = f; }, here: () => `${location.origin}${BASE}/home/?d=${dev}&v=${profile}&c=${color()}`, newProfile: () => { location.href = profileLink().replace(/^https:/, "x-safari-https:"); }, time: async () => ((await look()).time || 0) * 1000, safari: () => { location.href = BASE; }, server: D.server, shortcut: () => !!keep.get("sc"), setShortcut: (v) => keep.set("sc", v && "AcclineVPN"), makeShortcut: () => { location.href = "shortcuts://create-shortcut"; }, now: async () => server(await look()), more: async () => { const r = await timed(`${BASE}/home/more?${me}`, 9000); if (!r.ok) throw new Error("more"); return r.json(); }, tell: async (body) => { const r = await timed(`${BASE}/set?${me}`, 9000, { method: "POST", body }).catch(() => null); if (!r?.ok) throw new Error("This setting could not be saved. Check your internet and try again."); }, dead: () => (S.can || !known ? "" : S.status), direct: !!dev, link: location.origin + BASE },
   theme() {}, // the page's own color is behind the clock
   fetchText: async (u) => { if (!u.startsWith(location.origin + BASE)) throw new Error("elsewhere"); const r = await timed(`${BASE}/home/sub?${me}`, 9000); if (!r.ok) return { status: r.status, body: "", headers: {} }; const s = await r.json(); return { status: 200, body: s.body, headers: s.headers }; },
   ping: async (l) => l.map(() => 0), ports: async () => [0, 0], start: async () => {}, stop: async () => {}, testRoute: async () => {}, myIp: address,
@@ -75,7 +79,6 @@ globalThis.traverse = {
   clipboard: async () => "", onChange() {}, openUrl: (u) => { location.href = u; }, back() {}, exit() {},
 };
 
-if (!keep.get("lang")) keep.set("lang", /^(fa|en)$/.test(q.get("l")) ? q.get("l") : navigator.language.startsWith("fa") ? "fa" : "en");
 if (alone) {
   import("./engine.js").then(({ parseSubscription }) => { // the plan came with the page, so the app never starts empty
     const s = parseSubscription(D.sub.body, D.sub.headers), url = location.origin + BASE, old = keep.get("sub");

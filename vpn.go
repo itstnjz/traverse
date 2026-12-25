@@ -424,7 +424,7 @@ func (m *vpnMgr) openvpnServer(c *vpnConf, s vpnSvc) string {
 	if s.Kind == "openvpn-tcp" {
 		proto, extra = "tcp-server", ""
 	}
-	return fmt.Sprintf(`# Written by Traverse. Changes here are replaced.
+	return fmt.Sprintf(`# Written by AcclineVPN. Changes here are replaced.
 port %d
 proto %s
 dev tun
@@ -490,7 +490,7 @@ func (m *vpnMgr) strongswan(c, last *vpnConf) {
 		ts, pools = ts+", ::/0", pools+", traverse-pool6"
 		pool = "  traverse-pool6 {\n    addrs = " + vpnNet6 + "\n  }\n"
 	}
-	text := fmt.Sprintf(`# Written by Traverse. Changes here are replaced.
+	text := fmt.Sprintf(`# Written by AcclineVPN. Changes here are replaced.
 connections {
   traverse {
     version = 2
@@ -962,7 +962,7 @@ func xmlEsc(s string) string {
 }
 func psEsc(s string) string { return strings.NewReplacer(`"`, "", "`", "", "$", "").Replace(s) }
 
-// nativeLinks describe IKEv2 and OpenVPN for the Traverse apps, which set them up in the device's own VPN
+// nativeLinks describe IKEv2 and OpenVPN for the AcclineVPN apps, which set them up in the device's own VPN
 // settings. Other apps never receive them.
 func (a *App) nativeLinks(u *User, kind string) (out []string, at []int64) {
 	s, base := a.st.Settings(), a.subURL(u)

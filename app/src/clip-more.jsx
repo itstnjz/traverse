@@ -48,7 +48,7 @@ const Copy = ({ a, v, toast }) => <div class="cfg"><span class="grow"><span clas
 export function MoreSheet({ p, m, close, toast }) {
   const [awg, setAwg] = useState(false); if (!p || !m) return <Sheet open={false} close={close} title="" />;
   const get = (n) => <button key={n} class="btn soft" onClick={() => { location.href = "https://apps.apple.com/app/id" + STORE[n].id; }}><I n="get" />{n}</button>;
-  const link = m.sub + "?p=" + p.of?.join(","), files = m.vpn.filter((x) => p.file && x.kind.startsWith(p.file)), last = [t("Connect there"), t("An iPhone uses one VPN at a time, so Traverse switches off by itself. To come back, press the power button here.")];
+  const link = m.sub + "?p=" + p.of?.join(","), files = m.vpn.filter((x) => p.file && x.kind.startsWith(p.file)), last = [t("Connect there"), t("An iPhone uses one VPN at a time, so AcclineVPN switches off by itself. To come back, press the power button here.")];
   return <Sheet open close={close} title={p.k} c="tall"><p class="mute">{t(p.d)}. {p.in.length > 0 && t("Apple lets a page like this one use IKEv2 only, so {0} runs in an app from the App Store.", p.k)}</p>
     {p.of ? <Steps list={[[t("Get one of these apps"), t("The first one is the easiest."), <div class="apps2">{p.in.map(get)}</div>],
       [t("Add your plan to it"), t("Come back here and tap the app you have."), <div class="apps2">{p.in.map((n) => <button key={n} class="btn soft" onClick={() => { location.href = STORE[n].add(link, `${m.server} ${p.k}`); }}>{n}</button>)}</div>], last]} />

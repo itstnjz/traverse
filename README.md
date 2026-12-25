@@ -1,4 +1,4 @@
-# Traverse
+# AcclineVPN
 
 A control panel for Xray: many countries, one list of users. Supports VLESS with REALITY, VMess, Trojan and Shadowsocks 2022, with Cloudflare Tunnel built in, so it can use Cloudflare without a domain.
 
@@ -48,7 +48,7 @@ Accountor.ac | US 🇺🇸 (12.4/50GB)
 
 **Add best connections** (Connections page, or a location's menu) adds Flux and an XHTTP connection.
 
-**Flux** is Traverse's own protocol. One Flux connection opens several doors on a server:
+**Flux** is AcclineVPN's own protocol. One Flux connection opens several doors on a server:
 
 | Door | Ports |
 | --- | --- |
@@ -56,27 +56,27 @@ Accountor.ac | US 🇺🇸 (12.4/50GB)
 | Hysteria2 with obfuscation | UDP 443, 53, 8443, 2083, 3478 |
 | Cloudflare, when the tunnel is on | Any Cloudflare address |
 
-The Traverse app (2.0 or later) gets one `flux://` link with all of them. It tries the doors side by side, sends a real request through each, keeps the quickest and remembers it for next time. If the usual doors are closed it searches Cloudflare's published addresses and ports for one that opens. If every door closes while connected, it looks for a new one by itself. Other apps get the same doors as ordinary links.
+The AcclineVPN app (2.0 or later) gets one `flux://` link with all of them. It tries the doors side by side, sends a real request through each, keeps the quickest and remembers it for next time. If the usual doors are closed it searches Cloudflare's published addresses and ports for one that opens. If every door closes while connected, it looks for a new one by itself. Other apps get the same doors as ordinary links.
 
 Flux is a way of finding and combining routes. The encryption is Xray's REALITY, Hysteria2 and TLS; Flux adds no cryptography of its own. It only looks for doors on your servers and on Cloudflare, never on other people's machines.
 
-A port that another program already uses is left out. Open the rest in your hosting provider's firewall. Locations need Traverse 2.2 too: run `sudo traverse update` on each.
+A port that another program already uses is left out. Open the rest in your hosting provider's firewall. Locations need AcclineVPN 2.2 too: run `sudo traverse update` on each.
 
 ### More protocols
 
-Under **Add connection → Direct** there are also **Trojan + REALITY** and **VLESS + REALITY gRPC**, next to VLESS REALITY, XHTTP, Hysteria2, Shadowsocks (2022 and classic), VMess TCP, TUIC, AnyTLS and Mieru. The last three are taken in by a second program, [mihomo](https://github.com/MetaCubeX/mihomo), which Traverse downloads when the first of them is added and checks against a fixed checksum. It passes every user on to Xray, so limits and statistics are the same. **Classic VPN** also has WireGuard, with files for three devices and one for AmneziaWG, and a SOCKS5/HTTP proxy with a password, which is not encrypted and therefore never part of a subscription. **Through a CDN** has VLESS, VMess and Trojan over WebSocket, HTTPUpgrade and XHTTP.
+Under **Add connection → Direct** there are also **Trojan + REALITY** and **VLESS + REALITY gRPC**, next to VLESS REALITY, XHTTP, Hysteria2, Shadowsocks (2022 and classic), VMess TCP, TUIC, AnyTLS and Mieru. The last three are taken in by a second program, [mihomo](https://github.com/MetaCubeX/mihomo), which AcclineVPN downloads when the first of them is added and checks against a fixed checksum. It passes every user on to Xray, so limits and statistics are the same. **Classic VPN** also has WireGuard, with files for three devices and one for AmneziaWG, and a SOCKS5/HTTP proxy with a password, which is not encrypted and therefore never part of a subscription. **Through a CDN** has VLESS, VMess and Trojan over WebSocket, HTTPUpgrade and XHTTP.
 
 ### ArvanCloud
 
-The **ArvanCloud** page gives every CDN connection, and Flux in the Traverse apps, a second way in. It needs a domain in an ArvanCloud account. With an API key Traverse makes the DNS record itself; otherwise the page shows what to enter. ArvanCloud then reaches the server on the panel's port (on a location, the port in its join code) over HTTPS. Under that name only connections and subscriptions answer, never the panel. ArvanCloud is an Iranian company and can suspend a domain that is used for a VPN.
+The **ArvanCloud** page gives every CDN connection, and Flux in the AcclineVPN apps, a second way in. It needs a domain in an ArvanCloud account. With an API key AcclineVPN makes the DNS record itself; otherwise the page shows what to enter. ArvanCloud then reaches the server on the panel's port (on a location, the port in its join code) over HTTPS. Under that name only connections and subscriptions answer, never the panel. ArvanCloud is an Iranian company and can suspend a domain that is used for a VPN.
 
 ### IKEv2 and OpenVPN
 
-**Add connection → Classic VPN** adds IKEv2, OpenVPN UDP or OpenVPN TCP to any location. Traverse installs strongSwan or OpenVPN on that server the first time, signs a certificate for it, and keeps their users in step with the panel: the same groups, data limits and end dates, with traffic counted in the same totals. Someone whose plan ends is signed out at once.
+**Add connection → Classic VPN** adds IKEv2, OpenVPN UDP or OpenVPN TCP to any location. AcclineVPN installs strongSwan or OpenVPN on that server the first time, signs a certificate for it, and keeps their users in step with the panel: the same groups, data limits and end dates, with traffic counted in the same totals. Someone whose plan ends is signed out at once.
 
 On an iPhone, the subscription page starts with **Add VPN to iPhone**: one profile that puts every IKEv2 location into the iPhone's own VPN settings, with no app, Apple ID or renewal.
 
-**Traverse on the iPhone's Home Screen (being tested):** a user's link followed by `/home` adds a Traverse icon with a Connect button, the data left and the address in use. Connect opens an address that exists only inside the VPN, which makes iOS start it; Disconnect asks the server to end that phone's session. For a location, Disconnect needs version 2.14 there too.
+**AcclineVPN on the iPhone's Home Screen (being tested):** a user's link followed by `/home` adds an AcclineVPN icon with a Connect button, the data left and the address in use. Connect opens an address that exists only inside the VPN, which makes iOS start it; Disconnect asks the server to end that phone's session. For a location, Disconnect needs version 2.14 there too.
 
 Each user's subscription page then lists their user name, password and files: a profile for iPhone, iPad and Mac, a strongSwan profile for Android, a setup script for Windows' own VPN settings, and `.ovpn` files for the OpenVPN apps.
 
@@ -105,7 +105,7 @@ Hysteria2 uses the server's own certificate. Apps check it by its fingerprint, w
 Choose **Free address** for a location on the Cloudflare page. No account, domain or open port is needed. Know the limits first:
 
 - **Terms.** Section 2.2.1 of Cloudflare's terms does not allow using its services to provide a VPN or similar proxy. A tunnel or account can be stopped. Keep a direct connection as well.
-- **The address is temporary.** It survives panel restarts, but changes when the server reboots or cloudflared restarts. The main server's address is also in subscription links, unless you use the permanent link: **Settings → Subscriptions → Permanent link**. It uses the server's own IP (or your domain) with a free Let's Encrypt certificate that renews itself, and needs port 80 open. Traverse apps from 2.8 find a changed address by themselves. Other locations' addresses reach users with their next update.
+- **The address is temporary.** It survives panel restarts, but changes when the server reboots or cloudflared restarts. The main server's address is also in subscription links, unless you use the permanent link: **Settings → Subscriptions → Permanent link**. It uses the server's own IP (or your domain) with a free Let's Encrypt certificate that renews itself, and needs port 80 open. AcclineVPN apps from 2.8 find a changed address by themselves. Other locations' addresses reach users with their next update.
 - **200 requests at a time**, with no uptime promise.
 
 A tunnel on your own domain removes the last two limits, not the first. Point its hostname to `http://localhost:30080`.
@@ -119,7 +119,7 @@ A tunnel on your own domain removes the last two limits, not the first. Point it
 | `traverse logs` | Follow the log |
 | `traverse restart` | Restart it and Xray |
 | `traverse reset-admin` | Set a new password and turn off two-step sign-in |
-| `traverse update` | Upgrade Traverse, Xray and cloudflared; users and settings stay |
+| `traverse update` | Upgrade AcclineVPN, Xray and cloudflared; users and settings stay |
 | `traverse uninstall` | Remove it, and its data if you agree |
 
 ## How limits behave

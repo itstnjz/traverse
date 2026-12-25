@@ -12,8 +12,8 @@ import (
 	"strings"
 )
 
-// Flux is Traverse's own protocol. A Flux connection opens many doors on one server: REALITY on several TCP
-// ports, Hysteria2 on several UDP ports, and Cloudflare when the tunnel is on. The Traverse apps get one flux://
+// Flux is AcclineVPN's own protocol. A Flux connection opens many doors on one server: REALITY on several TCP
+// ports, Hysteria2 on several UDP ports, and Cloudflare when the tunnel is on. The AcclineVPN apps get one flux://
 // link that describes all of them, try the doors side by side, keep the quickest one that carries real traffic,
 // and move when it closes. Every door uses encryption from Xray; Flux adds no cryptography of its own.
 // Other apps receive the same doors as ordinary links.

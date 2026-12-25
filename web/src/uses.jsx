@@ -1,4 +1,4 @@
-// How a user connects: the Traverse app of each device, another VPN app, or the device's own settings.
+// How a user connects: the AcclineVPN app of each device, another VPN app, or the device's own settings.
 import { h, Fragment } from "preact";
 import { useLayoutEffect, useRef, useState, useEffect } from "preact/hooks";
 import { t, N, bytes, now, ago } from "./base.js";
@@ -9,7 +9,7 @@ const MORE = {
   v2ray: '<path d="M4 7.250A3.250 3.250 0 0 1 7.250 4h9.500A3.250 3.250 0 0 1 20 7.250v9.500A3.250 3.250 0 0 1 16.750 20h-9.500A3.250 3.250 0 0 1 4 16.750Z" opacity=".5"/><path d="M8.300 8.200a.85.850 0 0 1 1.100.5L12 15.300l2.600-6.600a.85.850 0 0 1 1.600.6l-3.150 8a1.130 1.130 0 0 1-2.100 0l-3.150-8a.85.850 0 0 1 .5-1.100Z"/>',
   vpn: '<path d="M2.250 8A5.250 5.250 0 0 1 7.500 2.750h9a5.250 5.250 0 0 1 0 10.500h-9A5.250 5.250 0 0 1 2.250 8Z" opacity=".5"/><path d="M16.500 4.750a3.250 3.250 0 1 1 0 6.500 3.250 3.250 0 0 1 0-6.500ZM2.250 17.500a4 4 0 0 1 4-4h11.500a4 4 0 0 1 0 8H6.250a4 4 0 0 1-4-4Zm4 1.900a1.900 1.900 0 1 0 0-3.800 1.900 1.900 0 0 0 0 3.800Z"/>',
 };
-export const KIND = { ios: "Traverse on iPhone", android: "Traverse on Android", win: "Traverse on Windows", mac: "Traverse on Mac", app: "Traverse, older version", v2ray: "Other VPN apps", vpn: "Device's own VPN settings" };
+export const KIND = { ios: "AcclineVPN on iPhone", android: "AcclineVPN on Android", win: "AcclineVPN on Windows", mac: "AcclineVPN on Mac", app: "AcclineVPN, older version", v2ray: "Other VPN apps", vpn: "Device's own VPN settings" };
 export const ORDER = Object.keys(KIND);
 const own = (k) => k !== "v2ray" && k !== "vpn";
 export const Kind = ({ k, on, dim }) => <span class={"kd" + (own(k) ? " own" : "") + (dim ? " dim" : "")} data-k={k}><svg viewBox="0 0 24 24" aria-hidden="true" dangerouslySetInnerHTML={{ __html: DRAW[k] || MORE[k] }} />{on && <i />}</span>;

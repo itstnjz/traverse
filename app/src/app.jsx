@@ -77,7 +77,7 @@ function App() {
   useEffect(() => {
     if (!sub) return; test(); if (sub.url) update(true); // new servers and protocols from the panel appear at once
     bridge.status().then((x) => { if (x.native) return adoptNative(x.native); if (!x.running && load("opt", {}).auto) return S.current.connect(); if (x.running) { used.current = load("used", []); setSince(x.since || Date.now()); setSt("on"); } });
-    bridge.onNative?.((m) => { const s = { approve: "Install the Traverse VPN profile in System Settings. This is needed once.", switch: "Switch on Traverse in the VPN list. This app notices by itself.", switchoff: "Switch off Traverse in the VPN list", helper: "Allow Traverse once, to protect the whole computer" }[m]; if (s) toast(t(s), 0, 9000); });
+    bridge.onNative?.((m) => { const s = { approve: "Install the AcclineVPN profile in System Settings. This is needed once.", switch: "Switch on AcclineVPN in the VPN list. This app notices by itself.", switchoff: "Switch off AcclineVPN in the VPN list", helper: "Allow AcclineVPN once, to protect the whole computer" }[m]; if (s) toast(t(s), 0, 9000); });
     bridge.onChange((x) => { if (!x.running && x.error && S.current.st === "on") { warn("drop"); return S.current.connect(undefined, undefined, true); } if (!x.running && S.current.st === "on") { warn("end"); setSt(x.error ? "error" : "off"); setErr(""); } });
     bridge.back(() => { S.current.sheet ? closeRef.current() : S.current.ask ? setAsk("") : S.current.page !== HOME ? setP(HOME) : bridge.exit(); });
   }, [!!sub]);
@@ -103,8 +103,8 @@ function App() {
   // The tray window and the notification show the same card. They get it whenever something in it changes.
   const at = here || (cur === "auto" ? "" : cur.split("|")[0]), card = sub ? cardOf({ st, at, ip, proto: hop?.kind || "", ms: pings[at] || pings[at.slice(0, 2)] || 0, since, note: opt.note !== false, alert: opt.alert !== false, platform: bridge.platform }) : null, sent = JSON.stringify(card) + mode + JSON.stringify(pick) + lang + isDark();
   useEffect(() => { const f = bridge.card || bridge.note; if (!card || !f) return; let off = false; (async () => { const flag = bridge.note ? await flagImage(card.c) : ""; off || f({ ...card, flag, colors: { ...now, css: undefined, sky: undefined } }); })().catch(() => {}); return () => { off = true; }; }, [sent]);
-  useEffect(() => { bridge.icon && (bridge.platform === "android" ? Promise.resolve({ k: pick.icon }) : drawIcon(pick.icon)).then((x) => bridge.icon(x)).catch(() => {}); }, [pick.icon]); // the icon of the app follows the chosen colors
-  useEffect(() => { if (globalThis.oldEngine) toast(t("Update Android System WebView in Google Play, so that Traverse looks right on this phone."), 0, 12000); }, []);
+  useEffect(() => { bridge.icon && (bridge.platform === "android" || bridge.clip ? Promise.resolve({ k: pick.icon }) : drawIcon(pick.icon)).then((x) => bridge.icon(x)).catch(() => {}); }, [pick.icon]); // the icon of the app follows the chosen colors
+  useEffect(() => { if (globalThis.oldEngine) toast(t("Update Android System WebView in Google Play, so that AcclineVPN looks right on this phone."), 0, 12000); }, []);
   useEffect(() => { bridge.onAct?.((a) => S.current.act?.(a)); }, []);
   const metrics = async () => { try { return readMetrics(await bridge.metrics()); } catch { return null; } };
   const [ovpn, setOvpn] = useState(null);
@@ -197,7 +197,7 @@ function App() {
       }
     } catch (e) {
       if (live() && e.code === "DENIED" && o.whole) { // without the permission only this protection is left out, not every location
-        const p = { ...o, whole: false, kill: false }; setOpt(p); save("opt", p); toast(t("Without your permission Traverse cannot protect the whole computer, so that is off now."), 1, 7000); return connect(to, p, lost, wish);
+        const p = { ...o, whole: false, kill: false }; setOpt(p); save("opt", p); toast(t("Without your permission AcclineVPN cannot protect the whole computer, so that is off now."), 1, 7000); return connect(to, p, lost, wish);
       }
       why = e.code ? t(e.message) : ""; if (live()) { bridge.stop().catch(() => {}); setErr(why); setSt("error"); } return; }
     if (live()) { bridge.stop().catch(() => {}); setErr(t("No open route was found. Try again in a minute, or on another network.")); setSt("error"); }
@@ -242,14 +242,14 @@ function App() {
       <Mine list={sub.mine || []} set={putMine} toast={toast} />
       {!sub.url && <button class="btn soft" onClick={() => setAsk("remove")}>{t("Remove all and start again")}</button>}</>}
       <div class="card rows"><Row i="safe" a={t("Connection check")} b={t("Finds out what is wrong when something doesn't work")} go={() => setSheet("check")} />{bridge.clip && bridge.update && <Row i="get" a={t("App updates")} b={updateLine(up) || t("Version") + " " + __VERSION__} go={() => setSheet("update")} />}</div>
-      {bridge.clip?.direct && <div class="card list"><Toggle i="alert" v={bell} set={ring} a={t("Tell me when the connection is interrupted")} b={t("Also while Traverse is closed")} /></div>}
+      {bridge.clip?.direct && <div class="card list"><Toggle i="alert" v={bell} set={ring} a={t("Tell me when the connection is interrupted")} b={t("Also while AcclineVPN is closed")} /></div>}
       {(bridge.note || bridge.alert) && <div class="card list">{bridge.alert && <Toggle i="alert" v={opt.alert !== false} set={(v) => { const o = { ...opt, alert: v }; setOpt(o); save("opt", o); }} a={t("Tell me when the connection is interrupted")} b={t("A notification when the VPN drops or your internet is gone")} />}{bridge.note && <Toggle i="bell" v={opt.note !== false} set={(v) => { const o = { ...opt, note: v }; setOpt(o); save("opt", o); }} a={t("Show in notifications")} b={t("Location, IP address, speed and a disconnect button while you are connected")} />}</div>}
       <div class="card rows"><LooksRow mode={mode} pick={pick} dark={isDark()} go={() => setSheet("looks")} /></div>
       <div class="card pair"><span class="grow b">{t("Language")}</span><LangSeg set={(l) => { setLang(l); again(); }} /></div>
-      {bridge.platform === "ios" && <Row i="lock" a={t("Your data")} b={t("What Traverse stores and what your provider sees")} go={() => setSheet("data")} />}
+      {bridge.platform === "ios" && <Row i="lock" a={t("Your data")} b={t("What AcclineVPN stores and what your provider sees")} go={() => setSheet("data")} />}
       {bridge.free && <p class="mute small" style="padding:0 6px">{t("This free version covers its own browser. Apple allows a VPN for the whole phone only with a paid account.")}</p>}
       <p class="mute small" style="padding:0 6px">{t("Version")} <span class="ltr">{__VERSION__}</span><br />{t("Icons")}: <span class="ltr">Solar, 480 Design (CC BY 4.0)</span></p>
-      {["win32", "darwin"].includes(bridge.platform) && !opt.whole && <p class="mute small" style="padding:0 6px">{t("On this computer Traverse covers browsers and apps that follow the system proxy.")}</p>}</div></div>
+      {["win32", "darwin"].includes(bridge.platform) && !opt.whole && <p class="mute small" style="padding:0 6px">{t("On this computer AcclineVPN covers browsers and apps that follow the system proxy.")}</p>}</div></div>
     <div class={cls(3)}><Speed on={page === 3} label={() => (st === "on" && !bridge.free ? t("Through {0}", placeName(real)) : t("Without VPN"))} before={() => bridge.testRoute(st === "on")} after={() => bridge.testRoute(false)} /></div>
   </div><Tabs list={TABS} on={page} set={setP} /></div>
   <ConnSheet open={sheet === "conn"} close={closeSheet} o={opt} set={option} /><DnsSheet open={sheet === "dns"} close={closeSheet} o={opt} set={option} /><AppsSheet open={sheet === "apps"} close={closeSheet} o={opt} set={option} />
@@ -258,7 +258,7 @@ function App() {
   <PlaceSheet open={sheet === "places"} close={closeSheet} first={code} {...P} />
   <DetailsSheet check={() => setSheet("check")} open={sheet === "details"} close={closeSheet} st={st} ip={ip} place={here} proto={nat.current ? "IKEv2" : hop?.kind || (proto === "auto" ? "" : proto)} route={routeName(hop)} host={nat.current?.host || hop?.host} since={since} stat={stat} native={!!nat.current && !stat.seen} toast={toast} />
   <CheckSheet open={sheet === "check"} close={closeSheet} ctx={{ st, native: !!nat.current, sub, proto: nat.current ? "IKEv2" : hop?.kind || "", own: load("own", null) }} all={all} at={cur} pause={pause} toast={toast} />
-  <LooksSheet open={sheet === "looks"} close={closeSheet} mode={mode} pick={pick} dark={isDark()} choose={(k, d) => { setPalette(k, d); again(); }} auto={(v) => { setAuto(v); again(); }} />
+  <LooksSheet wear={() => { setSheet(""); setGuide("profile"); }} open={sheet === "looks"} close={closeSheet} mode={mode} pick={pick} dark={isDark()} choose={(k, d) => { setPalette(k, d); again(); }} auto={(v) => { setAuto(v); again(); }} />
   <UsageSheet open={sheet === "usage"} close={closeSheet} sub={sub} stat={stat} on={st === "on" && !!stat.seen} />
   <SitesSheet open={sheet === "sites"} close={closeSheet} o={opt} set={option} />
   {bridge.geo && <GeoSheet open={sheet === "geo"} close={closeSheet} geo={geo} set={setGeo} now={here} toast={toast} />}
@@ -271,5 +271,6 @@ function App() {
 }
 // The loading screen stays until the planet can be drawn (or there is none to wait for), and long enough to be seen.
 const boot = document.getElementById("boot"); globalThis.booting = !!boot;
-render(<App />, document.getElementById("app"));
-if (boot) { boot.classList.add("play"); const from = performance.now(), i = setInterval(() => { const n = performance.now() - from, g = document.querySelector(".globe"); if (n < (globalThis.__fast ? 0 : bridge.clip ? 300 : 1250) || (g && g.children.length && !g.dataset.map && n < (bridge.clip ? 700 : 4000) && !globalThis.oldEngine)) return; clearInterval(i); globalThis.booting = false; boot.classList.add("out"); setTimeout(() => boot.remove(), 620); }, 40); }
+const start = () => render(<App />, document.getElementById("app"));
+if (!boot || globalThis.__fast) start(); else { if (bridge.clip) boot.style.setProperty("--k", 0.78); boot.classList.add("play"); requestAnimationFrame(() => requestAnimationFrame(start)); setTimeout(() => document.getElementById("app").firstChild || start(), 300); } // the motion has begun before the work does; a hidden window draws no frames
+if (boot) { const from = performance.now(), i = setInterval(() => { const n = performance.now() - from, g = document.querySelector(".globe"); if (!document.getElementById("app").firstChild || n < (globalThis.__fast ? 0 : bridge.clip ? 1300 : 1750) || (g && g.children.length && !g.dataset.map && n < (bridge.clip ? 1700 : 4000) && !globalThis.oldEngine)) return; clearInterval(i); globalThis.booting = false; boot.classList.add("out"); setTimeout(() => boot.remove(), 620); }, 40); }

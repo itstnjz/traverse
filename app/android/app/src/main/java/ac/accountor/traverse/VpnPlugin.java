@@ -171,7 +171,7 @@ public class VpnPlugin extends Plugin {
 
     @PluginMethod
     public void geoSet(PluginCall call) {
-        if (!GeoService.allowed(getContext())) { call.reject("Choose Traverse as the mock location app first", "SETUP"); return; }
+        if (!GeoService.allowed(getContext())) { call.reject("Choose AcclineVPN as the mock location app first", "SETUP"); return; }
         try {
             GeoService.go(getContext(), call.getDouble("lat"), call.getDouble("lon"), call.getString("name", ""));
             call.resolve();
@@ -262,7 +262,7 @@ public class VpnPlugin extends Plugin {
                 if (!pin.isEmpty() && c instanceof javax.net.ssl.HttpsURLConnection) Pin.apply((javax.net.ssl.HttpsURLConnection) c, pin);
                 c.setConnectTimeout(12000);
                 c.setReadTimeout(15000);
-                c.setRequestProperty("User-Agent", "Traverse/" + BuildConfig.VERSION_NAME + " (android) v2ray");
+                c.setRequestProperty("User-Agent", "AcclineVPN/" + BuildConfig.VERSION_NAME + " (android) v2ray");
                 int status = c.getResponseCode();
                 JSObject h = new JSObject();
                 for (Map.Entry<String, List<String>> e : c.getHeaderFields().entrySet()) if (e.getKey() != null) h.put(e.getKey(), e.getValue().get(0));
