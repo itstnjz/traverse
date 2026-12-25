@@ -801,6 +801,56 @@ func TestVPN(t *testing.T) {
 	if !ok || ct != "application/x-apple-aspen-config" || xml.Unmarshal(ip, new(any)) != nil || !bytes.Equal(ip, again) || strings.Count(string(ip), "com.apple.vpn.managed") != 1 || strings.Count(string(ip), "com.apple.security.root") != 1 || strings.Contains(string(ip), "GB") || strings.Contains(string(ip), "PRIVATE") {
 		t.Fatal(ct, string(ip))
 	}
+	// Traverse on the Home Screen: the same VPN, an icon and the Connect rule, and none of that in the plain profile.
+	st.edit(func(d *Data) error { d.Settings.DirectSub = true; return nil })
+	call := func(method, p, from string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, "/s/tok/"+p, nil)
+		r.RemoteAddr = net.JoinHostPort(from, "5555")
+		w := httptest.NewRecorder()
+		a.serveSub(w, r)
+		return w
+	}
+	hp := call("GET", homeFile+"?l=fa", "5.5.5.5").Body.String()
+	if xml.Unmarshal([]byte(hp), new(any)) != nil || strings.Count(hp, "com.apple.webClip.managed") != 1 || !strings.Contains(hp, "/s/tok/home?l=fa<") || strings.Count(hp, "ConnectIfNeeded") != 1 || strings.Contains(string(ip), "OnDemand") || strings.Contains(string(ip), "webClip") {
+		t.Fatal(hp)
+	}
+	if b := call("GET", "home", "5.5.5.5").Body.String(); !strings.Contains(b, "var D={") || strings.Contains(b, "ZgotmplZ") || call("GET", "home-sw.js", "5.5.5.5").Code != 200 || call("GET", "off", "5.5.5.5").Code != 405 {
+		t.Fatal(b)
+	}
+	// Two phones on this server, one of them someone else's, and a location.
+	st.edit(func(d *Data) error {
+		d.Servers = append(d.Servers, &Server{ID: 50, Name: "US", City: "New York", Country: "US", Addr: "8.8.8.8", Enabled: true})
+		return nil
+	})
+	ended := make(chan string, 9)
+	was := sysRun
+	sysRun = func(n string, args ...string) (string, error) {
+		if slices.Contains(args, "--list-sas") {
+			return "list-sa event {traverse {uniqueid=7 version=2 state=ESTABLISHED remote-host=5.5.5.5 remote-port=4500 remote-id=x remote-eap-id=sara-m child-sas {}}}\nlist-sa event {traverse {uniqueid=8 remote-host=5.5.5.6 remote-eap-id=sara-m child-sas {}}}\nlist-sa event {traverse {uniqueid=9 remote-host=7.7.7.7 remote-eap-id=sara-m-2 child-sas {}}}", nil
+		}
+		ended <- strings.Join(args, " ")
+		return "", nil
+	}
+	a.xr.vpn = &vpnMgr{dir: t.TempDir(), log: func(string) {}, last: v}
+	for from, want := range map[string]string{"5.5.5.5": `"city":""`, "8.8.8.8": `"city":"New York"`, "10.66.128.9": `"on":true`, "7.7.7.7": `"on":false`, "1.2.3.4": `"on":false`} {
+		if b := call("GET", "state", from).Body.String(); !strings.Contains(b, want) || strings.Contains(want, "city") && !strings.Contains(b, `"on":true`) {
+			t.Fatal(from, b)
+		}
+	}
+	if b := call("POST", "off?ip=7.7.7.7", "7.7.7.7").Body.String(); !strings.Contains(b, `"ended":0`) {
+		t.Fatal("ended someone else's session", b)
+	}
+	if b := call("POST", "off", "5.5.5.5").Body.String(); !strings.Contains(b, `"ended":1`) || <-ended != "--terminate --ike-id 7 --force" {
+		t.Fatal(b)
+	}
+	if n := a.xr.vpnOff(vpnOff{"sara-m", "9.9.9.1"}); n != 0 {
+		t.Fatal("guessed between two phones")
+	}
+	time.Sleep(500 * time.Millisecond)
+	if len(ended) != 0 {
+		t.Fatal(<-ended)
+	}
+	sysRun = was
 	if _, _, _, ok := a.vpnFile(off, iphoneFile); ok {
 		t.Fatal("a turned-off user downloads the iPhone profile")
 	}

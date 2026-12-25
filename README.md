@@ -72,6 +72,8 @@ Under **Add connection → Direct** there are also **Trojan + REALITY** and **VL
 
 On an iPhone, the subscription page starts with **Add VPN to iPhone**: one profile that puts every IKEv2 location into the iPhone's own VPN settings, with no app, Apple ID or renewal.
 
+**Traverse on the iPhone's Home Screen (being tested):** a user's link followed by `/home` adds a Traverse icon with a Connect button, the data left and the address in use. Connect opens an address that exists only inside the VPN, which makes iOS start it; Disconnect asks the server to end that phone's session. For a location, Disconnect needs version 2.14 there too.
+
 Each user's subscription page then lists their user name, password and files: a profile for iPhone, iPad and Mac, a strongSwan profile for Android, a setup script for Windows' own VPN settings, and `.ovpn` files for the OpenVPN apps.
 
 Open UDP 500 and 4500 for IKEv2, and the port shown for OpenVPN (1194 unless taken) in your provider's firewall.

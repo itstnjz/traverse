@@ -47,7 +47,7 @@
   const ICON = {
     ios: "M8 2.500h8a2.500 2.500 0 0 1 2.500 2.500v14a2.500 2.500 0 0 1-2.500 2.500H8A2.500 2.500 0 0 1 5.500 19V5A2.500 2.500 0 0 1 8 2.500ZM10.500 5.500h3", android: "M4 17.500a8 8 0 0 1 16 0ZM7.300 10.400 5.500 7.200M16.700 10.400l1.800-3.200M9 14.300h.01M15 14.300h.01",
     win: "M3.500 5.800 10.500 4.800v6.700h-7ZM13 4.400l7.500-1.100v8.200H13ZM3.500 13.800h7v6.600l-7-1ZM13 13.800h7.500v8L13 20.700Z", mac: "M6 5h12a1.500 1.500 0 0 1 1.500 1.500V16h-15V6.500A1.500 1.500 0 0 1 6 5ZM2.500 19h19",
-    get: "M12 4v11M7 10.500l5 5 5-5M5 20h14", plus: "M12 5v14M5 12h14", copy: "M9 9h11v11H9zM5 15H4V4h11v1", check: "m5 12.500 4.500 4.500L19 7.500", down: "m5 9 7 7 7-7", next: "m9 5 7 7-7 7", lock: "M6 11h12v9H6zM8.500 11V8a3.500 3.500 0 0 1 7 0v3",
+    get: "M12 4v11M7 10.500l5 5 5-5M5 20h14", plus: "M12 5v14M5 12h14", copy: "M9 9h11v11H9zM5 15H4V4h11v1", check: "m5 12.500 4.500 4.500L19 7.500", down: "m5 9 7 7 7-7", next: "m9 5 7 7-7 7", back: "m15 5-7 7 7 7", lock: "M6 11h12v9H6zM8.500 11V8a3.500 3.500 0 0 1 7 0v3",
     link: "M10 14a4 4 0 0 0 5.700 0l3-3A4 4 0 0 0 13 5.300l-1 1M14 10a4 4 0 0 0-5.700 0l-3 3a4 4 0 0 0 5.700 5.700l1-1", pin: "M12 21.500c4-4.300 7-7.800 7-11.500a7 7 0 1 0-14 0c0 3.700 3 7.200 7 11.500ZM12 12.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5Z", tune: "M4 8h9M19 8h1M4 16h1M11 16h9M16 10.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5ZM8 18.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5Z", help: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM9.700 9.500a2.400 2.400 0 1 1 3.500 2.200c-.8.400-1.200 1-1.200 1.800M12 16.500h.01", grid: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z",
   };
   const MARK = ["M3.1 4.6H10.3Q11.4 4.6 11.08 5.65L9.75 10.05Q9.43 11.1 8.33 11.1H3.1Q2 11.1 2 10V5.7Q2 4.6 3.1 4.6Z", "M15.1 4.6H20.6Q21.75 4.6 21.4 5.7L14.86 26.7Q14.5 27.8 13.35 27.8H8.9Q7.75 27.8 8.1 26.7L13.95 5.6Q14.25 4.6 15.1 4.6Z", "M25.2 4.6H29.5Q30.6 4.6 30.27 5.65L28.9 10.05Q28.57 11.1 27.47 11.1H22.95Q21.85 11.1 22.2 10.05L23.55 5.65Q23.88 4.6 25.2 4.6Z"];
@@ -173,7 +173,7 @@
     T = TEXT[lang]; loc = lang === "fa" ? "fa-IR" : "en-GB"; names = null;
     document.documentElement.lang = lang; document.documentElement.dir = lang === "fa" ? "rtl" : "ltr";
     const open = [...document.querySelectorAll(".more>details")].map((d) => d.open);
-    $("m").replaceChildren(E("main", { class: "wrap" }, E("header", null, E("div", { class: "brand ltr" }, svg(MARK, "0 0 32 32"), D.server), E("button", { class: "lang", lang: lang === "fa" ? "en" : "fa", on: () => { lang = lang === "fa" ? "en" : "fa"; keep.set(lang); draw(); } }, T.swap)), plan(), connect(), more()));
+    $("m").replaceChildren(E("main", { class: "wrap" }, E("header", null, E(navigator.standalone ? "a" : "div", { class: "brand ltr", href: navigator.standalone && base + "/home" }, navigator.standalone && I("back"), svg(MARK, "0 0 32 32"), D.server), E("button", { class: "lang", lang: lang === "fa" ? "en" : "fa", on: () => { lang = lang === "fa" ? "en" : "fa"; keep.set(lang); draw(); } }, T.swap)), plan(), connect(), more()));
     document.querySelectorAll(".more>details").forEach((d, i) => (d.open = !!open[i]));
   }
   draw();

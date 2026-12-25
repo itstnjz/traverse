@@ -513,7 +513,7 @@ secrets {
 type session struct {
 	key, login, kill string
 	in, out          int64
-	kind             string
+	kind, ip         string
 }
 
 func (m *vpnMgr) sessions() (l []session) {
@@ -533,7 +533,7 @@ func (m *vpnMgr) sessions() (l []session) {
 			}
 			in, _ := strconv.ParseInt(f[5], 10, 64)
 			o, _ := strconv.ParseInt(f[6], 10, 64)
-			l = append(l, session{kind + "/" + f[10], f[1], "kill " + f[1], in, o, kind})
+			l = append(l, session{kind + "/" + f[10], f[1], "kill " + f[1], in, o, kind, ""})
 		}
 	}
 	if c.has("ikev2") {
@@ -547,6 +547,7 @@ func (m *vpnMgr) sessions() (l []session) {
 var (
 	saRe    = regexp.MustCompile(`uniqueid=(\d+)`)
 	eapRe   = regexp.MustCompile(`remote-eap-id=([^ }]+)`)
+	fromRe  = regexp.MustCompile(`remote-host=([^ }]+)`)
 	bytesRe = regexp.MustCompile(`bytes-in=(\d+) .*?bytes-out=(\d+)`)
 )
 
@@ -557,6 +558,9 @@ func parseSAs(out string) (l []session) {
 			continue
 		}
 		s := session{key: "ike/" + id[1], login: eap[1], kill: id[1], kind: "ikev2"}
+		if h := fromRe.FindStringSubmatch(chunk); h != nil {
+			s.ip = h[1]
+		}
 		for _, b := range bytesRe.FindAllStringSubmatch(chunk, -1) {
 			in, _ := strconv.ParseInt(b[1], 10, 64)
 			o, _ := strconv.ParseInt(b[2], 10, 64)
@@ -761,7 +765,7 @@ verb 3
 <key>PayloadType</key><string>Configuration</string><key>PayloadUUID</key><string>` + id("p") + `</string><key>PayloadVersion</key><integer>1</integer>
 <key>PayloadContent</key><array>
 <dict><key>PayloadType</key><string>com.apple.security.root</string><key>PayloadIdentifier</key><string>ac.accountor.traverse.ca.` + id("c") + `</string><key>PayloadUUID</key><string>` + id("c") + `</string><key>PayloadVersion</key><integer>1</integer><key>PayloadDisplayName</key><string>` + xmlEsc(s.ServerName) + ` VPN</string><key>PayloadContent</key><data>` + base64.StdEncoding.EncodeToString(ca.Raw) + `</data></dict>
-` + appleVPN(id("v"), label, v.Addr, login, pass, ca.Subject.CommonName) + `
+` + appleVPN(id("v"), label, v.Addr, login, pass, ca.Subject.CommonName, "") + `
 </array></dict></plist>
 `)
 		return slug + ".mobileconfig", "application/x-apple-aspen-config", body, true
@@ -793,20 +797,23 @@ Read-Host "Press Enter to close"
 const appleSA = `<dict><key>EncryptionAlgorithm</key><string>AES-256</string><key>IntegrityAlgorithm</key><string>SHA2-256</string><key>DiffieHellmanGroup</key><integer>19</integer><key>LifeTimeInMinutes</key><integer>1440</integer></dict>`
 
 // appleVPN is one IKEv2 connection inside an Apple configuration profile.
-func appleVPN(id, label, addr, login, pass, issuer string) string {
+func appleVPN(id, label, addr, login, pass, issuer, extra string) string {
 	return `<dict><key>PayloadType</key><string>com.apple.vpn.managed</string><key>PayloadIdentifier</key><string>ac.accountor.traverse.vpn.` + id + `</string><key>PayloadUUID</key><string>` + id + `</string><key>PayloadVersion</key><integer>1</integer><key>PayloadDisplayName</key><string>` + xmlEsc(label) + `</string>
 <key>UserDefinedName</key><string>` + xmlEsc(label) + `</string><key>VPNType</key><string>IKEv2</string>
 <key>IKEv2</key><dict><key>RemoteAddress</key><string>` + addr + `</string><key>RemoteIdentifier</key><string>` + addr + `</string><key>LocalIdentifier</key><string>` + xmlEsc(login) + `</string>
 <key>AuthenticationMethod</key><string>None</string><key>ExtendedAuthEnabled</key><integer>1</integer><key>AuthName</key><string>` + xmlEsc(login) + `</string><key>AuthPassword</key><string>` + pass + `</string>
 <key>ServerCertificateIssuerCommonName</key><string>` + xmlEsc(issuer) + `</string><key>EnablePFS</key><integer>1</integer><key>DeadPeerDetectionRate</key><string>Medium</string>
-<key>IKESecurityAssociationParameters</key>` + appleSA + `<key>ChildSecurityAssociationParameters</key>` + appleSA + `</dict></dict>`
+<key>IKESecurityAssociationParameters</key>` + appleSA + `<key>ChildSecurityAssociationParameters</key>` + appleSA + extra + `</dict></dict>`
 }
 
 // iphoneFile is one profile with every IKEv2 location a user has. The iPhone's own VPN settings read it, so no
 // app is needed. Its identifiers stay the same for a user, so adding it again updates it instead of making a second one.
 const iphoneFile = "iphone.mobileconfig"
 
-func (a *App) iphoneProfile(u *User) ([]byte, bool) {
+func (a *App) iphoneProfile(u *User) ([]byte, bool) { return a.appleProfile(u, "", "") }
+
+// appleProfile adds extra to every IKEv2 connection and more payloads after them.
+func (a *App) appleProfile(u *User, extra, more string) ([]byte, bool) {
 	s := a.st.Settings()
 	ca, err := readCert(s.VPNCA)
 	if err != nil {
@@ -832,7 +839,7 @@ func (a *App) iphoneProfile(u *User) ([]byte, bool) {
 		if seen[label]++; seen[label] > 1 {
 			label += " " + strconv.Itoa(seen[label])
 		}
-		list.WriteString("\n" + appleVPN(id("v"+strconv.FormatInt(v.ID, 10)), label, v.Addr, login, pass, ca.Subject.CommonName))
+		list.WriteString("\n" + appleVPN(id("v"+strconv.FormatInt(v.ID, 10)), label, v.Addr, login, pass, ca.Subject.CommonName, extra))
 	}
 	if list.Len() == 0 {
 		return nil, false
@@ -844,7 +851,7 @@ func (a *App) iphoneProfile(u *User) ([]byte, bool) {
 <key>PayloadDisplayName</key><string>` + name + ` VPN</string><key>PayloadOrganization</key><string>` + name + `</string><key>PayloadDescription</key><string>Adds the ` + name + ` VPN locations to this device. Remove the profile to remove them.</string>
 <key>PayloadIdentifier</key><string>ac.accountor.traverse.iphone.` + id("p") + `</string><key>PayloadType</key><string>Configuration</string><key>PayloadUUID</key><string>` + id("p") + `</string><key>PayloadVersion</key><integer>1</integer>
 <key>PayloadContent</key><array>
-<dict><key>PayloadType</key><string>com.apple.security.root</string><key>PayloadIdentifier</key><string>ac.accountor.traverse.iphone.ca.` + id("c") + `</string><key>PayloadUUID</key><string>` + id("c") + `</string><key>PayloadVersion</key><integer>1</integer><key>PayloadDisplayName</key><string>` + name + ` VPN</string><key>PayloadContent</key><data>` + base64.StdEncoding.EncodeToString(ca.Raw) + `</data></dict>` + list.String() + `
+<dict><key>PayloadType</key><string>com.apple.security.root</string><key>PayloadIdentifier</key><string>ac.accountor.traverse.iphone.ca.` + id("c") + `</string><key>PayloadUUID</key><string>` + id("c") + `</string><key>PayloadVersion</key><integer>1</integer><key>PayloadDisplayName</key><string>` + name + ` VPN</string><key>PayloadContent</key><data>` + base64.StdEncoding.EncodeToString(ca.Raw) + `</data></dict>` + list.String() + more + `
 </array></dict></plist>
 `), true
 }

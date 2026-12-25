@@ -12,7 +12,7 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 
 .wrap{max-width:540px;margin:auto;padding:max(18px,env(safe-area-inset-top)) 18px calc(48px + env(safe-area-inset-bottom));display:grid;gap:30px}
 header{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px}
-.brand{display:flex;align-items:center;gap:9px;font-size:18px;font-weight:640;letter-spacing:-.03em;min-width:0}.brand svg{width:22px;height:22px;fill:var(--blue);flex:none}
+.brand{display:flex;align-items:center;gap:9px;font-size:18px;font-weight:640;letter-spacing:-.03em;min-width:0}.brand svg{width:22px;height:22px;fill:var(--blue);flex:none}.brand svg.i{fill:none;margin-inline-end:-4px}
 .lang{min-height:44px;padding:0 4px;color:var(--mute);font-weight:520}
 
 /* the plan */
