@@ -211,7 +211,7 @@ function App() {
       {bridge.free && <p class="mute small" style="padding:0 6px">{t("This free version covers its own browser. Apple allows a VPN for the whole phone only with a paid account.")}</p>}
       <p class="mute small" style="padding:0 6px">{t("Version")} <span class="ltr">{__VERSION__}</span><br />{t("Icons")}: <span class="ltr">Solar, 480 Design (CC BY 4.0)</span></p>
       {["win32", "darwin"].includes(bridge.platform) && !opt.whole && <p class="mute small" style="padding:0 6px">{t("On this computer Traverse covers browsers and apps that follow the system proxy.")}</p>}</div></div>
-    <div class={cls(3)}><Speed on={page === 3} label={() => (st === "on" && !bridge.free ? t("Through {0}", country(real)) : t("Without VPN"))} before={() => bridge.testRoute(st === "on")} after={() => bridge.testRoute(false)} /></div>
+    <div class={cls(3)}><Speed on={page === 3} label={() => (st === "on" && !bridge.free ? t("Through {0}", placeName(real)) : t("Without VPN"))} before={() => bridge.testRoute(st === "on")} after={() => bridge.testRoute(false)} /></div>
   </div><Tabs list={TABS} on={page} set={setP} /></div>
   <ConnSheet open={sheet === "conn"} close={closeSheet} o={opt} set={option} /><DnsSheet open={sheet === "dns"} close={closeSheet} o={opt} set={option} /><AppsSheet open={sheet === "apps"} close={closeSheet} o={opt} set={option} />
   <ProtoSheet open={sheet === "proto"} close={closeSheet} all={all} at={cur} proto={proto} pick={(k) => { closeSheet(); setProto(k); }} again={bridge.platform === "darwin" ? (s) => { closeSheet(); bridge.ikev2.install(s, all.filter((x) => x.native === "ikev2")).catch((e) => toast(e.message, 1)); } : null} busy={upd} refresh={sub.url ? () => update() : null} />
