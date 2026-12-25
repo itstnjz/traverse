@@ -346,6 +346,16 @@ func (a *App) subURL(u *User) string {
 	return ""
 }
 
+// subHeaders tell apps about the plan.
+func (a *App) subHeaders(u *User) map[string]string {
+	s := a.st.Settings()
+	info := fmt.Sprintf("upload=0; download=%d; total=%d", u.Used, u.Quota)
+	if u.ExpiresAt > 0 {
+		info += fmt.Sprintf("; expire=%d", u.ExpiresAt)
+	}
+	return map[string]string{"Subscription-Userinfo": info, "Profile-Update-Interval": strconv.Itoa(s.SubHours), "Profile-Title": "base64:" + base64.StdEncoding.EncodeToString([]byte(render(s.SubName, s, u, nil, "")))}
+}
+
 func (a *App) serveSub(w http.ResponseWriter, r *http.Request) {
 	token, file, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/s/"), "/")
 	u, err := a.st.UserByToken(token)
@@ -358,7 +368,11 @@ func (a *App) serveSub(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if name, ok := strings.CutPrefix(file, "page/"); ok {
-		subAsset(w, name)
+		if name == "kalameh.ttf" {
+			a.font(w, r)
+			return
+		}
+		subAsset(w, r, name)
 		return
 	}
 	if a.serveHome(w, r, u, file) {
@@ -399,13 +413,9 @@ func (a *App) serveSub(w http.ResponseWriter, r *http.Request) {
 		a.subPage(w, r, u, l)
 		return
 	}
-	info := fmt.Sprintf("upload=0; download=%d; total=%d", u.Used, u.Quota)
-	if u.ExpiresAt > 0 {
-		info += fmt.Sprintf("; expire=%d", u.ExpiresAt)
+	for k, v := range a.subHeaders(u) {
+		h.Set(k, v)
 	}
-	h.Set("Subscription-Userinfo", info)
-	h.Set("Profile-Update-Interval", strconv.Itoa(s.SubHours))
-	h.Set("Profile-Title", "base64:"+base64.StdEncoding.EncodeToString([]byte(render(s.SubName, s, u, nil, ""))))
 	a.moved(h, r, u)
 	app := strings.HasPrefix(ua, "traverse/2")
 	if app {
@@ -476,7 +486,7 @@ var userTpl = template.Must(template.New("u").Parse(userHTML))
 var pageAsset = regexp.MustCompile(`^(icon\.png|onest\.woff2|vazir\.woff2|earth\.webp|flags/[A-Z]{2}\.svg)$`)
 
 // subAsset serves the fonts and flags of the customer page, from under the customer's own link.
-func subAsset(w http.ResponseWriter, name string) {
+func subAsset(w http.ResponseWriter, r *http.Request, name string) {
 	b, err := distFS.ReadFile("web/dist/assets/" + name)
 	if name == "icon.png" {
 		b, err = homeIcon, nil
@@ -485,19 +495,38 @@ func subAsset(w http.ResponseWriter, name string) {
 		notFound(w)
 		return
 	}
-	ct := "font/woff2"
-	switch path.Ext(name) {
-	case ".svg":
-		ct = "image/svg+xml"
-	case ".png":
-		ct = "image/png"
-	case ".webp":
-		ct = "image/webp"
-	}
-	w.Header().Set("Content-Type", ct)
 	w.Header().Set("Cache-Control", "max-age=604800")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
+	sendAsset(w, r, name, b)
+}
+
+var assetType = map[string]string{".woff2": "font/woff2", ".ttf": "font/ttf", ".svg": "image/svg+xml", ".png": "image/png", ".webp": "image/webp", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8"}
+
+// sendAsset sends a file, compressed when that makes it smaller.
+func sendAsset(w http.ResponseWriter, r *http.Request, name string, b []byte) {
+	h, x := w.Header(), path.Ext(name)
+	h.Set("Content-Type", assetType[x])
+	h.Set("X-Content-Type-Options", "nosniff")
+	if (x == ".js" || x == ".css" || x == ".svg" || x == ".ttf") && strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+		h.Set("Content-Encoding", "gzip")
+		h.Set("Vary", "Accept-Encoding")
+		z := gzip.NewWriter(w)
+		defer z.Close()
+		z.Write(b)
+		return
+	}
 	w.Write(b)
+}
+
+// font sends the typeface that the apps use for Persian. It is licensed, so it is not among this program's files: it is
+// taken from the Traverse app that this panel hands out. Without it the pages use Vazirmatn.
+func (a *App) font(w http.ResponseWriter, r *http.Request) {
+	b := a.apps.font()
+	if b == nil {
+		notFound(w)
+		return
+	}
+	w.Header().Set("Cache-Control", "max-age=604800")
+	sendAsset(w, r, "kalameh.ttf", b)
 }
 
 func (a *App) subPage(w http.ResponseWriter, r *http.Request, u *User, l []Endpoint) {

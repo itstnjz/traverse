@@ -15,6 +15,7 @@ import { Start } from "./start.jsx";
 import { ways, seek, adopt } from "./home.js";
 import { LinkCard, UsageCard, UsageSheet } from "./stats.jsx";
 import { count, restart } from "./usage.js";
+import { GuideSheet } from "./clip-guide.jsx";
 import { DetailsSheet, readTrace, GeoSheet, geoPoint, UpdateBar, UpdateSheet, updateSources, updateLine, newer } from "./extras.jsx";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const clock = (s) => [Math.floor(s / 3600), Math.floor(s / 60) % 60, s % 60].map((x) => N(x).padStart(2, N(0))).join(":");
@@ -29,7 +30,7 @@ async function fetchSub(old, vpn) {
   const [{ s, h }, way] = await seek(ways(old, vpn), ask);
   return { ...s, ...adopt(old, way, h), at: Date.now() };
 }
-const routeName = (d) => (!d ? "" : d.route === "ikev2" ? "IKEv2" : d.route === "cdn" ? "Cloudflare" : t(d.bridge ? "Bridge, port {0}" : d.route === "udp" ? "UDP, port {0}" : "Direct, port {0}", d.port));
+const routeName = (d) => (!d ? "" : d.route === "ikev2" || d.native === "ikev2" ? "IKEv2" : d.route === "cdn" ? "Cloudflare" : t(d.bridge ? "Bridge, port {0}" : d.route === "udp" ? "UDP, port {0}" : "Direct, port {0}", d.port));
 
 function Home({ cls, to, from, st, seek, stat, since, err, toggle, shown, link, top, children }) {
   const cv = useRef(), pw = useRef(), globe = useRef(), tag = useRef(), [, tick] = useState(0);
@@ -52,10 +53,11 @@ const TABS = [["globe", "Locations"], ["home", "Home"], ["gear", "Settings"], ["
 
 function App() {
   const [sub, setSub] = useState(load("sub", null)), [page, setP] = useState(HOME), [sel, setSel] = useState(() => { const o = oldChoice(load("sel", "auto")); if (o) { save("sel", o.sel); save("proto", o.proto); } return load("sel", "auto"); }), [want, setWant] = useState(load("proto", "auto")), [st, setSt] = useState("off"), [seek, setSeek] = useState(0), [err, setErr] = useState(""), [since, setSince] = useState(0), [stat, setStat] = useState({ up: 0, down: 0, best: -1 }), [pings, setPings] = useState({}), [busy, setBusy] = useState(false), [opt, setOpt] = useState({ ...DEFAULTS, ...load("opt", {}) }), [sheet, setSheet] = useState(""), changed = useRef(false), nat = useRef(null), [msg, setMsg] = useState(null), [ask, setAsk] = useState(""), [, force] = useState(0), [upd, setUpd] = useState(false);
-  const run = useRef(0), used = useRef([]), prev = useRef(null), S = useRef({}); S.current = { st, page, ask, sheet }; const closeRef = useRef();
+  const run = useRef(0), used = useRef([]), prev = useRef(null), S = useRef({}); S.current = { ...S.current, st, page, ask, sheet }; const closeRef = useRef();
   document.documentElement.lang = lang; document.documentElement.dir = lang === "fa" ? "rtl" : "ltr";
   const toast = (m, bad, ms = 3600) => { const k = Math.random(); setMsg({ m, bad, k }); setTimeout(() => setMsg((x) => (x?.k === k ? null : x)), ms); };
   const all = sub ? [...sub.servers, ...(sub.mine || []).map(parseLink).filter(Boolean)] : [], gs = groups(all), cur = sel === "auto" || inPlace(all, sel).length ? sel : inPlace(all, countryIn(sel)).length ? countryIn(sel) : "auto", code = countryIn(cur), proto = choice(all, cur, want).proto;
+  S.current.all = all;
   const put = (s) => { setSub(s); save("sub", s); };
   const test = useCallback(async (s = sub) => {
     if (!s) return; setBusy(true); s = { servers: [...s.servers, ...(s.mine || []).map(parseLink).filter(Boolean)].filter((x) => !x.native) };
@@ -72,7 +74,7 @@ function App() {
   useEffect(() => onTheme((d, m, page) => { bridge.theme?.(d, m, page); force(Math.random()); }), []);
   useEffect(() => {
     if (!sub) return; test(); if (sub.url) update(true); // new servers and protocols from the panel appear at once
-    bridge.status().then((x) => { if (!x.running && load("opt", {}).auto) return S.current.connect(); if (x.running) { used.current = load("used", []); setSince(x.since || Date.now()); setSt("on"); } });
+    bridge.status().then((x) => { if (x.native) return adoptNative(x.native); if (!x.running && load("opt", {}).auto) return S.current.connect(); if (x.running) { used.current = load("used", []); setSince(x.since || Date.now()); setSt("on"); } });
     bridge.onNative?.((m) => { const s = { approve: "Install the Traverse VPN profile in System Settings. This is needed once.", switch: "Switch on Traverse in the VPN list. This app notices by itself.", switchoff: "Switch off Traverse in the VPN list", helper: "Allow Traverse once, to protect the whole computer" }[m]; if (s) toast(t(s), 0, 9000); });
     bridge.onChange((x) => { if (!x.running && x.error && S.current.st === "on") { warn("drop"); return S.current.connect(undefined, undefined, true); } if (!x.running && S.current.st === "on") { warn("end"); setSt(x.error ? "error" : "off"); setErr(""); } });
     bridge.back(() => { S.current.sheet ? closeRef.current() : S.current.ask ? setAsk("") : S.current.page !== HOME ? setP(HOME) : bridge.exit(); });
@@ -108,8 +110,28 @@ function App() {
   const warned = useRef(""), warnAt = useRef(0), warn = (k, own) => { if (load("opt", {}).alert === false || !bridge.alert || (bridge.platform === "android" && !own) || warned.current === k) return; warned.current = k; warnAt.current = Date.now(); const w = alerts(); bridge.alert({ title: w[k], body: w[k + "2"] })?.catch?.(() => {}); };
   useEffect(() => { if ((st === "on" || st === "off") && warned.current) { const k = warned.current; warned.current = ""; if (st === "on" || k !== "end") setTimeout(() => warned.current || bridge.alert?.(null)?.catch?.(() => {}), st === "on" ? Math.max(0, 7000 - Date.now() + warnAt.current) : 0); } }, [st]);
   useEffect(() => { let i = 0; const f = () => { clearTimeout(i); i = setTimeout(() => navigator.onLine === false && S.current.st === "on" && warn("net"), 4000); }, g = () => { clearTimeout(i); if (warned.current === "net") { warned.current = ""; bridge.alert?.(null)?.catch?.(() => {}); } }; addEventListener("offline", f); addEventListener("online", g); return () => { removeEventListener("offline", f); removeEventListener("online", g); }; }, []);
-  const stopNative = async () => { if (nat.current) { nat.current = null; await bridge.ikev2?.stop().catch(() => {}); } };
-  const disconnect = async () => { run.current++; setSt("off"); setStat({ up: 0, down: 0, best: -1 }); await stopNative(); await bridge.stop(); };
+  const stopNative = async () => { if (nat.current) { nat.current = null; await bridge.ikev2?.stop().catch((e) => { if (bridge.clip) throw e; }); } };
+  const disconnect = async () => { wish.current = ""; const was = nat.current, id = ++run.current; setSt("off"); setStat({ up: 0, down: 0, best: -1 }); try { await stopNative(); } catch (e) { if (e.code === "STILL" && run.current === id) { adoptNative({ ...was, since }); setGuide("still"); } } await bridge.stop(); };
+  // On the Home Screen the iPhone's Settings decide which location is used, and the VPN can also be switched there. So the app
+  // follows: it takes over whatever is connected, and says how to reach the location that was asked for.
+  const [guide, setGuide] = useState(""), wish = useRef("");
+  const atOf = (s) => [s.country, s.city].filter((x) => x && x !== "??").join("/"), known = (s) => S.current.all.find((x) => x.native === "ikev2" && x.host === s.host) || { native: "ikev2", kind: "IKEv2", port: 500, ...s };
+  const adoptNative = (x) => {
+    const s = known(x), at = atOf(s); restart(false); nat.current = s; used.current = [{ c: s.country || "??", city: s.city, route: "ikev2", port: 500, kind: "IKEv2", host: s.host }]; prev.current = null; save("last", at);
+    setStat({ up: 0, down: 0, best: 0 }); setSince(x.since || Date.now()); setErr(""); setSt("on"); if (load("sel", "auto") !== "auto" && inPlace(S.current.all, at).length) { setSel(at); save("sel", at); }
+  };
+  useEffect(() => {
+    if (!bridge.clip || !sub) return; let busy = false, came = false; // came: back from Settings, and not answered yet
+    const f = async () => {
+      if (document.hidden || busy || S.current.st === "connecting") return; const back = came; busy = true; const id = run.current;
+      try { const s = await bridge.clip.now(); if (run.current !== id || S.current.st === "connecting") return; came = false;
+        if (back && s && wish.current && atOf(known(s)) !== wish.current) { nat.current = null; setSt("connecting"); try { await bridge.ikev2.stop(); } catch {} return S.current.connect(); }
+        if (s && (S.current.st !== "on" || nat.current?.host !== s.host)) { adoptNative(s); if (wish.current && atOf(known(s)) === wish.current) { wish.current = ""; setGuide(""); } }
+        else if (!s && S.current.st === "on") { nat.current = null; setSt("off"); setStat({ up: 0, down: 0, best: -1 }); }
+        if (!s && back && wish.current) { setGuide(""); S.current.connect(); }
+      } catch {} finally { busy = false; }
+    }, i = setInterval(() => (S.current.st !== "on" || came) && f(), 2500), v = () => { if (!document.hidden) { came = true; f(); } }; document.addEventListener("visibilitychange", v); return () => { clearInterval(i); document.removeEventListener("visibilitychange", v); };
+  }, [!!sub]);
   /** IKEv2 runs in the device's own VPN; OpenVPN opens in the OpenVPN app. */
   const connectNative = async (s) => {
     if (s.native === "openvpn") return setOvpn(s);
@@ -117,15 +139,17 @@ function App() {
     if (!bridge.ikev2) return toast(t("IKEv2 is not available on this device"), 1);
     const id = ++run.current, live = () => run.current === id; setSt("connecting"); setSeek(1); setErr(""); setStat({ up: 0, down: 0, best: -1 });
     try {
-      await bridge.stop().catch(() => {}); await bridge.ikev2.start(s, all.filter((x) => x.native === "ikev2")); if (!live()) return;
+      await bridge.stop().catch(() => {}); if (bridge.clip?.dead()) throw new Error({ limited: "Your data is used up", expired: "Your plan has ended", paused: "Paused for a few minutes: too many devices" }[bridge.clip.dead()] || "This plan is turned off");
+      const got = await bridge.ikev2.start(s, all.filter((x) => x.native === "ikev2")); if (!live()) return;
+      if (bridge.clip) { const to = wish.current || cur; wish.current = ""; setGuide(""); adoptNative(got); if (to !== "auto" && atOf(known(got)) !== to.split("|")[0] && !(to.length === 2 && got.country === to)) { wish.current = placeOf(to); setGuide("move"); } return; }
       restart(false); nat.current = s; used.current = [{ c: s.country || "??", city: s.city, route: "ikev2", port: 500, kind: "IKEv2", host: s.host }]; save("used", []);
       setStat({ up: 0, down: 0, best: 0 }); setSince(Date.now()); setSt("on"); navigator.vibrate?.(18);
-    } catch (e) { if (live()) { setErr(t(e.message)); setSt("error"); } }
+    } catch (e) { if (live()) { setErr(t(e.message)); setSt("error"); if (e.code === "TICK") setGuide("tick"); } }
   };
   /** Goes through sets of doors until one carries a real request. After a drop it keeps looking until told to stop. */
   const connect = async (to = cur, o = { ...DEFAULTS, ...load("opt", {}) }, lost = false, wish = want) => {
     const { list: base, proto: kind } = choice(all, to, wish), xr = base.filter((s) => !s.native), ms = (s) => { const c = s.country || "??", v = pings[s.city ? c + "/" + s.city : c] ?? pings[c]; return v > 0 ? v : 9e5; };
-    if (!xr.length && base.length) return connectNative([...base].sort((a, b) => ms(a) - ms(b))[0]);
+    if (!xr.length && (base.length || bridge.clip)) return connectNative([...base].sort((a, b) => ms(a) - ms(b))[0] || { native: "ikev2" });
     const id = ++run.current, live = () => run.current === id; setSt("connecting"); await stopNative(); if (!live()) return; setSeek(lost ? 2 : 1); setErr(""); setStat({ up: 0, down: 0, best: -1 }); prev.current = null;
     const servers = preferRoute(xr, o.route), any = o.route !== "auto" && servers.some((s, i) => s !== xr[i]), title = placeName(to) + (kind === "auto" ? "" : " · " + kind);
     let geo = o.ads || o.bypass, why = "";
@@ -176,7 +200,7 @@ function App() {
     const told = (m, n, p) => { count(m.up, m.down); if (p) { const s = (n - p.n) / 1000; setStat({ up: (Math.max(0, m.up - p.up) * 8) / s / 1e6, down: (Math.max(0, m.down - p.down) * 8) / s / 1e6, best: m.best, ms: m.delays[m.best] || 0, tu: m.up, td: m.down, seen: true }); } prev.current = { ...m, n }; };
     const flow = async () => { const m = await metrics(); if (m && !off) told({ ...m, best: 0, delays: [Math.max(0, m.delays[0] || 0)] }, performance.now(), prev.current); }; // the system's own count for its VPN
     if (nat.current) { prev.current = null; // the device's own VPN: only watch whether it is still up
-      (async () => { let miss = 0; while (!off) { for (let i = 0; i < 3 && !off; i++) { await sleep(1000); if (bridge.ikev2.speed && !off) await flow(); } if (off) return; miss = (await bridge.ikev2.status().catch(() => true)) ? 0 : miss + 1; if (miss >= 2 && !off) { warn("end", true); await stopNative(); setErr(t("IKEv2 stopped working, so it was switched off to give your internet back. Choose another protocol.")); setSt("error"); return; } } })();
+      (async () => { let miss = 0; while (!off) { for (let i = 0; i < 3 && !off; i++) { await sleep(1000); if (bridge.clip && document.hidden) continue; if (bridge.clip) await bridge.ikev2.status().catch(() => {}); if (bridge.ikev2.speed && !off) await flow(); } if (off) return; miss = (await bridge.ikev2.status().catch(() => true)) ? 0 : miss + 1; if (miss >= 2 && !off && bridge.clip) { nat.current = null; setSt("off"); setStat({ up: 0, down: 0, best: -1 }); return; } if (miss >= 2 && !off) { warn("end", true); await stopNative(); setErr(t("IKEv2 stopped working, so it was switched off to give your internet back. Choose another protocol.")); setSt("error"); return; } } })();
       return () => { off = true; };
     }
     (async () => { while (!off) { { const m = await metrics(), n = performance.now(), p = prev.current; if (m && !off) {
@@ -187,7 +211,12 @@ function App() {
   }, [st]);
   S.current.connect = connect;
   S.current.act = (a) => { if (a === "toggle") st === "on" || st === "connecting" ? disconnect() : connect(); else if (a === "settings" || a === "home") { setSheet(""); setP(a === "home" ? HOME : 2); } };
-  const choose = (c) => { setSel(c); save("sel", c); setP(HOME); if (want !== "auto" && choice(all, c, want).proto === "auto") toast(t("{0} is not available in {1}, so Automatic is used there.", want, placeName(c))); if (c !== cur && (st === "on" || st === "connecting")) connect(c); };
+  const choose = (c) => { if (bridge.clip) return pickHere(c); chooseAny(c); };
+  /** On the Home Screen: a location that the iPhone is not set to needs its Settings, so that comes first. */
+  const pickHere = (c) => { const last = st === "on" ? here : load("last", ""), same = c === "auto" || !last || c.split("|")[0] === last || (c.length === 2 && last.startsWith(c)); setP(HOME); if (c === "auto" || same) { setSel(c); save("sel", c); wish.current = ""; if (st === "off" || st === "error") connect(c); return; } wish.current = placeOf(c); setGuide("move"); };
+  /** A country stands for its first city, since the iPhone lists each location by its own name. */
+  const placeOf = (c) => atOf(inPlace(all, c)[0] || {}) || c.split("|")[0];
+  const chooseAny = (c) => { setSel(c); save("sel", c); setP(HOME); if (want !== "auto" && choice(all, c, want).proto === "auto") toast(t("{0} is not available in {1}, so Automatic is used there.", want, placeName(c))); if (c !== cur && (st === "on" || st === "connecting")) connect(c); };
   const setProto = (k) => { const was = proto; setWant(k); save("proto", k); if (k !== was && (st === "on" || st === "connecting")) connect(cur, opt, false, k); };
   const option = (k) => (v) => { setOpt((p) => { const o = { ...p, [k]: v }; save("opt", o); return o; }); changed.current = true; }, again = () => force(Math.random());
   // Settings take effect at once: when a sheet closes after a change, a live connection is rebuilt with them.
@@ -200,10 +229,11 @@ function App() {
     <Places cls={cls(0)} {...P} busy={busy || upd} test={() => { test(); update(true); }} />
     <Home cls={cls(HOME)} to={target} from={mine} {...{ st, seek, stat, since, err }} shown={page === HOME} top={newer(up) && up.state !== "loading" && later !== up.version && <UpdateBar u={up} go={() => setSheet("update")} later={() => setLater(up.version)} />} link={bridge.myIp && <LinkCard st={st} ip={ip} proto={nat.current ? "IKEv2" : hop?.kind || ""} route={routeName(hop)} ms={stat.ms || 0} fake={spot} tap={() => setSheet("details")} />} toggle={() => (st === "on" || st === "connecting" ? disconnect() : connect())}><div class="chips"><button class="proto" onClick={() => setSheet("proto")}><span class="mute">{t("Protocol")}</span><b class={proto === "auto" ? "" : "ltr"}>{proto === "auto" ? t("Automatic") : proto}</b><I n="next" c={lang === "fa" ? "flip" : ""} /></button>{!!bridge.race && <button class={"proto turbo" + (opt.turbo ? " on" : "")} aria-pressed={!!opt.turbo} onClick={() => { const o = { ...opt, turbo: !opt.turbo }; setOpt(o); save("opt", o); toast(t(o.turbo ? "Turbo is on: routes are chosen by measured speed" : "Turbo is off")); if (st === "on") connect(cur, o); }}><I n="fast" />Turbo</button>}</div>{bridge.free && <div class="browse"><button class={"btn" + (st === "on" ? "" : " soft")} disabled={st !== "on"} onClick={() => bridge.browse().catch((e) => toast(e.message, 1))}>{t("Open the browser")}</button></div>}<PlaceField cur={cur} real={route?.c && route.c !== "??" ? route.c : ""} ms={cur === "auto" ? 0 : pings[cur] || pings[code]} open={() => setSheet("places")} /><UsageCard sub={sub} st={st} stat={stat} live={st === "on" && (!nat.current || !!stat.seen)} open={() => setSheet("usage")} /></Home>
     <div class={cls(2)}><header class="top"><div><h1>{t("Settings")}</h1><p class="sub">{sub.title || (sub.url ? t("Subscription") : t("Your own configs"))}</p></div>{sub.url && <button class={"ib" + (upd ? " busy" : "")} aria-label={t("Update now")} onClick={() => update()}><I n="refresh" /></button>}</header><div class="set">
-      {sub.url && <div class="card plan"><span class="small">{left === null ? t("No end date") : left < 0 ? t("Ended") : left === 0 ? t("Ends today") : left === 1 ? t("1 day left") : t("{0} days left", N(left))}</span><b>{sub.total ? t("{0} left", size(Math.max(0, sub.total - sub.used))) : t("{0} used", size(sub.used))}</b>{sub.total > 0 && <><div class="meter"><i style={{ transform: `scaleX(${page === 2 ? Math.max(0, 1 - sub.used / sub.total) : 0})` }} /></div><span class="small">{t("{0} of {1} used", size(sub.used), size(sub.total))}</span></>}<div class="two"><button onClick={() => setAsk("replace")}>{t("Replace link")}</button><button onClick={() => setAsk("remove")}>{t("Remove")}</button></div></div>}
-      <div class="card rows"><Row i="bolt" a={t("Connection")} b={summary.conn(opt)} go={() => setSheet("conn")} /><Row i="dns" a="DNS" b={summary.dns(opt)} go={() => setSheet("dns")} /><Row i="web" a={t("Websites")} b={summary.sites(opt)} go={() => setSheet("sites")} />{bridge.apps && <Row i="grid" a={t("Apps")} b={summary.apps(opt)} go={() => setSheet("apps")} />}{bridge.geo && <Row i="pin" a={t("Fake location")} b={bridge.geo.set ? (!geo.on ? t("Off") : geo.at === "vpn" ? t("Same as my VPN location") : placeName(geo.at)) : t("For websites that ask where you are")} go={() => setSheet("geo")} />}{bridge.update && <Row i="get" a={t("App updates")} b={updateLine(up) || t("Version") + " " + __VERSION__} go={() => setSheet("update")} />}</div>
+      {sub.url && <div class="card plan"><span class="small">{left === null ? t("No end date") : left < 0 ? t("Ended") : left === 0 ? t("Ends today") : left === 1 ? t("1 day left") : t("{0} days left", N(left))}</span><b>{sub.total ? t("{0} left", size(Math.max(0, sub.total - sub.used))) : t("{0} used", size(sub.used))}</b>{sub.total > 0 && <><div class="meter"><i style={{ transform: `scaleX(${page === 2 ? Math.max(0, 1 - sub.used / sub.total) : 0})` }} /></div><span class="small">{t("{0} of {1} used", size(sub.used), size(sub.total))}</span></>}{!bridge.clip && <div class="two"><button onClick={() => setAsk("replace")}>{t("Replace link")}</button><button onClick={() => setAsk("remove")}>{t("Remove")}</button></div>}</div>}
+      {bridge.clip ? <div class="card rows"><Row i="pin" a={t("Location")} b={placeName(here || cur)} go={() => setSheet("places")} /><Row i="fast" a={t("Use a shortcut instead")} b={bridge.clip.shortcut() ? t("On") : t("If the button doesn't start the VPN")} go={() => setGuide("short")} /><Row i="grid" a={t("Your plan and other devices")} b={t("Your link, and the apps for Android, Windows and Mac")} go={() => bridge.clip.safari()} /></div>
+      : <><div class="card rows"><Row i="bolt" a={t("Connection")} b={summary.conn(opt)} go={() => setSheet("conn")} /><Row i="dns" a="DNS" b={summary.dns(opt)} go={() => setSheet("dns")} /><Row i="web" a={t("Websites")} b={summary.sites(opt)} go={() => setSheet("sites")} />{bridge.apps && <Row i="grid" a={t("Apps")} b={summary.apps(opt)} go={() => setSheet("apps")} />}{bridge.geo && <Row i="pin" a={t("Fake location")} b={bridge.geo.set ? (!geo.on ? t("Off") : geo.at === "vpn" ? t("Same as my VPN location") : placeName(geo.at)) : t("For websites that ask where you are")} go={() => setSheet("geo")} />}{bridge.update && <Row i="get" a={t("App updates")} b={updateLine(up) || t("Version") + " " + __VERSION__} go={() => setSheet("update")} />}</div>
       <Mine list={sub.mine || []} set={putMine} toast={toast} />
-      {!sub.url && <button class="btn soft" onClick={() => setAsk("remove")}>{t("Remove all and start again")}</button>}
+      {!sub.url && <button class="btn soft" onClick={() => setAsk("remove")}>{t("Remove all and start again")}</button>}</>}
       {(bridge.note || bridge.alert) && <div class="card list">{bridge.alert && <Toggle i="alert" v={opt.alert !== false} set={(v) => { const o = { ...opt, alert: v }; setOpt(o); save("opt", o); }} a={t("Tell me when the connection is interrupted")} b={t("A notification when the VPN drops or your internet is gone")} />}{bridge.note && <Toggle i="bell" v={opt.note !== false} set={(v) => { const o = { ...opt, note: v }; setOpt(o); save("opt", o); }} a={t("Show in notifications")} b={t("Location, IP address, speed and a disconnect button while you are connected")} />}</div>}
       <div class="card rows"><LooksRow mode={mode} pick={pick} dark={isDark()} go={() => setSheet("looks")} /></div>
       <div class="card pair"><span class="grow b">{t("Language")}</span><LangSeg set={(l) => { setLang(l); again(); }} /></div>
@@ -223,6 +253,7 @@ function App() {
   {bridge.geo && <GeoSheet open={sheet === "geo"} close={closeSheet} geo={geo} set={setGeo} now={here} toast={toast} />}
   {bridge.update && <UpdateSheet open={sheet === "update"} close={closeSheet} u={up} check={checkUp} on={st === "on"} toast={toast} />}
   <DataSheet open={sheet === "data"} close={closeSheet} />
+  {bridge.clip && <GuideSheet kind={guide} close={() => setGuide("")} to={wish.current || placeOf(cur)} from={here} set={(v) => (v === "short" ? setGuide("short") : (bridge.clip.setShortcut(v), again()))} />}
   <OvpnSheet s={ovpn} close={() => setOvpn(null)} toast={toast} />
   <Sheet open={!!ask} close={() => setAsk("")} title={ask === "replace" ? t("Replace link") : t("Remove this subscription?")}><p class="mute" style="margin-bottom:20px">{t("You will need a subscription link to connect again.")}</p><div class="duo"><button class="btn soft" onClick={() => setAsk("")}>{t("Cancel")}</button><button class={"btn" + (ask === "replace" ? "" : " red")} onClick={async () => { setAsk(""); if (st !== "off") await disconnect(); setPings({}); setP(HOME); put(null); }}>{ask === "replace" ? t("Continue") : t("Remove")}</button></div></Sheet>
   {msg && <div class={"toast" + (msg.bad ? " bad" : "")} key={msg.k} role="status">{msg.m}</div>}</>;

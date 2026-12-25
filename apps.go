@@ -1,6 +1,7 @@
 package main
 
 import (
+	"archive/zip"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -44,6 +45,10 @@ type appStore struct {
 	at    int64
 	err   string
 	fresh func(version string) // called when a newer release is ready for users
+
+	fontMu sync.Mutex
+	fontOf string // the release that fontB came from
+	fontB  []byte
 }
 
 var appNameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,60}$`)
@@ -69,6 +74,38 @@ func parseRelease(b []byte) (*appRelease, error) {
 		}
 	}
 	return r, nil
+}
+
+// font reads the Persian typeface out of the Android app, once for each release.
+func (s *appStore) font() []byte {
+	s.mu.RLock()
+	r := s.rel
+	s.mu.RUnlock()
+	if r == nil {
+		return nil
+	}
+	f, ok := r.Files["android"]
+	if !ok || !s.have(f) {
+		return nil
+	}
+	s.fontMu.Lock()
+	defer s.fontMu.Unlock()
+	if s.fontOf == f.SHA256 {
+		return s.fontB
+	}
+	z, err := zip.OpenReader(s.path(f))
+	if err != nil {
+		return nil
+	}
+	defer z.Close()
+	s.fontOf, s.fontB = f.SHA256, nil
+	if x, err := z.Open("assets/public/kalameh-400.ttf"); err == nil {
+		if b, err := io.ReadAll(io.LimitReader(x, 4<<20)); err == nil && len(b) > 0 {
+			s.fontB = b
+		}
+		x.Close()
+	}
+	return s.fontB
 }
 
 func (s *appStore) path(f appFile) string { return filepath.Join(s.dir, f.SHA256[:16]+"-"+f.Name) }

@@ -15,3 +15,9 @@ npx esbuild page/page.css --minify --outfile=dist/page.css
 cp page/earth.webp dist/assets/earth.webp
 npx esbuild src/qr.js --bundle --minify --target=es2017 --outfile=dist/qr.js
 cp src/index.html dist/index.html
+# The app itself, for the iPhone's Home Screen (home.go). It has its own Preact, the version that the apps are built with.
+mkdir -p dist/home/flags dist/home/earth; cp dist/assets/onest.woff2 dist/assets/vazir.woff2 dist/home/; cp node_modules/country-flag-icons/1x1/??.svg dist/home/flags/; cp ../app/assets/earth/*.png dist/home/earth/
+V=$(node -p 'require("../app/package.json").version')
+npx esbuild ../app/src/clip.jsx --bundle --minify --target=es2020,safari15 --jsx-factory=h --jsx-fragment=Fragment --alias:preact=preact-app --alias:@capacitor/core=./src/no-capacitor.js "--define:__VERSION__=\"$V\"" --outfile=dist/home/app.js
+npx esbuild ../app/src/app.css --bundle --minify --target=safari15 "--external:*.woff2" --outfile=dist/home/app.css
+printf '%s' '@font-face{font-family:Kalameh;src:url(./kalameh-400.ttf) format("truetype");font-weight:400;font-display:swap;unicode-range:U+0600-06FF,U+0750-077F,U+200C-200E,U+2010-2011,U+FB50-FDFF,U+FE80-FEFC}' >> dist/home/app.css # sent by the panel, see font() in sub.go

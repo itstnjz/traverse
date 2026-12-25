@@ -405,7 +405,7 @@ func (g *Agent) adopt(n nodeState) error {
 }
 
 func (g *Agent) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.TLS == nil || r.Method != "POST" || !slices.Contains([]string{"/agent/sync", "/agent/probe", "/agent/vpn-off"}, r.URL.Path) ||
+	if r.TLS == nil || r.Method != "POST" || !slices.Contains([]string{"/agent/sync", "/agent/probe", "/agent/vpn-off", "/agent/vpn-use"}, r.URL.Path) ||
 		subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+g.conf.Join.Token)) != 1 {
 		notFound(w)
 		return
@@ -419,10 +419,14 @@ func (g *Agent) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		reply(w, 200, probeTargets(hosts))
 		return
 	}
-	if r.URL.Path == "/agent/vpn-off" {
+	if r.URL.Path == "/agent/vpn-off" || r.URL.Path == "/agent/vpn-use" {
 		var q vpnOff
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<12)).Decode(&q); err != nil {
 			http.Error(w, "bad request", 400)
+			return
+		}
+		if r.URL.Path == "/agent/vpn-use" {
+			reply(w, 200, g.xr.vpnUse(q))
 			return
 		}
 		reply(w, 200, g.xr.vpnOff(q))

@@ -514,6 +514,7 @@ type session struct {
 	key, login, kill string
 	in, out          int64
 	kind, ip, vip    string // the phone's address outside and inside the VPN
+	secs             int64  // how long it has been up
 }
 
 func (m *vpnMgr) sessions() (l []session) {
@@ -533,7 +534,7 @@ func (m *vpnMgr) sessions() (l []session) {
 			}
 			in, _ := strconv.ParseInt(f[5], 10, 64)
 			o, _ := strconv.ParseInt(f[6], 10, 64)
-			l = append(l, session{kind + "/" + f[10], f[1], "kill " + f[1], in, o, kind, "", ""})
+			l = append(l, session{kind + "/" + f[10], f[1], "kill " + f[1], in, o, kind, "", "", 0})
 		}
 	}
 	if c.has("ikev2") {
@@ -549,6 +550,7 @@ var (
 	eapRe   = regexp.MustCompile(`remote-eap-id=([^ }]+)`)
 	vipRe   = regexp.MustCompile(`remote-vips=\[([^ \]]+)`)
 	fromRe  = regexp.MustCompile(`remote-host=([^ }]+)`)
+	upRe    = regexp.MustCompile(` established=(\d+)`)
 	bytesRe = regexp.MustCompile(`bytes-in=(\d+) .*?bytes-out=(\d+)`)
 )
 
@@ -564,6 +566,9 @@ func parseSAs(out string) (l []session) {
 		}
 		if h := vipRe.FindStringSubmatch(chunk); h != nil {
 			s.vip = h[1]
+		}
+		if h := upRe.FindStringSubmatch(chunk); h != nil {
+			s.secs, _ = strconv.ParseInt(h[1], 10, 64)
 		}
 		for _, b := range bytesRe.FindAllStringSubmatch(chunk, -1) {
 			in, _ := strconv.ParseInt(b[1], 10, 64)

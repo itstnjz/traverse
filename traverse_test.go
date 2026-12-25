@@ -1,6 +1,7 @@
 package main
 
 import (
+	"archive/zip"
 	"bufio"
 	"bytes"
 	"compress/gzip"
@@ -827,11 +828,33 @@ func TestVPN(t *testing.T) {
 		return w
 	}
 	hp := call("GET", homeFile+"?l=fa", "5.5.5.5").Body.String()
-	if xml.Unmarshal([]byte(hp), new(any)) != nil || strings.Count(hp, "com.apple.webClip.managed") != 1 || !strings.Contains(hp, "/s/tok/home?l=fa<") || strings.Count(hp, "ConnectIfNeeded") != 1 || strings.Contains(string(ip), "OnDemand") || strings.Contains(string(ip), "webClip") {
+	if xml.Unmarshal([]byte(hp), new(any)) != nil || strings.Count(hp, "com.apple.webClip.managed") != 1 || !strings.Contains(hp, "/s/tok/home/?l=fa<") || strings.Count(hp, "ConnectIfNeeded") != 1 || strings.Contains(string(ip), "OnDemand") || strings.Contains(string(ip), "webClip") {
 		t.Fatal(hp)
 	}
-	if b := call("GET", "home", "5.5.5.5").Body.String(); !strings.Contains(b, "var D={") || strings.Contains(b, "ZgotmplZ") || call("GET", "home-sw.js", "5.5.5.5").Code != 200 || call("GET", "off", "5.5.5.5").Code != 405 {
+	if b := call("GET", "home/", "5.5.5.5").Body.String(); !strings.Contains(b, "var D={") || !strings.Contains(b, "ikev2://iphone:settings@9.9.9.9#") || strings.Contains(b, vpnPass(u)) || strings.Contains(b, "ZgotmplZ") || call("GET", "home-sw.js", "5.5.5.5").Code != 200 || call("GET", "off", "5.5.5.5").Code != 405 {
 		t.Fatal(b)
+	}
+	for p, want := range map[string]int{"home": 302, "home/app.js": 200, "home/app.css": 200, "home/earth/earth.png": 200, "home/flags/DE.svg": 200, "home/icon.png": 200, "home/sub": 200, "home/index.html": 404, "home/../qr.js": 404, "home/x.js": 404, "home/kalameh-400.ttf": 404, "page/kalameh.ttf": 404} {
+		if w := call("GET", p, "5.5.5.5"); w.Code != want {
+			t.Fatal(p, w.Code)
+		}
+	}
+	{ // the Persian typeface comes out of the Android app that is handed out here
+		var z bytes.Buffer
+		x := zip.NewWriter(&z)
+		f, _ := x.Create("assets/public/kalameh-400.ttf")
+		f.Write([]byte("the font"))
+		x.Close()
+		dir, k := t.TempDir(), appFile{Version: "9", Name: "Traverse.apk", Size: int64(z.Len()), SHA256: strings.Repeat("a", 64)}
+		was := a.apps
+		a.apps = &appStore{dir: dir, rel: &appRelease{Files: map[string]appFile{"android": k}}}
+		os.WriteFile(a.apps.path(k), z.Bytes(), 0o600)
+		for _, p := range []string{"home/kalameh-400.ttf", "page/kalameh.ttf"} {
+			if w := call("GET", p, "5.5.5.5"); w.Body.String() != "the font" || w.Header().Get("Content-Type") != "font/ttf" {
+				t.Fatal(p, w.Code)
+			}
+		}
+		a.apps = was
 	}
 	// Two phones on this server, one of them someone else's, and a location.
 	st.edit(func(d *Data) error {
@@ -842,7 +865,7 @@ func TestVPN(t *testing.T) {
 	was := sysRun
 	sysRun = func(n string, args ...string) (string, error) {
 		if slices.Contains(args, "--list-sas") {
-			return "list-sa event {traverse {uniqueid=7 version=2 state=ESTABLISHED remote-host=5.5.5.5 remote-port=4500 remote-id=x remote-eap-id=sara-m remote-vips=[10.66.128.1] child-sas {}}}\nlist-sa event {traverse {uniqueid=5 remote-host=5.5.5.5 remote-eap-id=sara-m remote-vips=[10.66.128.3] child-sas {}}}\nlist-sa event {traverse {uniqueid=8 remote-host=5.5.5.6 remote-eap-id=sara-m child-sas {}}}\nlist-sa event {traverse {uniqueid=9 remote-host=7.7.7.7 remote-eap-id=sara-m-2 child-sas {}}}", nil
+			return "list-sa event {traverse {uniqueid=7 version=2 state=ESTABLISHED established=65 remote-host=5.5.5.5 remote-port=4500 remote-id=x remote-eap-id=sara-m remote-vips=[10.66.128.1] child-sas {net-1 {bytes-in=300 packets-in=2 bytes-out=900 packets-out=3}}}}\nlist-sa event {traverse {uniqueid=5 remote-host=5.5.5.5 remote-eap-id=sara-m remote-vips=[10.66.128.3] child-sas {}}}\nlist-sa event {traverse {uniqueid=8 remote-host=5.5.5.6 remote-eap-id=sara-m child-sas {}}}\nlist-sa event {traverse {uniqueid=9 remote-host=7.7.7.7 remote-eap-id=sara-m-2 child-sas {}}}", nil
 		}
 		ended <- strings.Join(args, " ")
 		return "", nil
@@ -858,6 +881,9 @@ func TestVPN(t *testing.T) {
 		if b := call("GET", q, "5.5.5.5").Body.String(); !strings.Contains(b, want) {
 			t.Fatal(q, b)
 		}
+	}
+	if b := call("GET", "state?exit=9.9.9.9", "5.5.5.5").Body.String(); !strings.Contains(b, `"up":300`) || !strings.Contains(b, `"down":900`) || !strings.Contains(b, `"secs":65`) || !strings.Contains(b, `"addr":"9.9.9.9"`) {
+		t.Fatal(b)
 	}
 	if b := call("POST", "off?ip=7.7.7.7", "7.7.7.7").Body.String(); !strings.Contains(b, `"ended":0`) {
 		t.Fatal("ended someone else's session", b)
