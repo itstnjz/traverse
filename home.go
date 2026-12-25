@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"html/template"
 	"io"
 	"net"
@@ -59,13 +60,37 @@ func (a *App) homeProfile(u *User, lang, dev string) ([]byte, bool) {
 	if link == "" || e == nil {
 		return nil, false
 	}
-	if link += "/home/?d=" + dev; lang == "fa" || lang == "en" {
+	if link += "/home/?d=" + dev + "&v=" + a.profileVer(u); lang == "fa" || lang == "en" {
 		link += "&l=" + lang
 	}
 	id := strings.ToUpper(id2("iphoneclip" + u.UUID))
 	return a.appleProfile(u, homeRules, `
 <dict><key>PayloadType</key><string>com.apple.webClip.managed</string><key>PayloadIdentifier</key><string>ac.accountor.traverse.iphone.clip.`+id+`</string><key>PayloadUUID</key><string>`+id+`</string><key>PayloadVersion</key><integer>1</integer><key>PayloadDisplayName</key><string>Traverse</string><key>Label</key><string>Traverse</string><key>URL</key><string>`+xmlEsc(link)+`</string><key>FullScreen</key><true/><key>IsRemovable</key><true/><key>Precomposed</key><true/><key>IgnoreManifestScope</key><true/><key>Icon</key><data>`+base64.StdEncoding.EncodeToString(homeIcon)+`</data></dict>`, dev, e.ID)
 }
+
+// profileRev grows when the profile itself has to be installed anew on every iPhone, such as for another name or icon.
+const profileRev = 1
+
+// profileVer changes when an installed profile no longer fits: another server, certificate, login, name or address. The icon
+// opens the page with the one that it was made for, so the page notices.
+func (a *App) profileVer(u *User) string {
+	s, e := a.st.Settings(), a.entry(u)
+	if e == nil {
+		return ""
+	}
+	link := a.subURL(u)
+	if x, err := url.Parse(link); err == nil && strings.HasSuffix(x.Hostname(), ".trycloudflare.com") {
+		link = "" // changes by itself, and the page finds its way
+	}
+	return strconv.Itoa(profileRev) + "." + sha(strings.Join([]string{e.Addr, s.ServerName, s.VPNCA, vpnLogins(a.st.Users())[u.ID], vpnPass(u), link}, "|"))[:10]
+}
+
+// homeInfo describes the page's app: its version and what is new.
+var homeInfo = func() (m M) {
+	b, _ := distFS.ReadFile("web/dist/home/ver.json")
+	json.Unmarshal(b, &m)
+	return
+}()
 
 // serveHome answers the Home Screen page's own addresses, and reports whether file was one of them.
 func (a *App) serveHome(w http.ResponseWriter, r *http.Request, u *User, file string) bool {
@@ -76,7 +101,16 @@ func (a *App) serveHome(w http.ResponseWriter, r *http.Request, u *User, file st
 			notFound(w)
 			return true
 		}
-		dev := "iphone-" + randHex(5)
+		dev, known := devOf(r), false // an update keeps the phone's name, and with it the location and settings
+		_, phones := u.copyUse()
+		for _, p := range phones {
+			known = known || p.ID == dev
+		}
+		if known {
+			a.phones.quit(dev) // iOS ends the VPN while it takes the new profile
+		} else {
+			dev = "iphone-" + randHex(5)
+		}
 		b, ok := a.homeProfile(u, r.URL.Query().Get("l"), dev)
 		if !ok {
 			notFound(w)
@@ -105,7 +139,7 @@ func (a *App) serveHome(w http.ResponseWriter, r *http.Request, u *User, file st
 		h.Set("Cache-Control", "no-store")
 		h.Set("X-Robots-Tag", "noindex")
 		h.Set("Referrer-Policy", "no-referrer")
-		h.Set("Content-Security-Policy", "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://*.cloudflare.com https://*."+homeTrigger+"; worker-src 'self'; script-src 'self' 'nonce-"+nonce+"'; frame-ancestors 'none'")
+		h.Set("Content-Security-Policy", "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://*.cloudflare.com https://*."+homeTrigger+"; worker-src 'self'; manifest-src 'self'; script-src 'self' 'nonce-"+nonce+"'; frame-ancestors 'none'")
 		var out io.Writer = w
 		if strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
 			h.Set("Content-Encoding", "gzip")
@@ -113,8 +147,21 @@ func (a *App) serveHome(w http.ResponseWriter, r *http.Request, u *User, file st
 			defer z.Close()
 			out = z
 		}
-		homeTpl.Execute(out, M{"Nonce": nonce, "V": homeVer, "Data": M{
-			"server": a.st.Settings().ServerName, "ready": ok || !u.CanConnect(time.Now().Unix()), "trigger": homeTrigger, "at": time.Now().Unix(), "now": a.planState(u, clientIP(r)), "sub": a.homeSub(u, dev)}})
+		key := ""
+		if k, err := a.pushKey(); err == nil {
+			key = base64.RawURLEncoding.EncodeToString(k.PublicKey().Bytes())
+		}
+		homeTpl.Execute(out, M{"Nonce": nonce, "V": homeVer, "Q": template.URL(r.URL.RawQuery), "Data": M{
+			"server": a.st.Settings().ServerName, "ready": ok || !u.CanConnect(time.Now().Unix()), "trigger": homeTrigger, "at": time.Now().Unix(), "now": a.planState(u, clientIP(r)), "sub": a.homeSub(u, dev), "v": homeVer, "profile": a.profileVer(u), "push": key}})
+	case "home/ver":
+		h.Set("Cache-Control", "no-store")
+		reply(w, 200, M{"v": homeVer, "version": homeInfo["version"], "notes": homeInfo["notes"], "profile": a.profileVer(u)})
+	case "home/manifest.json":
+		h.Set("Content-Type", "application/manifest+json")
+		h.Set("Cache-Control", "no-cache")
+		b, _ := json.Marshal(M{"name": "Traverse", "short_name": "Traverse", "display": "standalone", "start_url": "./?" + r.URL.RawQuery, "scope": "./", "background_color": "#f5f9fe", "theme_color": "#f5f9fe",
+			"icons": []M{{"src": "icon.png", "type": "image/png", "sizes": "512x512"}}})
+		w.Write(b)
 	case "home/sub":
 		h.Set("Cache-Control", "no-store")
 		reply(w, 200, a.homeSub(u, devOf(r)))
@@ -166,6 +213,23 @@ func (a *App) serveHome(w http.ResponseWriter, r *http.Request, u *User, file st
 			return true
 		}
 		reply(w, 200, M{"ok": true})
+	case "push":
+		dev := devOf(r)
+		if r.Method != "POST" || dev == "" {
+			http.Error(w, "use POST", http.StatusMethodNotAllowed)
+			return true
+		}
+		h.Set("Cache-Control", "no-store")
+		var s PushSub
+		err := body(r, &s)
+		if err == nil {
+			err = a.setPush(u, dev, &s)
+		}
+		if err != nil {
+			reply(w, 409, M{"error": err.Error()})
+			return true
+		}
+		reply(w, 200, M{"ok": true})
 	case "off":
 		if r.Method != "POST" {
 			http.Error(w, "use POST", http.StatusMethodNotAllowed)
@@ -174,6 +238,7 @@ func (a *App) serveHome(w http.ResponseWriter, r *http.Request, u *User, file st
 		h.Set("Cache-Control", "no-store")
 		q := r.URL.Query()
 		if dev := devOf(r); dev != "" {
+			a.phones.quit(dev)
 			reply(w, 200, M{"ended": a.phoneOff(u, dev)})
 			return true
 		}
@@ -238,7 +303,7 @@ func (a *App) homeMore(u *User) M {
 }
 
 func (a *App) planState(u *User, ip string) M {
-	return M{"status": u.Status, "can": u.CanConnect(time.Now().Unix()), "used": u.Used, "quota": u.Quota, "expires": u.ExpiresAt, "days": u.StartDays, "ip": ip, "on": false, "out": ip, "loc": a.countryOf(ip)}
+	return M{"time": time.Now().Unix(), "status": u.Status, "can": u.CanConnect(time.Now().Unix()), "used": u.Used, "quota": u.Quota, "expires": u.ExpiresAt, "days": u.StartDays, "ip": ip, "on": false, "out": ip, "loc": a.countryOf(ip)}
 }
 
 // homeState tells the page about the plan and whether this phone's traffic comes through one of the servers.
@@ -383,6 +448,7 @@ func (x *Xray) ikeSessions(ok func(session) bool) (l []session) {
 	if err != nil {
 		return nil
 	}
+	l = []session{} // not nil: it could be asked
 	for _, s := range parseSAs(out) {
 		if ok(s) {
 			l = append(l, s)

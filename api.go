@@ -30,7 +30,7 @@ var distFS embed.FS
 //go:embed web/dist/qr.js
 var qrJS string
 
-var version = "2.18.0"
+var version = "2.19.0"
 
 type handler func(r *http.Request) (any, error)
 
@@ -1058,7 +1058,7 @@ func (a *App) shareNew(server int64, ids []int64) error {
 // kindOrder is the order in which everything is added: the fast ones get the good ports first.
 var kindOrder = []struct{ kind, name string }{
 	{"flux", "Flux"}, {"reality", "REALITY"}, {"reality-xhttp", "XHTTP"}, {"hysteria2", "Hysteria2"}, {"reality-enc", "XHTTP encrypted"},
-	{"reality-grpc", "gRPC"}, {"trojan-reality", "Trojan REALITY"}, {"ss2022", "Shadowsocks"},
+	{"reality-grpc", "gRPC"}, {"trojan-reality", "Trojan REALITY"}, {"ss-reality", "Shadowsocks REALITY"}, {"ss-ws", "Shadowsocks CDN"}, {"ss2022", "Shadowsocks"},
 	{"vless-ws", "WebSocket"}, {"vless-hu", "HTTPUpgrade"}, {"vless-xhttp", "XHTTP Cloudflare"}, {"vmess-ws", "VMess"}, {"trojan-ws", "Trojan"},
 	{"tuic", "TUIC"}, {"wireguard", "WireGuard"}, {"anytls", "AnyTLS"}, {"mieru", "Mieru"}, {"ss", "Shadowsocks classic"}, {"vmess-tcp", "VMess TCP"}, {"proxy", "SOCKS5 and HTTP"},
 	{"ikev2", "IKEv2"}, {"openvpn-udp", "OpenVPN UDP"}, {"openvpn-tcp", "OpenVPN TCP"},
@@ -1139,6 +1139,7 @@ func (a *App) settingsView() M {
 	delete(m, "arvanKey")
 	ad := a.st.Admin()
 	delete(m, "vpnCAKey")
+	delete(m, "pushKey")
 	delete(m, "vpnCA")
 	m["hasTunnelToken"], m["hasTgToken"], m["admin"], m["has2fa"] = s.TunnelToken != "", s.TGToken != "", ad.Name, ad.TOTP != ""
 	return m
@@ -1151,9 +1152,9 @@ func validAddr(h string) bool { return net.ParseIP(h) != nil || hostNameRe.Match
 
 func (a *App) patchSettings(r *http.Request) (any, error) {
 	return a.changeSettings(func(n *Settings) error {
-		host, key := n.ArvanHost, n.ArvanKey // these have a request of their own
+		host, key, push := n.ArvanHost, n.ArvanKey, n.PushKey // these have a request of their own
 		err := body(r, n)
-		n.ArvanHost, n.ArvanKey = host, key
+		n.ArvanHost, n.ArvanKey, n.PushKey = host, key, push
 		return err
 	})
 }

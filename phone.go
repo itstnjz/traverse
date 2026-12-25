@@ -45,6 +45,7 @@ type Phone struct {
 	Exit int64  `json:"exit"` // the chosen location, -1 for the entry server itself
 	At   int64  `json:"at"`
 	PhoneSet
+	Push *PushSub `json:"push,omitempty"` // where to tell it that the VPN ended
 }
 
 // PhoneSet is what a person chose in the app's settings. The iPhone's own VPN knows none of it, so its entry server does it.

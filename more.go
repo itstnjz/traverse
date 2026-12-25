@@ -40,7 +40,7 @@ func (i *Inbound) side() bool { return i.Kind == "tuic" || i.Kind == "anytls" ||
 
 // recent lists what a location older than 2.18 cannot run.
 func (i *Inbound) recent() bool {
-	return i.side() || slices.Contains([]string{"wireguard", "proxy", "ss", "vmess-tcp"}, i.Kind)
+	return i.side() || slices.Contains([]string{"wireguard", "proxy", "ss", "ss-ws", "ss-reality", "vmess-tcp"}, i.Kind)
 }
 
 func atLeast(v string, major, minor int) bool {
@@ -497,7 +497,17 @@ func (e Endpoint) moreLink() string {
 	hp, tag := net.JoinHostPort(e.Addr, strconv.Itoa(e.Port)), "#"+url.PathEscape(e.Name)
 	name, pass := sideLogin(u)
 	switch i.Kind {
-	case "ss":
+	case "ss", "ss-ws", "ss-reality":
+		q := url.Values{}
+		if i.Kind == "ss-ws" {
+			q = url.Values{"type": {"ws"}, "security": {"tls"}, "host": {e.Host}, "path": {i.Path}, "sni": {e.Host}, "fp": {e.FP}, "alpn": {"http/1.1"}}
+		} else if i.Kind == "ss-reality" {
+			h, _ := splitTarget(i.Target)
+			q = url.Values{"type": {"tcp"}, "security": {"reality"}, "pbk": {i.Public}, "sid": {i.ShortID}, "sni": {h}, "fp": {e.FP}}
+		}
+		if len(q) > 0 {
+			hp += "?" + q.Encode()
+		}
 		return "ss://" + base64.RawURLEncoding.EncodeToString([]byte(ssClassic+":"+vpnPass(u))) + "@" + hp + tag
 	case "vmess-tcp":
 		b, _ := json.Marshal(M{"v": "2", "ps": e.Name, "add": e.Addr, "port": strconv.Itoa(e.Port), "id": u.UUID, "aid": "0", "scy": "auto", "net": "tcp", "type": "none", "host": "", "path": "", "tls": ""})
@@ -516,6 +526,9 @@ func (e Endpoint) moreLink() string {
 }
 
 func (e Endpoint) moreClash(p M) M {
+	if e.In.Kind == "ss-reality" || e.In.Kind == "ss-ws" { // no such combination there
+		return nil
+	}
 	u, i := e.User, e.In
 	name, pass := sideLogin(u)
 	switch p["type"] = i.Kind; i.Kind {
@@ -537,6 +550,9 @@ func (e Endpoint) moreClash(p M) M {
 }
 
 func (e Endpoint) moreSingBox(p M) M {
+	if e.In.Kind == "ss-reality" || e.In.Kind == "ss-ws" {
+		return nil
+	}
 	u, i := e.User, e.In
 	name, pass := sideLogin(u)
 	switch p["type"] = i.Kind; i.Kind {

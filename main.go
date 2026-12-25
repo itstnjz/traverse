@@ -211,6 +211,7 @@ func serve(dir, bin string) error {
 	go every(ctx, 10*time.Minute, func() { a.keepFixed(ctx, false) })
 	go every(ctx, 2*time.Second, a.sys.sample)
 	go every(ctx, 30*time.Minute, a.place.look)
+	go every(ctx, 5*time.Second, func() { a.watchPhones(ctx) })
 	go every(ctx, 5*time.Second, func() { a.tun.Poll(a.st.Settings()) })
 	select {
 	case err = <-fail:

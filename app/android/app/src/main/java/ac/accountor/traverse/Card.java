@@ -120,7 +120,7 @@ public class Card extends BroadcastReceiver {
             big.setTextColor(ids[i][1], ink);
         }
         big.setOnClickPendingIntent(R.id.act, stop);
-        return b.setContentTitle(title).setContentText(addr).setCustomContentView(small).setCustomBigContentView(big).setStyle(new NotificationCompat.DecoratedCustomViewStyle()).setColor(accent).build();
+        return b.setSubText(w.optString("safe")).setContentTitle(title).setContentText(addr).setCustomContentView(small).setCustomBigContentView(big).setStyle(new NotificationCompat.DecoratedCustomViewStyle()).setColor(accent).build();
     }
 
     static void post(Context c, boolean tunnel, String fallback) {

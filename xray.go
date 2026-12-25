@@ -38,7 +38,7 @@ func clientFor(i *Inbound, u *User) M {
 	switch i.Kind {
 	case "proxy":
 		return M{"user": userKey(u.ID, ""), "pass": proxyPass(u)}
-	case "ss":
+	case "ss", "ss-ws", "ss-reality":
 		return M{"email": userKey(u.ID, ""), "level": 0, "method": ssClassic, "password": vpnPass(u)}
 	}
 	c := M{"email": "u" + strconv.FormatInt(u.ID, 10), "level": 0}
@@ -150,7 +150,7 @@ func buildConfig(s Settings, ins []*Inbound, users []*User, allow allowFunc, rel
 				}
 			}
 			// These could fall back to one shared key when they have no users, so they stay closed.
-			if slices.Contains([]string{"ss2022", "hysteria2", "ss", "proxy"}, d.Kind) && len(cl) == 0 {
+			if slices.Contains([]string{"ss2022", "hysteria2", "ss", "ss-ws", "ss-reality", "proxy"}, d.Kind) && len(cl) == 0 {
 				continue
 			}
 			in := buildInbound(d, cl)

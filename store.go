@@ -177,6 +177,8 @@ var kinds = map[string]kindInfo{
 	"openvpn-tcp":    {"system", "raw", false, false},
 	"ikev2":          {"system", "raw", false, false},
 	"ss":             {"shadowsocks", "raw", false, false},
+	"ss-ws":          {"shadowsocks", "ws", true, false},
+	"ss-reality":     {"shadowsocks", "raw", false, true},
 	"vmess-tcp":      {"vmess", "raw", false, false},
 	"wireguard":      {"wireguard", "raw", false, false},
 	"proxy":          {"mixed", "raw", false, false},
@@ -188,7 +190,7 @@ var kinds = map[string]kindInfo{
 // uses reports which transports the public port occupies, so TCP and UDP can share a number.
 func (i *Inbound) uses() (tcp, udp bool) {
 	udpOnly := i.Kind == "hysteria2" || i.Kind == "openvpn-udp" || i.Kind == "ikev2" || i.Kind == "wireguard" || i.Kind == "tuic"
-	return !udpOnly, udpOnly || i.Kind == "ss2022" || i.Kind == "ss" || i.Kind == "flux"
+	return !udpOnly, udpOnly || i.Kind == "ss2022" || i.Kind == "ss" || i.Kind == "ss-reality" || i.Kind == "flux"
 }
 func (i *Inbound) clash(o *Inbound) bool {
 	t, u := i.ports()
@@ -218,6 +220,7 @@ type Settings struct {
 	CDNAddrs       []string        `json:"cdnAddrs"`
 	VPNCA          string          `json:"vpnCA,omitempty"` // signs the IKEv2 and OpenVPN server certificates
 	VPNCAKey       string          `json:"vpnCAKey,omitempty"`
+	PushKey        string          `json:"pushKey,omitempty"` // signs notifications for iPhones
 	PanelViaTunnel bool            `json:"panelViaTunnel"`
 	DirectSub      bool            `json:"directSub"`
 	SubHost        string          `json:"subHost"`   // fixed name for direct subscription links; "" = the tunnel, then ServerAddr

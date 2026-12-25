@@ -11,7 +11,7 @@ export function LinkCard({ st, ip, proto, route, ms, fake, tap }) {
   const on = st === "on", tone = !on ? "" : !ms ? "" : ms < 150 ? "good" : ms < 350 ? "fair" : "slow";
   return <button class={"link" + (on ? " on" : "")} onClick={tap} aria-haspopup="dialog" aria-label={t("Connection details") + (ip ? ", " + ip.ip : "")}>
     <span class="li">{ip?.c ? <img src={`flags/${ip.c}.svg`} alt={country(ip.c)} /> : <I n="globe" />}<span><small dir="auto">{t(on ? "VPN IP address" : "Your IP address")}</small><b class="ltr">{ip ? ip.ip : "…"}</b></span></span>
-    <span class="lr"><i class={"dot " + (on ? tone || "good" : st === "connecting" ? "wait" : "off")} />{on ? <><span class="one2">{proto || route}</span>{ms > 0 && <span class="ltr">{N(ms)} ms</span>}</> : <span dir="auto">{t(st === "connecting" ? "Connecting" : "Not protected")}</span>}</span>
+    <span class="lr"><i class={"dot " + (on ? tone || "good" : st === "connecting" ? "wait" : "off red")} />{on ? <><span class="one2">{proto || route}</span>{ms > 0 && <span class="ltr">{N(ms)} ms</span>}</> : <span dir="auto">{t(st === "connecting" ? "Connecting" : "Not protected")}</span>}</span>
     {fake && <span class="lr"><I n="pin" /><span class="one2">{placeName(fake)}</span></span>}</button>;
 }
 

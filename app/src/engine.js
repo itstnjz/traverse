@@ -82,6 +82,8 @@ export function parseLink(link) {
         const up = id.includes(":") ? id : b64(user), i = up.indexOf(":");
         if (q.plugin) return null;
         r.kind = "Shadowsocks"; r.out = { protocol: "shadowsocks", settings: { servers: [{ address: host, port, method: up.slice(0, i), password: up.slice(i + 1) }] } };
+        // Inside something that looks like a website, UDP has to go along in the same connection.
+        if (q.security === "reality" || q.type === "ws") { const ss = stream(q, host); if (!ss) return null; r.out.streamSettings = ss; r.out.mux = { enabled: true, concurrency: -1, xudpConcurrency: 16, xudpProxyUDP443: "reject" }; }
       } else if (scheme === "hysteria2" || scheme === "hy2") {
         r.kind = "Hysteria2"; r.udp = true;
         r.out = hysteria(host, port, id, q.sni, q.pinSHA256, q.obfs === "salamander" ? q["obfs-password"] || "" : undefined);

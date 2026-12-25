@@ -1,6 +1,6 @@
 // The small window at the tray icon. It only shows what the app tells it, and passes taps back.
 module.exports = ({ BrowserWindow, screen, path, act }) => {
-  const W = 292, H = 222, B = 178; let w = null, bye = null, last = null, hidden = 0, off = 0;
+  const W = 292, H = 246, B = 178; let w = null, bye = null, last = null, hidden = 0, off = 0;
   const hide = () => { if (w?.isVisible()) { w.hide(); hidden = Date.now(); } };
   const make = (hash) => {
     const w = new BrowserWindow({ width: W, height: hash ? B : H, show: false, frame: false, transparent: true, resizable: false, movable: false, minimizable: false, maximizable: false, fullscreenable: false, skipTaskbar: true, alwaysOnTop: true, hasShadow: false, title: "Traverse", webPreferences: { preload: path.join(__dirname, "preload.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false } });

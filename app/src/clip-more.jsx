@@ -26,7 +26,7 @@ export const ELSEWHERE = [
   { k: "TUIC", of: ["tuic"], d: "Fast over UDP, good on mobile internet", in: ["Karing", "Hiddify"] },
   { k: "AnyTLS", of: ["anytls"], d: "Hides the shape of encrypted traffic", in: ["Karing"] },
   { k: "Mieru", of: ["mieru"], d: "Has no recognisable pattern", in: ["Karing"] },
-  { k: "Shadowsocks", of: ["ss2022", "ss"], d: "Light and simple", in: ["Streisand", "Happ", "V2Box", "Karing"] },
+  { k: "Shadowsocks", of: ["ss-reality", "ss2022", "ss"], d: "Light and simple", in: ["Happ", "Streisand", "V2Box", "Karing"] },
   { k: "WireGuard", file: "WireGuard", d: "Fast and light, but easy to recognise", in: ["WireGuard", "AmneziaWG"] },
   { k: "OpenVPN", file: "OpenVPN", d: "Opens in the OpenVPN app", in: ["OpenVPN Connect"] },
   { k: "SOCKS5", file: "SOCKS5", d: "Only for Telegram and apps with a proxy setting. Not encrypted", in: [] },

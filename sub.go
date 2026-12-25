@@ -158,7 +158,7 @@ func (e Endpoint) Link() string {
 			"net": "ws", "type": "none", "host": e.Host, "path": i.Path, "tls": "tls", "sni": e.Host, "fp": e.FP, "alpn": "http/1.1"})
 		return "vmess://" + base64.StdEncoding.EncodeToString(b)
 	case "shadowsocks":
-		return "ss://" + ssMethod + ":" + url.QueryEscape(i.ServerKey+":"+ssUserKey(u.UUID)) + "@" + hp + "#" + tag
+		return "ss://" + base64.RawURLEncoding.EncodeToString([]byte(ssMethod+":"+i.ServerKey+":"+ssUserKey(u.UUID))) + "@" + hp + "#" + tag // some apps read only this form
 	}
 	if k.Proto == "hysteria" {
 		q := url.Values{"sni": {i.SNI}, "alpn": {"h3"}, "obfs": {"salamander"}, "obfs-password": {i.ServerKey}, "pinSHA256": {certPin(i.Cert)}}
@@ -445,6 +445,10 @@ func (a *App) serveSub(w http.ResponseWriter, r *http.Request) {
 	if app {
 		f = "traverse"
 	}
+	if v := strings.TrimPrefix(ua, "traverse/"); !app || !atLeast(v, 2, 17) {
+		// Other apps send Shadowsocks' UDP, and with it their name lookups, past the CDN, where nothing answers.
+		l = slices.DeleteFunc(l, func(e Endpoint) bool { return e.In.Kind == "ss-ws" })
+	}
 	kind, name := whichApp(ua)
 	a.sawApp(u.ID, kind, name)
 	if app { // each kind of Traverse app signs in under its own identity, on every server that already knows it
@@ -452,6 +456,9 @@ func (a *App) serveSub(w http.ResponseWriter, r *http.Request) {
 			u = x
 		}
 		l = a.endpoints(u, true)
+		if !atLeast(strings.TrimPrefix(ua, "traverse/"), 2, 17) { // these would take it for the plain kind
+			l = slices.DeleteFunc(l, func(e Endpoint) bool { return e.In.Kind == "ss-ws" || e.In.Kind == "ss-reality" })
+		}
 		if x := u.Apps[kind]; x != nil {
 			own := u.as(kind)
 			for i := range l {

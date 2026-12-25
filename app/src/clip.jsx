@@ -33,8 +33,33 @@ async function go(to) { if (!to || (known && S.exit === to)) return; const r = a
 const knock = () => fetch(`https://c${Date.now().toString(36)}.${D.trigger}/`, { mode: "no-cors", cache: "no-store" }).catch(() => {}), shortcut = () => { location.href = "shortcuts://run-shortcut?name=Traverse"; };
 async function until(want, secs, each) { const mine = ++run; for (let i = 0, end = Date.now() + secs * 1000; Date.now() < end; i++) { each?.(i); await sleep(700); if (mine !== run) throw new Error("replaced"); const s = await look().catch(() => null); if (mine !== run) throw new Error("replaced"); if (s && s.on === want) return s; } return null; }
 
+/* The app updates itself like the others. The page is replaced by a newer one; the profile, with the VPN's own settings, only by
+   the person, so the page notices when it no longer fits and shows how. The icon says which profile it came with. */
+const profile = q.get("v") || "", UP = { state: "none", version: "", notes: "", p: 0, error: "", auto: keep.get("auto") !== false, profile: false }, told = [], tell = (n) => { Object.assign(UP, n); told.forEach((f) => f({ ...UP })); return { ...UP }; };
+const outdated = (now) => !!dev && !!now && (profile ? now !== profile : now.split(".")[0] !== "1"); // icons from before 2.19 do not say it
+async function newest(auto) {
+  if (auto !== undefined) { keep.set("auto", auto); UP.auto = auto; }
+  const r = await timed(`${BASE}/home/ver?${me}`, 8000); if (!r.ok) throw new Error("ver"); const x = await r.json(), page = !!x.v && !!D.v && x.v !== D.v, old = outdated(x.profile);
+  if (page && UP.auto && performance.now() < 12000 && sessionStorage.getItem("tv-re") !== x.v) { sessionStorage.setItem("tv-re", x.v); return renew(); }
+  return tell({ state: page || old ? "ready" : "none", version: page ? x.version : __VERSION__, notes: page ? x.notes : "", profile: old && !page });
+}
+let guide = null, polled = Date.now(); document.addEventListener("visibilitychange", () => { if (!document.hidden && Date.now() - polled > 36e5) { polled = Date.now(); newest().catch(() => {}); } });
+async function renew() { for (const k of await caches.keys()) await caches.delete(k); location.reload(); return { ...UP }; }
+const profileLink = () => `${location.origin}${BASE}/traverse.mobileconfig?${me}l=${keep.get("lang") || "en"}`;
+/* Notifications come from the server through Apple, so they arrive while this page is closed. */
+const canPush = () => "Notification" in globalThis && "PushManager" in globalThis && "serviceWorker" in navigator && !!D.push && !!dev;
+async function push(lang) {
+  if (!canPush()) throw Object.assign(new Error("push"), { code: "SETUP" });
+  const ok = Notification.permission === "granted" ? "granted" : await Notification.requestPermission(); if (ok !== "granted") throw new Error("Notifications are off for Traverse. Switch them on in the iPhone's Settings, under Notifications.");
+  const w = await navigator.serviceWorker.ready, raw = Uint8Array.from(atob(D.push.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (D.push.length % 4)) % 4)), (c) => c.charCodeAt(0));
+  const make = () => w.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: raw }), s = await make().catch(async () => { await (await w.pushManager.getSubscription())?.unsubscribe(); return make(); }), j = s.toJSON();
+  const r = await timed(`${BASE}/push?${me}`, 25000, { method: "POST", body: JSON.stringify({ endpoint: j.endpoint, key: j.keys.p256dh, auth: j.keys.auth, lang }) }).catch(() => null); if (!r?.ok) throw new Error("Notifications could not be switched on. Try again in a minute.");
+}
+async function unpush() { const r = await timed(`${BASE}/push?${me}`, 9000, { method: "POST", body: "{}" }).catch(() => null); if (!r?.ok) throw new Error("This setting could not be saved. Check your internet and try again."); try { await (await (await navigator.serviceWorker.ready).pushManager.getSubscription())?.unsubscribe(); } catch { /* the server no longer sends any */ } }
+
 globalThis.traverse = {
-  platform: "clip", clip: { safari: () => { location.href = BASE; }, server: D.server, shortcut: () => !!keep.get("sc"), setShortcut: (v) => keep.set("sc", v), makeShortcut: () => { location.href = "shortcuts://create-shortcut"; }, now: async () => server(await look()), more: async () => { const r = await timed(`${BASE}/home/more?${me}`, 9000); if (!r.ok) throw new Error("more"); return r.json(); }, tell: async (body) => { const r = await timed(`${BASE}/set?${me}`, 9000, { method: "POST", body }).catch(() => null); if (!r?.ok) throw new Error("This setting could not be saved. Check your internet and try again."); }, dead: () => (S.can || !known ? "" : S.status), direct: !!dev, link: location.origin + BASE },
+  update: { on: (f) => { told.push(f); }, check: (_, auto) => newest(auto), install: async () => { if (UP.profile) guide?.(); else await renew(); } },
+  platform: "clip", clip: { canPush, push, unpush, profileLink, onProfile: (f) => { guide = f; }, here: () => `${location.origin}${BASE}/home/?d=${dev}&v=${profile}`, newProfile: () => { location.href = profileLink().replace(/^https:/, "x-safari-https:"); }, time: async () => ((await look()).time || 0) * 1000, safari: () => { location.href = BASE; }, server: D.server, shortcut: () => !!keep.get("sc"), setShortcut: (v) => keep.set("sc", v), makeShortcut: () => { location.href = "shortcuts://create-shortcut"; }, now: async () => server(await look()), more: async () => { const r = await timed(`${BASE}/home/more?${me}`, 9000); if (!r.ok) throw new Error("more"); return r.json(); }, tell: async (body) => { const r = await timed(`${BASE}/set?${me}`, 9000, { method: "POST", body }).catch(() => null); if (!r?.ok) throw new Error("This setting could not be saved. Check your internet and try again."); }, dead: () => (S.can || !known ? "" : S.status), direct: !!dev, link: location.origin + BASE },
   theme() {}, // the page's own color is behind the clock
   fetchText: async (u) => { if (!u.startsWith(location.origin + BASE)) throw new Error("elsewhere"); const r = await timed(`${BASE}/home/sub?${me}`, 9000); if (!r.ok) return { status: r.status, body: "", headers: {} }; const s = await r.json(); return { status: 200, body: s.body, headers: s.headers }; },
   ping: async (l) => l.map(() => 0), ports: async () => [0, 0], start: async () => {}, stop: async () => {}, testRoute: async () => {}, myIp: address,

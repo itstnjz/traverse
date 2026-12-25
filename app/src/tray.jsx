@@ -23,6 +23,7 @@ function Card() {
   const w = d.words, f = (v) => (!on ? "–" : v >= 100 ? v.toFixed(0) : v.toFixed(1)), ms = m.ms || d.ms, bars = !ms ? 0 : ms < 150 ? 3 : ms < 350 ? 2 : 1;
   return <main {...look(d)} class={d.st}>
     <header>{d.c ? <img src={`flags/${d.c}.svg`} alt="" /> : <span class="any"><svg viewBox="0 0 24 24" dangerouslySetInnerHTML={{ __html: G.fast }} /></span>}<div><h1>{d.title}</h1><p class="addr">{on ? d.proto : w.state}: <span dir="ltr">{d.ip || "…"}</span></p></div><svg class="bars" viewBox="0 0 24 20" aria-hidden="true">{[0, 1, 2].map((i) => <rect key={i} x={2 + i * 7.5} y={12 - i * 5} width="4" height={7 + i * 5} rx="1.2" opacity={i < bars ? 1 : 0.25} />)}</svg></header>
+    <p class={"prot" + (on ? " on" : "") + (parseInt(d.colors.ink.slice(1, 3), 16) > 128 ? " lit" : "")}><svg viewBox="0 0 24 24" aria-hidden="true" dangerouslySetInnerHTML={{ __html: on ? G.safe1 : G.unsafe1 }} />{w.safe}</p>
     <div class="stats"><Stat a={w.down} v={f(m.down)} u="Mbps" /><Stat a={w.up} v={f(m.up)} u="Mbps" /><Stat a={w.ping} v={ms || "–"} u="ms" /></div>
     <button class="act" onClick={() => T.trayDo("toggle")}>{w.act}</button>
     <footer><button class="link" onClick={() => T.trayDo("home")}>{w.open}</button><button class="link" onClick={() => T.trayDo("settings")}>{w.settings}</button><button class="link" onClick={() => T.trayDo("quit")}>{w.quit}</button></footer></main>;

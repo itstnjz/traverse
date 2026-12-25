@@ -50,10 +50,11 @@ type App struct {
 	remMu sync.Mutex
 	rem   map[int64]*remote
 
-	apps  *appStore
-	fixed *fixedLink
-	pin   string // SHA-256 of the panel's own certificate
-	place where  // how the internet sees this server
+	apps   *appStore
+	fixed  *fixedLink
+	pin    string // SHA-256 of the panel's own certificate
+	phones phoneWatch
+	place  where // how the internet sees this server
 }
 
 func notFound(w http.ResponseWriter) { http.Error(w, "404 page not found", 404) }
