@@ -784,6 +784,17 @@ func TestVPN(t *testing.T) {
 	if len(nl) != 3 || len(at) != 3 || !strings.HasPrefix(nl[0], "ikev2://sara-m:"+vpnPass(u)+"@9.9.9.9?") || !strings.Contains(nl[1]+nl[2], "proto=tcp") {
 		t.Fatal(nl)
 	}
+	// The customer page, and only its own fonts and flags beside it.
+	st.edit(func(d *Data) error { d.Users[0].Token = "tok"; return nil })
+	for p, want := range map[string]int{"": 200, "/page/onest.woff2": 200, "/page/vazir.woff2": 200, "/page/flags/DE.svg": 200, "/page/app.js": 404, "/page/flags/../app.js": 404, "/page/flags/ZZ.svg": 404, "/page/": 404} {
+		r := httptest.NewRequest("GET", "/s/tok"+p, nil)
+		r.Header.Set("Accept", "text/html")
+		w := httptest.NewRecorder()
+		a.serveSub(w, r)
+		if w.Code != want || p == "" && (!strings.Contains(w.Body.String(), `var D={`) || strings.Contains(w.Body.String(), "ZgotmplZ")) {
+			t.Fatal(p, w.Code)
+		}
+	}
 	// One profile for an iPhone's own settings, with the same identifiers each time so that adding it again updates it.
 	_, ct, ip, ok := a.vpnFile(u, iphoneFile)
 	_, _, again, _ := a.vpnFile(u, iphoneFile)

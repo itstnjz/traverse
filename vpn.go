@@ -682,10 +682,10 @@ func (a *App) vpnFiles(u *User) (list []M) {
 			base := fmt.Sprintf("%d-%d", v.ID, i.ID)
 			switch i.Kind {
 			case "ikev2":
-				list = append(list, M{"name": name, "kind": "IKEv2", "server": v.ID, "addr": v.Addr, "files": []M{
+				list = append(list, M{"name": name, "kind": "IKEv2", "server": v.ID, "cc": strings.ToUpper(v.Country), "city": v.City, "addr": v.Addr, "files": []M{
 					{"label": "iPhone, iPad, Mac", "file": base + ".mobileconfig"}, {"label": "Android (strongSwan)", "file": base + ".sswan"}, {"label": "Windows", "file": base + ".ps1"}}})
 			default:
-				list = append(list, M{"name": name, "kind": map[string]string{"openvpn-udp": "OpenVPN UDP", "openvpn-tcp": "OpenVPN TCP"}[i.Kind], "addr": v.Addr, "files": []M{{"label": "OpenVPN", "file": base + ".ovpn"}}})
+				list = append(list, M{"name": name, "kind": map[string]string{"openvpn-udp": "OpenVPN UDP", "openvpn-tcp": "OpenVPN TCP"}[i.Kind], "server": v.ID, "cc": strings.ToUpper(v.Country), "city": v.City, "addr": v.Addr, "files": []M{{"label": "OpenVPN", "file": base + ".ovpn"}}})
 			}
 		}
 	}

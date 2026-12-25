@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -353,6 +354,10 @@ func (a *App) serveSub(w http.ResponseWriter, r *http.Request) {
 		a.apps.serve(w, r, name)
 		return
 	}
+	if name, ok := strings.CutPrefix(file, "page/"); ok {
+		subAsset(w, name)
+		return
+	}
 	if file != "" { // IKEv2 and OpenVPN profiles
 		name, ct, b, ok := a.vpnFile(u, file)
 		if !ok {
@@ -455,18 +460,53 @@ func (a *App) places(at []int64) string {
 
 //go:embed web/user.html
 var userHTML string
+
+//go:embed web/user.css
+var userCSS string
+
+//go:embed web/user.js
+var userJS string
 var userTpl = template.Must(template.New("u").Parse(userHTML))
+var pageAsset = regexp.MustCompile(`^(onest\.woff2|vazir\.woff2|flags/[A-Z]{2}\.svg)$`)
+
+// subAsset serves the fonts and flags of the customer page, from under the customer's own link.
+func subAsset(w http.ResponseWriter, name string) {
+	b, err := distFS.ReadFile("web/dist/assets/" + name)
+	if !pageAsset.MatchString(name) || err != nil {
+		notFound(w)
+		return
+	}
+	ct := "font/woff2"
+	if strings.HasSuffix(name, ".svg") {
+		ct = "image/svg+xml"
+	}
+	w.Header().Set("Content-Type", ct)
+	w.Header().Set("Cache-Control", "max-age=604800")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Write(b)
+}
 
 func (a *App) subPage(w http.ResponseWriter, u *User, l []Endpoint) {
-	type item struct{ Name, Link string }
-	items := []item{}
+	srv := map[int64]*Server{}
+	for _, v := range a.st.Servers() {
+		srv[v.ID] = v
+	}
+	items := []M{}
 	for _, e := range l {
-		items = append(items, item{e.Name, e.Link()})
+		v := srv[e.Srv]
+		if v != nil && v.Bridge && srv[v.Exit] != nil { // shown as the place its traffic comes out in
+			v = srv[v.Exit]
+		}
+		it := M{"name": e.Name, "link": e.Link(), "via": e.In.Name}
+		if v != nil {
+			it["cc"], it["city"] = strings.ToUpper(v.Country), v.City
+		}
+		items = append(items, it)
 	}
 	_, iphone := a.iphoneProfile(u)
 	nonce := randHex(12)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src data:; script-src 'nonce-"+nonce+"'; frame-ancestors 'none'")
-	userTpl.Execute(w, M{"Server": a.st.Settings().ServerName, "Nonce": nonce, "QR": template.JS(qrJS), "Data": M{
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; font-src 'self'; script-src 'nonce-"+nonce+"'; frame-ancestors 'none'")
+	userTpl.Execute(w, M{"Server": a.st.Settings().ServerName, "Nonce": nonce, "Base": "/s/" + u.Token, "CSS": template.CSS(userCSS), "JS": template.JS(userJS), "QR": template.JS(qrJS), "Data": M{
 		"server": a.st.Settings().ServerName, "name": u.Name, "status": u.Status, "used": u.Used, "quota": u.Quota, "expires": u.ExpiresAt, "days": u.StartDays, "sub": a.subURL(u), "items": items, "vpn": a.vpnFiles(u), "iphone": iphone, "apps": a.apps.view()["files"], "login": vpnLogins(a.st.Users())[u.ID], "pass": vpnPass(u)}})
 }
