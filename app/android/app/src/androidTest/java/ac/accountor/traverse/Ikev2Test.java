@@ -71,6 +71,16 @@ public class Ikev2Test {
         say("no question seen");
     }
 
+    /** What the app is tied to: Android ends it together with the owner of any provider in this list. */
+    static void links() throws Exception {
+        java.util.Scanner w = new java.util.Scanner(new android.os.ParcelFileDescriptor.AutoCloseInputStream(InstrumentationRegistry.getInstrumentation().getUiAutomation().executeShellCommand("dumpsys activity processes " + c().getPackageName()))).useDelimiter("\\A");
+        boolean in = false;
+        for (String x : (w.hasNext() ? w.next() : "").split("\n")) {
+            if (x.contains("Connected Providers")) in = true; else if (in && !x.trim().startsWith("-")) in = false;
+            if (in) say("  tied: " + x.trim());
+        }
+    }
+
     static void provision(Bundle a, String pass) throws Exception {
         android.content.Intent ask = Ikev2.provision(c(), a.getString("host"), a.getString("login"), pass, a.getString("ca"));
         if (ask != null) allow(ask);
@@ -105,9 +115,11 @@ public class Ikev2Test {
         say("== connect"); long t = System.currentTimeMillis(); Ikev2.connect(c(), () -> true); say("connected in " + (System.currentTimeMillis() - t) + " ms"); traffic("first");
         say("== stop"); Ikev2.stop(c()); online("after stop");
         say("== again"); provision(a, a.getString("pass")); Ikev2.connect(c(), () -> true); traffic("again");
+        links();
         say("== the other protocol while IKEv2 is on"); Ikev2.stop(c()); xray();
         say("== back to IKEv2 while the other is on"); provision(a, a.getString("pass")); Ikev2.connect(c(), () -> true); Thread.sleep(4000); traffic("switched");
         Ikev2.stop(c()); online("after switching");
+        links();
         say("== wrong password"); provision(a, "wrong");
         try { Ikev2.connect(c(), () -> true); fail("a wrong password was accepted"); } catch (IllegalStateException e) { say("refused: " + e.getMessage()); }
         online("after a wrong password");
@@ -116,9 +128,7 @@ public class Ikev2Test {
         try { Ikev2.connect(c(), () -> true); fail("a dead VPN counted as connected"); } catch (IllegalStateException e) { say("noticed: " + e.getMessage()); }
         online("after a dead VPN");
         // Android ends an app together with Google Play services if it uses anything of theirs.
-        java.util.Scanner w = new java.util.Scanner(new android.os.ParcelFileDescriptor.AutoCloseInputStream(InstrumentationRegistry.getInstrumentation().getUiAutomation().executeShellCommand("dumpsys activity providers " + c().getPackageName()))).useDelimiter("\\A");
-        String used = w.hasNext() ? w.next() : "";
-        for (String x : used.split("\n")) if (x.contains("gms") && x.contains(c().getPackageName() + "/")) say("uses " + x.trim());
+        links();
         say("== done");
     }
 }
