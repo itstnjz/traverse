@@ -26,8 +26,8 @@ func TestSites(t *testing.T) {
 		}
 	}
 	w := siteWatch{runs: true}
-	at := "2026/12/26 01:19:28.116021 "
-	later := "2026/12/26 01:19:29.300021 "
+	stamp := func(d time.Duration) string { return time.Now().Add(d).Format("2006/01/02 15:04:05.000000 ") }
+	at, later := stamp(-2700*time.Millisecond), stamp(-1500*time.Millisecond)
 	open := func(id, dest, name string, port int) {
 		if name != "" {
 			w.line(at + "[Info] [" + id + "] app/dispatcher: sniffed domain: " + name)
