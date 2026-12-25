@@ -64,7 +64,7 @@ public class TunnelService extends VpnService {
      * Follows the person's choice. Without a notification the VPN simply goes on: Android itself keeps an app alive whose VPN
      * is in use.
      */
-    synchronized void note() { // one at a time: the last one in always sees the newest choice
+    synchronized void note() { // one at a time, so that the last one in always sees the newest choice
         if (!running) return;
         if (Card.wanted(this)) { show(); count(); return; }
         quiet();

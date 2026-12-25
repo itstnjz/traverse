@@ -42,7 +42,8 @@ import org.json.JSONObject;
 public class VpnPlugin extends Plugin {
     private static VpnPlugin self;
     static int proxyPort;
-    private static int metricsPort, racePort;
+    static int metricsPort;
+    private static int racePort;
     private final ExecutorService pool = Executors.newCachedThreadPool();
     private PluginCall starting;
 
