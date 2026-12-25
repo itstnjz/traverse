@@ -103,6 +103,8 @@ const card = require("./tray.cjs")({ BrowserWindow, screen, path, act: (a) => {
   if (a === "quit") return app.quit(); if (!win) open(a === "toggle"); if (a !== "toggle") show();
   const go = () => win?.webContents.send("t:act", a); win.webContents.isLoading() ? win.webContents.once("did-finish-load", () => setTimeout(go, 600)) : go();
 } });
+// One note about an interrupted connection at a time; without words it goes away again.
+let note = null; api.alert = (a) => { note?.close(); note = null; if (!app.isPackaged && a) globalThis.traverseAlert = a; if (!a?.title || !Notification.isSupported()) return; const n = (note = new Notification({ title: String(a.title).slice(0, 120), body: String(a.body || "").slice(0, 300) })); n.on("click", () => (win ? show() : open())); n.show(); };
 Object.assign(api, { icon: (x) => look.set(x), trayMetrics: () => (card.shown() ? api.metrics() : null), card: (c) => card.set(c), trayReady: () => card.ready(), trayDo: (a) => card.act(a) });
 const helper = require("./helper.cjs")(app.getPath("userData"), bin), race = require("./race.cjs");
 const native = require("./native.cjs")(app.getPath("userData"), bin, (m) => win?.webContents.send("t:native", m));

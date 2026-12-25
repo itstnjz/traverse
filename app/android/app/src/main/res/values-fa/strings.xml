@@ -8,4 +8,6 @@
     <string name="update_done">Traverse به %1$s به‌روز شد</string>
     <string name="update_open">برای باز کردن بزنید</string>
     <string name="geo">موقعیت مکانی ساختگی</string>
+    <string name="alerts">هشدار اتصال</string>
+    <string name="dropped">اتصال دچار اختلال شد</string>
 </resources>

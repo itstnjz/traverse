@@ -2,10 +2,12 @@
 import { t, country, city, lang } from "./i18n.js";
 import { iconOf } from "./palettes.js";
 import { MARK } from "./mark.js";
-export function cardOf({ st, at, ip, proto, ms, since, note, platform }) {
+/** What is said when the connection is interrupted: title and text for each case. */
+export const alerts = () => ({ drop: t("Connection interrupted"), drop2: t("Your VPN connection dropped. Traverse is looking for another route."), net: t("No internet"), net2: t("Your device has no internet. The VPN goes on by itself when it is back."), end: t("VPN disconnected"), end2: t("The VPN has stopped, so you are not protected now. Open Traverse to connect again.") });
+export function cardOf({ st, at, ip, proto, ms, since, note, alert = true, platform }) {
   const [c, n] = (at || "").split("/");
-  return { st, c: /^[A-Z]{2}$/.test(c) ? c : "", title: !c || c === "??" ? t("Fastest location") : n ? city(n) + (lang === "fa" ? "، " : ", ") + country(c) : country(c), proto: proto || "IP", ip: ip?.ip || "", ms: ms > 0 ? ms : 0, since: st === "on" ? since : 0, note, lang,
-    words: { down: t("Download"), up: t("Upload"), ping: t("Ping"), state: t({ on: "Connected", connecting: "Connecting", error: "Could not connect", off: "Not connected" }[st]), act: t(st === "on" ? "Disconnect" : st === "connecting" ? "Cancel" : "Connect"), settings: t("Settings"), bye: t("Traverse is still running"), stay: t(platform === "darwin" ? "The VPN stays connected. To quit, click the Traverse icon in the menu bar and choose Quit." : "The VPN stays connected. To quit, right-click the Traverse icon next to the clock and choose Quit."), okay: t("Got it"), open: t("Open Traverse"), quit: t("Quit") } };
+  return { st, c: /^[A-Z]{2}$/.test(c) ? c : "", title: !c || c === "??" ? t("Fastest location") : n ? city(n) + (lang === "fa" ? "، " : ", ") + country(c) : country(c), proto: proto || "IP", ip: ip?.ip || "", ms: ms > 0 ? ms : 0, since: st === "on" ? since : 0, note, alert, lang,
+    words: { down: t("Download"), up: t("Upload"), ping: t("Ping"), state: t({ on: "Connected", connecting: "Connecting", error: "Could not connect", off: "Not connected" }[st]), act: t(st === "on" ? "Disconnect" : st === "connecting" ? "Cancel" : "Connect"), settings: t("Settings"), bye: t("Traverse is still running"), stay: t(platform === "darwin" ? "The VPN stays connected. To quit, click the Traverse icon in the menu bar and choose Quit." : "The VPN stays connected. To quit, right-click the Traverse icon next to the clock and choose Quit."), okay: t("Got it"), open: t("Open Traverse"), quit: t("Quit"), ...alerts() } };
 }
 const seen = {};
 /** A round flag as a picture, for places that cannot draw SVG. */

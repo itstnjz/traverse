@@ -43,6 +43,7 @@ public class TunnelService extends VpnService {
     @Override
     public int onStartCommand(Intent intent, int flags, int id) {
         String action = intent == null ? STOP : intent.getAction();
+        if (!START.equals(action)) Card.warn(this, ""); // the person ended it, so there is nothing to tell
         last = id; // what is still waiting for an older request is skipped
         if (START.equals(action)) {
             show(); // Android requires the notification within a few seconds
@@ -108,6 +109,44 @@ public class TunnelService extends VpnService {
         }, 0, 2, java.util.concurrent.TimeUnit.SECONDS);
     }
 
+    private java.util.concurrent.ScheduledExecutorService guard;
+    private volatile long offline;
+
+    /**
+     * Watches whether the connection still works, also while the app is closed: no network at all, or no route that answers.
+     * The app looks for another route by itself; here the person is told, and told no longer once it works again.
+     */
+    private synchronized void watch() {
+        if (guard != null) return;
+        guard = Executors.newSingleThreadScheduledExecutor();
+        long[] s = {0, 0}; // since when no route answers; what had come in by then
+        guard.scheduleWithFixedDelay(() -> {
+            try {
+                long now = android.os.SystemClock.elapsedRealtime();
+                if (!running) { s[0] = 0; return; }
+                if (offline > 0) { s[0] = 0; if (now - offline > 5000) Card.warn(this, "net"); return; }
+                org.json.JSONObject m = new org.json.JSONObject(VpnPlugin.vars()), q = m.optJSONObject("observatory"), o = m.getJSONObject("stats").getJSONObject("outbound");
+                boolean alive = false; long in = 0;
+                if (q != null) for (java.util.Iterator<String> i = q.keys(); i.hasNext(); ) alive |= q.getJSONObject(i.next()).optBoolean("alive");
+                for (java.util.Iterator<String> i = o.keys(); i.hasNext(); ) { String k = i.next(); if (k.startsWith("px-") || k.startsWith("bk-")) in += o.getJSONObject(k).optLong("downlink"); }
+                if (alive) { worked = true; s[0] = 0; Card.warn(this, ""); return; }
+                if (!worked || q == null || q.length() == 0) return; // still being tried for the first time
+                if (s[0] == 0 || in - s[1] > 20000) { s[0] = now; s[1] = in; return; }
+                if (now - s[0] > 4500) Card.warn(this, "drop");
+            } catch (Exception ignored) { }
+        }, 3, 3, java.util.concurrent.TimeUnit.SECONDS);
+    }
+
+    private static volatile boolean worked; // a route has answered since the person asked to connect
+
+    /** The person asked for a connection, so nothing counts as a drop until it has worked once. */
+    static void fresh(android.content.Context c) { worked = false; Card.warn(c, ""); }
+
+    private synchronized void rest() {
+        if (guard != null) guard.shutdownNow();
+        guard = null;
+    }
+
     private synchronized void quiet() {
         if (clock != null) clock.shutdownNow();
         clock = null;
@@ -147,6 +186,7 @@ public class TunnelService extends VpnService {
             since = System.currentTimeMillis();
             self = this;
             note();
+            watch();
             tell(true, null);
         } catch (Exception e) {
             end(e.getMessage() == null ? e.toString() : e.getMessage(), id);
@@ -157,8 +197,8 @@ public class TunnelService extends VpnService {
     private void follow() {
         if (network != null) return;
         network = new ConnectivityManager.NetworkCallback() {
-            @Override public void onAvailable(Network n) { setUnderlyingNetworks(new Network[] {n}); }
-            @Override public void onLost(Network n) { setUnderlyingNetworks(null); }
+            @Override public void onAvailable(Network n) { offline = 0; setUnderlyingNetworks(new Network[] {n}); }
+            @Override public void onLost(Network n) { offline = android.os.SystemClock.elapsedRealtime(); setUnderlyingNetworks(null); }
         };
         NetworkRequest q = new NetworkRequest.Builder().addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN).build();
         ConnectivityManager c = getSystemService(ConnectivityManager.class);
@@ -187,12 +227,17 @@ public class TunnelService extends VpnService {
             try { getSystemService(ConnectivityManager.class).unregisterNetworkCallback(network); } catch (RuntimeException ignored) { }
             network = null;
         }
+        boolean was = running && worked;
         running = false;
         self = null;
         quiet();
+        rest();
         if (id != last) return; // a newer request has come in the meantime, and it is not told that it stopped
         stopForeground(STOP_FOREGROUND_REMOVE);
         stopSelfResult(id);
+        if (was && (error != null || taken)) Card.warn(this, "end");
+        worked = taken = false;
+        offline = 0;
         tell(false, error);
     }
 
@@ -202,7 +247,9 @@ public class TunnelService extends VpnService {
     }
 
     /** Android may say that another VPN took over just after this service was destroyed; there is nothing left to do then. */
+    private volatile boolean taken; // another VPN, or the phone's settings, ended this one
     @Override public void onRevoke() {
+        taken = true;
         try { work.execute(() -> end(null, last)); } catch (java.util.concurrent.RejectedExecutionException ignored) { }
     }
     @Override public void onDestroy() { work.execute(this::release); work.shutdown(); super.onDestroy(); }

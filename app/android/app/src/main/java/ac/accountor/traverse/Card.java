@@ -34,7 +34,33 @@ public class Card extends BroadcastReceiver {
         JSONObject d = new JSONObject(json);
         data = d;
         ping = d.optLong("ms");
-        Updater.prefs(c).edit().putBoolean("note", d.optBoolean("note", true)).apply();
+        Updater.prefs(c).edit().putBoolean("note", d.optBoolean("note", true)).putBoolean("alert", d.optBoolean("alert", true)).apply();
+    }
+
+    static boolean warns(Context c) { return Updater.prefs(c).getBoolean("alert", true); }
+    private static volatile String told = "";
+
+    /**
+     * Says once that the connection was interrupted, with a sound: "drop" while another route is looked for, "net" without
+     * internet, "end" when the VPN stopped by itself. An empty kind takes it back.
+     */
+    static synchronized void warn(Context c, String kind) {
+        if (kind.equals(told)) return;
+        told = kind;
+        JSONObject w = data.optJSONObject("words");
+        if (kind.isEmpty() || !warns(c)) { alert(c, "", ""); return; }
+        String title = w == null ? "" : w.optString(kind), text = w == null ? "" : w.optString(kind + "2");
+        alert(c, title.isEmpty() ? c.getString(R.string.dropped) : title, text);
+    }
+
+    static void alert(Context c, String title, String text) {
+        NotificationManager m = c.getSystemService(NotificationManager.class);
+        try {
+            if (title.isEmpty()) { m.cancel(5); return; }
+            if (Build.VERSION.SDK_INT >= 26) m.createNotificationChannel(new NotificationChannel("alerts", c.getString(R.string.alerts), NotificationManager.IMPORTANCE_HIGH));
+            PendingIntent open = PendingIntent.getActivity(c, 0, new Intent(c, AppActivity.class), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+            m.notify(5, new NotificationCompat.Builder(c, "alerts").setSmallIcon(R.drawable.ic_stat).setContentTitle(title).setContentText(text).setStyle(new NotificationCompat.BigTextStyle().bigText(text)).setColor(color(data.optJSONObject("colors") == null ? new JSONObject() : data.optJSONObject("colors"), "accent", Color.rgb(31, 143, 251))).setPriority(NotificationCompat.PRIORITY_HIGH).setDefaults(NotificationCompat.DEFAULT_ALL).setAutoCancel(true).setContentIntent(open).build());
+        } catch (RuntimeException ignored) { }
     }
 
     private static int color(JSONObject o, String k, int other) {
@@ -78,12 +104,10 @@ public class Card extends BroadcastReceiver {
             if (i != null) v.setImageViewBitmap(R.id.flag, i);
         }
         small.setTextViewText(R.id.addr, stats ? "\u2066\u2193 " + speed(down) + "   \u2191 " + speed(up) + "\u2069" : addr);
-        big.setInt(R.id.fill, "setColorFilter", color(k, "page", Color.BLACK));
-        big.setInt(R.id.glow, "setColorFilter", color(k, "mid", Color.DKGRAY));
-        big.setInt(R.id.line, "setColorFilter", accent);
+        big.setInt(R.id.fill, "setColorFilter", color(k, "card", Color.BLACK));
         big.setInt(R.id.act_fill, "setColorFilter", color(k, "deep", Color.WHITE));
         big.setTextColor(R.id.act_text, color(k, "on", Color.BLACK));
-        big.setTextViewText(R.id.act_text, w.optString("act").toUpperCase(Locale.ROOT));
+        big.setTextViewText(R.id.act_text, w.optString("act"));
         big.setTextColor(R.id.title, ink);
         big.setTextColor(R.id.addr, mute);
         big.setTextViewText(R.id.addr, addr);
@@ -91,7 +115,7 @@ public class Card extends BroadcastReceiver {
         String[] names = {w.optString("down"), w.optString("up"), w.optString("ping")}, values = {stats ? speed(down) : "\u2013", stats ? speed(up) : "\u2013", ping > 0 ? ping + " ms" : "\u2013"};
         for (int i = 0; i < 3; i++) {
             big.setTextViewText(ids[i][0], names[i]);
-            big.setTextColor(ids[i][0], accent);
+            big.setTextColor(ids[i][0], mute);
             big.setTextViewText(ids[i][1], "\u2066" + values[i] + "\u2069");
             big.setTextColor(ids[i][1], ink);
         }

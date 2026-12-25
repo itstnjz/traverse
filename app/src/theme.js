@@ -4,7 +4,7 @@ const night = matchMedia("(prefers-color-scheme: dark)"); let tell = () => {}, n
 export let mode = load("theme", "auto"), pick = { light: "sky", dark: "midnight", icon: "sky", ...load("palette", {}) }, now;
 export const isDark = () => (mode === "auto" ? night.matches : mode === "dark");
 const find = (d) => (d ? DARK : LIGHT).find((p) => p.k === pick[d ? "dark" : "light"]) || (d ? DARK : LIGHT)[0];
-export const sky = () => now.sky;
+
 const apply = () => {
   const d = isDark(), e = document.documentElement; now = colors(find(d), d);
   for (const n of names) e.style.removeProperty(n); names = Object.keys(now.css || {}).map((k) => "--" + k); for (const k in now.css || {}) e.style.setProperty("--" + k, now.css[k]);

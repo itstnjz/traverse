@@ -2,6 +2,7 @@
 import { h, render } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { MARK } from "./mark.js";
+import G from "./glyphs.json";
 import { readMetrics } from "./engine.js";
 const T = globalThis.traverse;
 const Stat = ({ a, v, u }) => <div><small>{a}</small><b dir="ltr">{v}<i> {u}</i></b></div>;
@@ -21,11 +22,9 @@ function Card() {
   if (location.hash === "#bye") return <Bye d={d} />;
   const w = d.words, f = (v) => (!on ? "–" : v >= 100 ? v.toFixed(0) : v.toFixed(1)), ms = m.ms || d.ms, bars = !ms ? 0 : ms < 150 ? 3 : ms < 350 ? 2 : 1;
   return <main {...look(d)} class={d.st}>
-    <header>{d.c ? <img src={`flags/${d.c}.svg`} alt="" /> : <span class="any"><svg viewBox="0 0 24 24"><path d="M13.700 1.900 4.300 12.800c-.6.700-.1 1.800.8 1.800h5.100l-1.100 7c-.2 1 1.100 1.600 1.800.8l8.900-11.200c.6-.7.1-1.800-.8-1.800h-4.800l1.300-6.700c.2-1-1.100-1.600-1.800-.8Z" /></svg></span>}<button class="link" onClick={() => T.trayDo("settings")}>{w.settings}<svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7" /></svg></button></header>
-    <div class="where"><h1>{d.title}</h1><svg class="bars" viewBox="0 0 24 20" aria-hidden="true">{[0, 1, 2].map((i) => <rect key={i} x={2 + i * 7.5} y={12 - i * 5} width="4" height={7 + i * 5} rx="1.2" opacity={i < bars ? 1 : 0.25} />)}</svg></div>
-    <p class="addr">{on ? d.proto : w.state}: <span dir="ltr">{d.ip || "…"}</span></p>
+    <header>{d.c ? <img src={`flags/${d.c}.svg`} alt="" /> : <span class="any"><svg viewBox="0 0 24 24" dangerouslySetInnerHTML={{ __html: G.fast }} /></span>}<div><h1>{d.title}</h1><p class="addr">{on ? d.proto : w.state}: <span dir="ltr">{d.ip || "…"}</span></p></div><svg class="bars" viewBox="0 0 24 20" aria-hidden="true">{[0, 1, 2].map((i) => <rect key={i} x={2 + i * 7.5} y={12 - i * 5} width="4" height={7 + i * 5} rx="1.2" opacity={i < bars ? 1 : 0.25} />)}</svg></header>
     <div class="stats"><Stat a={w.down} v={f(m.down)} u="Mbps" /><Stat a={w.up} v={f(m.up)} u="Mbps" /><Stat a={w.ping} v={ms || "–"} u="ms" /></div>
     <button class="act" onClick={() => T.trayDo("toggle")}>{w.act}</button>
-    <footer><button class="link" onClick={() => T.trayDo("home")}>{w.open}</button><button class="link" onClick={() => T.trayDo("quit")}>{w.quit}</button></footer></main>;
+    <footer><button class="link" onClick={() => T.trayDo("home")}>{w.open}</button><button class="link" onClick={() => T.trayDo("settings")}>{w.settings}</button><button class="link" onClick={() => T.trayDo("quit")}>{w.quit}</button></footer></main>;
 }
 render(<Card />, document.getElementById("app"));

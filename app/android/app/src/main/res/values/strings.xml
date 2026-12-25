@@ -12,4 +12,6 @@
     <string name="update_done">Traverse was updated to %1$s</string>
     <string name="update_open">Tap to open</string>
     <string name="geo">Fake location</string>
+    <string name="alerts">Connection alerts</string>
+    <string name="dropped">Connection interrupted</string>
 </resources>

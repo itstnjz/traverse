@@ -158,6 +158,42 @@ public class UpdateTest {
         assertFalse(TunnelService.running);
     }
 
+    private static android.app.Notification told(android.app.NotificationManager m) { return java.util.Arrays.stream(m.getActiveNotifications()).filter((x) -> x.getId() == 5).map((x) -> x.getNotification()).findFirst().orElse(null); }
+    private static String title(android.app.NotificationManager m) { android.app.Notification n = told(m); return n == null ? "" : String.valueOf(n.extras.getCharSequence("android.title")); }
+    private static void until(android.app.NotificationManager m, String want, int seconds) throws Exception { long t0 = System.currentTimeMillis(); while (!title(m).equals(want) && System.currentTimeMillis() - t0 < seconds * 1000L) Thread.sleep(300); assertEquals(want, title(m)); say("alert '" + want + "' after " + (System.currentTimeMillis() - t0) / 1000 + " s"); }
+    private static void shell(String s) throws Exception { try (java.io.InputStream in = new android.os.ParcelFileDescriptor.AutoCloseInputStream(i().getUiAutomation().executeShellCommand(s))) { while (in.read() >= 0) { } } }
+
+    /** An interruption is told by itself: no internet, no route that answers, another VPN taking over. Ending it oneself is not. */
+    @Test
+    public void alerts() throws Exception {
+        i().startActivitySync(new Intent(c(), AppActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        shell("appops set " + c().getPackageName() + " ACTIVATE_VPN allow");
+        Thread.sleep(1500);
+        android.net.VpnService.prepare(c());
+        Card.set(c(), "{\"note\":true,\"alert\":true,\"st\":\"on\",\"title\":\"Test\",\"colors\":{},\"words\":{\"net\":\"No internet\",\"net2\":\"n\",\"drop\":\"Interrupted\",\"drop2\":\"d\",\"end\":\"Ended\",\"end2\":\"e\"}}");
+        java.util.concurrent.atomic.AtomicBoolean shut = new java.util.concurrent.atomic.AtomicBoolean();
+        java.net.ServerSocket site = new java.net.ServerSocket(0, 50, java.net.InetAddress.getByName("127.0.0.1")); // what the routes are measured with
+        new Thread(() -> { while (true) try (java.net.Socket x = site.accept()) { if (shut.get()) continue; x.getInputStream().read(new byte[2000]); x.getOutputStream().write("HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".getBytes()); } catch (Exception e) { return; } }).start();
+        java.net.ServerSocket f = new java.net.ServerSocket(0); int port = f.getLocalPort(); f.close(); VpnPlugin.metricsPort = port;
+        TunnelService.config = "{\"log\":{\"loglevel\":\"warning\"},\"stats\":{},\"policy\":{\"system\":{\"statsOutboundUplink\":true,\"statsOutboundDownlink\":true}},\"metrics\":{\"tag\":\"m\",\"listen\":\"127.0.0.1:" + port + "\"},\"observatory\":{\"subjectSelector\":[\"px-\"],\"probeUrl\":\"http://127.0.0.1:" + site.getLocalPort() + "/\",\"probeInterval\":\"2s\"},\"inbounds\":[{\"tag\":\"tun\",\"port\":0,\"protocol\":\"tun\",\"settings\":{\"name\":\"xray0\",\"mtu\":9000}}],\"outbounds\":[{\"tag\":\"px-0\",\"protocol\":\"freedom\"}]}";
+        android.app.NotificationManager m = c().getSystemService(android.app.NotificationManager.class);
+        TunnelService.fresh(c());
+        androidx.core.content.ContextCompat.startForegroundService(c(), new Intent(c(), TunnelService.class).setAction(TunnelService.START));
+        for (int n = 0; n < 60 && !TunnelService.running; n++) Thread.sleep(250);
+        Thread.sleep(12000);
+        assertEquals("", title(m));
+        shut.set(true); until(m, "Interrupted", 40); shut.set(false); until(m, "", 40);
+        shell("svc wifi disable"); shell("svc data disable"); until(m, "No internet", 40); shell("svc wifi enable"); shell("svc data enable"); until(m, "", 90);
+        android.os.Handler h = new android.os.Handler(android.os.Looper.getMainLooper());
+        h.post(() -> TunnelService.self.onRevoke()); until(m, "Ended", 15);
+        TunnelService.fresh(c()); assertEquals("", title(m));
+        androidx.core.content.ContextCompat.startForegroundService(c(), new Intent(c(), TunnelService.class).setAction(TunnelService.START));
+        Thread.sleep(12000); assertTrue(TunnelService.running);
+        c().startService(new Intent(c(), TunnelService.class).setAction(TunnelService.STOP)); Thread.sleep(4000);
+        assertFalse(TunnelService.running); assertEquals("", title(m));
+        site.close();
+    }
+
     /** The home screen on this phone's own graphics: the planet is drawn, turns, and nothing in its programs is refused. */
     @Test
     public void globe() throws Exception {
@@ -166,9 +202,9 @@ public class UpdateTest {
         js(a, "localStorage.setItem('tv-sub',JSON.stringify({url:'',servers:[],mine:['vless://bbe44117-15ee-4d33-a6ff-31efc106ba0e@203.0.113.9:443?security=reality&pbk=K&sid=a&sni=a.com&type=tcp#US'],title:'',used:0,total:0,expire:0,hours:1e6,at:Date.now(),app:2}));localStorage.setItem('tv-palette',JSON.stringify({light:'sky',dark:'midnight',icon:'sky'}));localStorage.setItem('tv-theme',JSON.stringify('dark'));location.reload();1");
         Thread.sleep(8000);
         long t0 = System.currentTimeMillis();
-        for (int n = 0; n < 40 && !js(a, "(document.querySelector('.home canvas')||{dataset:{}}).dataset.map||''").contains("shown"); n++) Thread.sleep(1500);
+        for (int n = 0; n < 40 && !js(a, "(document.querySelector('.globe')||{dataset:{}}).dataset.map||''").contains("shown"); n++) Thread.sleep(1500);
         say("globe: map after " + (System.currentTimeMillis() - t0 + 8000) + " ms at most");
-        String r = js(a, "(()=>{const c=document.querySelector('.home canvas'),g=c&&!globalThis.oldEngine&&c.getContext('webgl2');if(!g)return (c?'fallback ':'no canvas ')+(globalThis.oldEngine?'false':!!document.createElement('canvas').getContext('webgl2'))+' '+navigator.userAgent.match(/Chrome.[0-9]+/)+' '+document.body.innerText.slice(0,80);const x=document.createElement('canvas');x.width=x.height=60;const d=x.getContext('2d');return 'webgl2 '+g.getParameter(g.MAX_TEXTURE_SIZE)+' '+g.getError()+' '+c.width+'x'+c.height+' map:'+(c.dataset.map||'loading')+' mem:'+navigator.deviceMemory})()");
+        String r = js(a, "(()=>{const c=document.querySelector('.globe .ball'),g=c&&!globalThis.oldEngine&&c.getContext('webgl2');if(!g)return (c?'fallback ':'no canvas ')+(globalThis.oldEngine?'false':!!document.createElement('canvas').getContext('webgl2'))+' '+navigator.userAgent.match(/Chrome.[0-9]+/)+' '+document.body.innerText.slice(0,80);const x=document.createElement('canvas');x.width=x.height=60;const d=x.getContext('2d');return 'webgl2 '+g.getParameter(g.MAX_TEXTURE_SIZE)+' '+g.getError()+' '+c.width+'x'+c.height+' map:'+(c.dataset.map||'loading')+' mem:'+navigator.deviceMemory})()");
         say("globe: " + r);
         android.graphics.Bitmap b = i().getUiAutomation().takeScreenshot();
         android.graphics.Bitmap q = android.graphics.Bitmap.createScaledBitmap(b, 270, 270 * b.getHeight() / b.getWidth(), true); java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream();

@@ -63,6 +63,13 @@ public class VpnPlugin extends Plugin {
 
     static volatile Runnable act;
 
+    /** An interruption that only the app itself can see, such as the phone's own IKEv2 ending. */
+    @PluginMethod
+    public void alert(PluginCall call) {
+        Card.alert(getContext(), call.getString("title", ""), call.getString("body", ""));
+        call.resolve();
+    }
+
     /** What the notification shows, and whether there should be one. */
     @PluginMethod
     public void note(PluginCall call) {
@@ -437,7 +444,7 @@ public class VpnPlugin extends Plugin {
 
     @PluginMethod
     public void start(PluginCall call) {
-        if (Build.VERSION.SDK_INT >= 33 && Card.wanted(getContext()) && ContextCompat.checkSelfPermission(getContext(), Manifest.permission.POST_NOTIFICATIONS) != 0)
+        if (Build.VERSION.SDK_INT >= 33 && (Card.wanted(getContext()) || Card.warns(getContext())) && ContextCompat.checkSelfPermission(getContext(), Manifest.permission.POST_NOTIFICATIONS) != 0)
             getActivity().requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS}, 7);
         Intent ask = VpnService.prepare(getContext());
         if (ask != null) startActivityForResult(call, ask, "allowed");
@@ -457,6 +464,7 @@ public class VpnPlugin extends Plugin {
         TunnelService.appsMode = call.getString("appsMode", "off");
         TunnelService.apps = call.getString("apps", "[]");
         TunnelService.ipv6 = Boolean.TRUE.equals(call.getBoolean("ipv6", false));
+        if (Boolean.TRUE.equals(call.getBoolean("fresh", true))) TunnelService.fresh(getContext());
         PluginCall old;
         synchronized (this) { old = starting; starting = call; }
         if (old != null) old.reject("replaced", "CORE");

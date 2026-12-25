@@ -4,8 +4,8 @@ import maps from "./maps.json";
 import { t, N, country, city, placeName, lang } from "./i18n.js";
 import { I, Sheet } from "./ui.jsx";
 import { PROTOCOLS, inPlace, citiesIn } from "./engine.js";
-const Shape = ({ c }) => (maps[c] ? <svg class="map" viewBox="-2 -2 104 104" aria-hidden="true"><path d={maps[c]} /></svg> : <svg class="map bolt" viewBox="0 0 24 24" aria-hidden="true"><path d="M13.700 1.900 4.300 12.800c-.6.700-.1 1.800.8 1.800h5.100l-1.100 7c-.2 1 1.100 1.600 1.800.8l8.900-11.200c.6-.7.1-1.800-.8-1.800h-4.800l1.300-6.700c.2-1-1.100-1.600-1.800-.8Z" /></svg>);
-export const Flag = ({ c }) => (c === "auto" || c === "??" ? <span class="fl"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13.700 1.900 4.300 12.800c-.6.700-.1 1.800.8 1.800h5.100l-1.100 7c-.2 1 1.100 1.600 1.800.8l8.900-11.200c.6-.7.1-1.800-.8-1.800h-4.800l1.300-6.700c.2-1-1.100-1.600-1.800-.8Z" /></svg></span> : <img class="fl" src={`flags/${c}.svg`} alt="" draggable={false} />);
+const Shape = ({ c }) => (maps[c] ? <svg class="map" viewBox="-2 -2 104 104" aria-hidden="true"><path d={maps[c]} /></svg> : <I n="fast" c="map bolt" />);
+export const Flag = ({ c }) => (c === "auto" || c === "??" ? <span class="fl"><I n="fast" /></span> : <img class="fl" src={`flags/${c}.svg`} alt="" draggable={false} />);
 const TINT = ["violet", "green", "yellow", "blue", "rose"];
 export const Card = ({ c, i = 0, on, st, ms, pick, sub }) => <button class={"place " + TINT[i % 5] + (on ? " on" : "")} aria-pressed={on} onClick={pick}><span class="r"><Flag c={c} />{on && (st === "on" || st === "connecting") ? <span class={"badge " + st}><i />{t(st === "on" ? "Connected" : "Connecting")}</span> : ms ? <span class={"badge " + (ms < 0 ? "no" : ms < 110 ? "good" : ms < 220 ? "fair" : "slow")}><i />{ms < 0 ? t("No answer") : <span class="ltr">{N(ms)} ms</span>}</span> : null}</span><Shape c={c} /><span class="w"><small>{sub || t("Location")}</small><b>{c === "auto" ? t("Fastest") : country(c)}</b></span></button>;
 
@@ -38,7 +38,7 @@ export function Places({ cls, test, busy, ...p }) {
 }
 /** The same cards over the home screen. The chosen country comes first. */
 export function PlaceSheet({ open, close, first, choose, ...p }) {
-  const [k, setK] = useState(0); useEffect(() => { if (open) setK(k + 1); }, [open]);
+  const [k, setK] = useState(0); useEffect(() => { const i = setTimeout(() => setK((x) => x + 1), open ? 0 : k ? 600 : 900); if (open && k) clearTimeout(i); return () => clearTimeout(i); }, [open]); // built while nobody waits for it, so that the sheet opens without a hitch
   return <Sheet open={open} close={close} title={t("Choose a location")} c="tall">{k > 0 && <List key={k} {...p} sheet first={first} choose={(c) => { close(); choose(c); }} />}</Sheet>;
 }
 
