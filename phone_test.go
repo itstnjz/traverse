@@ -107,7 +107,7 @@ func TestPhones(t *testing.T) {
 	}
 	v := vpnOf(c)
 	raw, _ := json.Marshal(c)
-	if len(v.Exits) != 2 || v.Exits[0] != (vpnExit{50, exitBase, exitBase + turboShift}) || len(v.Phones) != 0 || !strings.Contains(string(raw), `"tproxy":"tproxy"`) || !strings.Contains(string(raw), `"balancerTag":"to50"`) || strings.Contains(string(raw), "to0") {
+	if len(v.Exits) != 2 || v.Exits[0] != (vpnExit{50, exitBase, exitBase + turboShift}) || len(v.Phones) != 0 || !strings.Contains(string(raw), `"tproxy":"tproxy"`) || !strings.Contains(string(raw), `"balancerTag":"to50"`) || strings.Contains(string(raw), "to0") || !strings.Contains(string(raw), `"xtls-rprx-vision-udp443"`) {
 		t.Fatal(v.Exits, v.Phones, string(raw))
 	}
 	far, _ := a.configFor(50)

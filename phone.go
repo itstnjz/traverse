@@ -344,6 +344,9 @@ func (a *App) addExits(c M, from int64) (l []vpnExit) {
 			t, names := d.outbounds(x.srv.Addr, "", &User{UUID: relayID(x.in, from)}, a.st.Settings().Fingerprint)
 			for k := range min(len(t), 2) { // two doors of each kind are enough between servers
 				t[k]["tag"] = tag + "-" + names[k]
+				if d.Kind == "reality" { // otherwise Xray drops QUIC without a word, and apps wait for it
+					t[k]["settings"].(M)["vnext"].([]M)[0]["users"].([]M)[0]["flow"] = vision + "-udp443"
+				}
 				if first == "" {
 					first = tag + "-" + names[k]
 				}
