@@ -264,6 +264,7 @@ type vpnMgr struct {
 	seen       map[string][2]int64 // session -> bytes in, out last time
 	steered    map[string]int      // address of a phone inside the VPN -> the way it is sent
 	watching   bool
+	gone       map[string]session // sessions that ended since the last count
 }
 
 func (m *vpnMgr) path(p string) string { return filepath.Join(vpnRoot, p) }
@@ -350,9 +351,11 @@ func (m *vpnMgr) apply(c *vpnConf) {
 	}
 	m.strongswan(c, last)
 	m.signOut(users)
+	if c.has("ikev2") {
+		m.watch()
+	}
 	if c != nil && len(c.Exits) > 0 {
 		m.exitNet()
-		m.watch()
 		m.steer(m.sessions())
 	}
 }
@@ -572,7 +575,7 @@ var (
 )
 
 func parseSAs(out string) (l []session) {
-	for _, chunk := range strings.Split(out, "list-sa event")[1:] {
+	for _, chunk := range strings.Split(out, " event {")[1:] {
 		id, eap := saRe.FindStringSubmatch(chunk), eapRe.FindStringSubmatch(chunk)
 		if id == nil || eap == nil {
 			continue
@@ -658,7 +661,14 @@ func (m *vpnMgr) stats(users, inb map[string]*traffic) {
 		tag[s.Kind] = "in-" + strconv.FormatInt(s.ID, 10)
 	}
 	now := map[string][2]int64{}
-	for _, s := range m.sessions() {
+	l := m.sessions()
+	for k, s := range m.gone {
+		if !slices.ContainsFunc(l, func(x session) bool { return x.key == k }) {
+			l = append(l, s)
+		}
+	}
+	m.gone = nil
+	for _, s := range l {
 		p := m.seen[s.key]
 		up, down := max(0, s.in-p[0]), max(0, s.out-p[1])
 		now[s.key] = [2]int64{s.in, s.out}

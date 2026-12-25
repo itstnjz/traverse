@@ -578,7 +578,7 @@ var sysWatch = func(ctx context.Context, f func(string), name string, args ...st
 	c.Wait()
 }
 
-// watch steers a phone the moment it connects.
+// watch steers a phone the moment it connects, and keeps the last count of a session that ends.
 func (m *vpnMgr) watch() {
 	if m.watching {
 		return
@@ -592,6 +592,16 @@ func (m *vpnMgr) watch() {
 				}
 				m.mu.Lock()
 				defer m.mu.Unlock()
+				if !strings.Contains(s, "{up=yes") {
+					for _, x := range parseSAs(s) {
+						if x.in+x.out > 0 {
+							if m.gone == nil {
+								m.gone = map[string]session{}
+							}
+							m.gone[x.key] = x
+						}
+					}
+				}
 				if m.last != nil && len(m.last.Phones) > 0 {
 					m.steer(m.sessions())
 				}

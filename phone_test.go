@@ -169,6 +169,16 @@ func TestPhones(t *testing.T) {
 	if us["u1-ios"] == nil || us["u1-ios"].Down != 901 || us["u1-vpn"] == nil || us["u1-vpn"].Up != 5 {
 		t.Fatal(us)
 	}
+	// A session that ended between two readings is counted too, once.
+	set("")
+	a.xr.vpn.gone = map[string]session{"ike/7": {key: "ike/7", login: "sara", dev: dev, kind: "ikev2", in: 1300, out: 900}, "ike/30": {key: "ike/30", login: "sara", kind: "ikev2", in: 7, out: 9}}
+	for _, want := range []int64{1000, 0} {
+		x := map[string]*traffic{}
+		a.xr.vpn.stats(x, map[string]*traffic{})
+		if want > 0 && (x["u1-ios"].Up != want || x["u1-vpn"].Down != 9) || want == 0 && len(x) > 0 {
+			t.Fatal(x["u1-ios"], x["u1-vpn"])
+		}
+	}
 	us["u1"], us["u1-android"], us["u2"] = &traffic{1, 2}, &traffic{10, 20}, &traffic{0, 0}
 	a.account(0, time.Now(), 10, us, nil, map[string][]string{"u1": {"1.1.1.1"}, "u1-android": {"2.2.2.2"}}, 0)
 	u := user()
