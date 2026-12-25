@@ -4,7 +4,7 @@ in a network of its own. Checks that choosing a location moves the phone's traff
 reaches the phone, and that traffic is booked under the right kind of app. Usage: exits.py PANEL_BINARY XRAY_FOLDER"""
 import base64, glob, http.cookiejar, json, os, re, shutil, ssl, subprocess, sys, tempfile, threading, time, urllib.parse, urllib.request
 panel, xray = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2]); W = tempfile.mkdtemp(); procs = []; bad = 0
-MAIN, PHONE, LOC, WEB, SITE = "203.0.113.1", "203.0.113.2", "203.0.113.3", "203.0.113.4", "198.51.100.7"
+MAIN, PHONE, LOC, WEB, SITE = "203.0.113.1", "203.0.113.2", "203.0.113.3", "203.0.113.4", "45.77.12.7"
 def sh(c, check=True, t=60): r = subprocess.run(c, shell=True, text=True, capture_output=True, timeout=t); assert not check or r.returncode == 0, c + "\n" + r.stdout + r.stderr; return (r.stdout + r.stderr).strip()
 def ns(n, c, **k): return sh(f"ip netns exec {n} {c}", **k)
 def ok(t, v, x=""):
@@ -19,8 +19,8 @@ def until(f, s=30):
         except Exception: pass
         time.sleep(.3)
 def network():
-    for n in ("phone", "loc", "web"): sh(f"ip netns del {n}", False)
-    sh("ip link del br9", False); sh(f"ip link add br9 type bridge; ip addr add {MAIN}/24 dev br9; ip link set br9 up; sysctl -qw net.bridge.bridge-nf-call-iptables=0 || true")
+    for n in ("phone", "loc", "web"): sh(f"ip netns del {n}; ip link del v{n}", False)
+    sh("ip link del br9", False); time.sleep(1); sh(f"ip link add br9 type bridge; ip addr add {MAIN}/24 dev br9; ip link set br9 up; sysctl -qw net.bridge.bridge-nf-call-iptables=0 || true")
     for n, a in (("phone", PHONE), ("loc", LOC), ("web", WEB)):
         sh(f"ip netns add {n}; ip link add v{n} type veth peer name eth0 netns {n}; ip link set v{n} master br9 up"); ns(n, f"ip addr add {a}/24 dev eth0"); ns(n, "ip link set eth0 up"); ns(n, "ip link set lo up")
         os.makedirs(f"/etc/netns/{n}", exist_ok=True); open(f"/etc/netns/{n}/hosts", "w").write(f"127.0.0.1 localhost\n{SITE} www.asus.com www.gstatic.com\n")
@@ -38,12 +38,12 @@ class H(http.server.BaseHTTPRequestHandler):
         s.send_response(200); s.send_header("Content-Length", str(len(b))); s.end_headers(); s.wfile.write(b)
     def log_message(*a): pass
 def udp():
-    u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); u.bind(("198.51.100.7", 9000))
+    u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); u.bind(("45.77.12.7", 9000))
     while True: d, a = u.recvfrom(2000); u.sendto(a[0].encode(), a)
 threading.Thread(target=udp, daemon=True).start()
-t = http.server.ThreadingHTTPServer(("198.51.100.7", 443), H); c = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); c.minimum_version = ssl.TLSVersion.TLSv1_3; c.set_alpn_protocols(["h2", "http/1.1"]); c.load_cert_chain(sys.argv[1]); t.socket = c.wrap_socket(t.socket, server_side=True)
+t = http.server.ThreadingHTTPServer(("45.77.12.7", 443), H); c = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); c.minimum_version = ssl.TLSVersion.TLSv1_3; c.set_alpn_protocols(["h2", "http/1.1"]); c.load_cert_chain(sys.argv[1]); t.socket = c.wrap_socket(t.socket, server_side=True, do_handshake_on_connect=False)
 threading.Thread(target=t.serve_forever, daemon=True).start()
-http.server.ThreadingHTTPServer(("198.51.100.7", 80), H).serve_forever()
+http.server.ThreadingHTTPServer(("45.77.12.7", 80), H).serve_forever()
 '''
 jar = http.cookiejar.CookieJar(); tls = ssl._create_unverified_context(); web = urllib.request.build_opener(urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=tls), urllib.request.HTTPCookieProcessor(jar))
 def call(m, u, b=None, raw=False):

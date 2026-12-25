@@ -415,6 +415,25 @@ func (a *App) state(*http.Request) (any, error) {
 			bySrv[v] += n
 		}
 	}
+	type kind struct {
+		Users int   `json:"users"` // who connected this way in the last 30 days
+		Bytes int64 `json:"bytes"`
+	}
+	apps := map[string]*kind{}
+	for _, u := range d.Users {
+		for k, x := range u.Apps {
+			if x.Seen == 0 {
+				continue
+			}
+			if apps[k] == nil {
+				apps[k] = &kind{}
+			}
+			apps[k].Bytes += x.Up + x.Down
+			if x.Seen > now-30*86400 {
+				apps[k].Users++
+			}
+		}
+	}
 	a.st.mu.RUnlock()
 	tops := []top{}
 	for u, n := range sum {
@@ -426,7 +445,7 @@ func (a *App) state(*http.Request) (any, error) {
 	slices.Reverse(ev)
 	return M{"serverName": s.ServerName, "setupDone": s.SetupDone, "version": version, "counts": c, "online": online, "expiring": soon, "edgePort": s.EdgePort, "country": s.Country,
 		"servers": a.serversView(), "inbounds": a.inboundsView(), "groups": a.groupsView(), "events": ev, "today": today, "month": month,
-		"top": tops[:min(len(tops), 6)], "serverBytes": bySrv, "names": M{"config": s.ConfigName, "sub": s.SubName}}, nil
+		"top": tops[:min(len(tops), 6)], "serverBytes": bySrv, "apps": apps, "names": M{"config": s.ConfigName, "sub": s.SubName}}, nil
 }
 
 func (a *App) usage(r *http.Request) (any, error) {
