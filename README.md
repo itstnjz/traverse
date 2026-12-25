@@ -64,7 +64,11 @@ A port that another program already uses is left out. Open the rest in your host
 
 ### More protocols
 
-Under **Add connection → Direct** there are also **Trojan + REALITY** and **VLESS + REALITY gRPC**, next to VLESS REALITY, XHTTP, Hysteria2 and Shadowsocks 2022. **Through Cloudflare** has VLESS, VMess and Trojan over WebSocket, HTTPUpgrade and XHTTP.
+Under **Add connection → Direct** there are also **Trojan + REALITY** and **VLESS + REALITY gRPC**, next to VLESS REALITY, XHTTP, Hysteria2, Shadowsocks (2022 and classic), VMess TCP, TUIC, AnyTLS and Mieru. The last three are taken in by a second program, [mihomo](https://github.com/MetaCubeX/mihomo), which Traverse downloads when the first of them is added and checks against a fixed checksum. It passes every user on to Xray, so limits and statistics are the same. **Classic VPN** also has WireGuard, with files for three devices and one for AmneziaWG, and a SOCKS5/HTTP proxy with a password, which is not encrypted and therefore never part of a subscription. **Through a CDN** has VLESS, VMess and Trojan over WebSocket, HTTPUpgrade and XHTTP.
+
+### ArvanCloud
+
+The **ArvanCloud** page gives every CDN connection, and Flux in the Traverse apps, a second way in. It needs a domain in an ArvanCloud account. With an API key Traverse makes the DNS record itself; otherwise the page shows what to enter. ArvanCloud then reaches the server on the panel's port (on a location, the port in its join code) over HTTPS. Under that name only connections and subscriptions answer, never the panel. ArvanCloud is an Iranian company and can suspend a domain that is used for a VPN.
 
 ### IKEv2 and OpenVPN
 
