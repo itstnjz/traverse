@@ -682,7 +682,7 @@ func (a *App) vpnFiles(u *User) (list []M) {
 			base := fmt.Sprintf("%d-%d", v.ID, i.ID)
 			switch i.Kind {
 			case "ikev2":
-				list = append(list, M{"name": name, "kind": "IKEv2", "addr": v.Addr, "files": []M{
+				list = append(list, M{"name": name, "kind": "IKEv2", "server": v.ID, "addr": v.Addr, "files": []M{
 					{"label": "iPhone, iPad, Mac", "file": base + ".mobileconfig"}, {"label": "Android (strongSwan)", "file": base + ".sswan"}, {"label": "Windows", "file": base + ".ps1"}}})
 			default:
 				list = append(list, M{"name": name, "kind": map[string]string{"openvpn-udp": "OpenVPN UDP", "openvpn-tcp": "OpenVPN TCP"}[i.Kind], "addr": v.Addr, "files": []M{{"label": "OpenVPN", "file": base + ".ovpn"}}})
@@ -693,6 +693,10 @@ func (a *App) vpnFiles(u *User) (list []M) {
 }
 
 func (a *App) vpnFile(u *User, file string) (name, ctype string, body []byte, ok bool) {
+	if file == iphoneFile {
+		body, ok = a.iphoneProfile(u)
+		return file, "application/x-apple-aspen-config", body, ok
+	}
 	s := a.st.Settings()
 	ext := filepath.Ext(file)
 	var sid, iid int64
@@ -750,7 +754,6 @@ verb 3
 			x := strings.ToUpper(hex.EncodeToString(h[:16]))
 			return x[:8] + "-" + x[8:12] + "-" + x[12:16] + "-" + x[16:20] + "-" + x[20:]
 		}
-		sa := `<dict><key>EncryptionAlgorithm</key><string>AES-256</string><key>IntegrityAlgorithm</key><string>SHA2-256</string><key>DiffieHellmanGroup</key><integer>19</integer><key>LifeTimeInMinutes</key><integer>1440</integer></dict>`
 		body = []byte(`<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
@@ -758,12 +761,7 @@ verb 3
 <key>PayloadType</key><string>Configuration</string><key>PayloadUUID</key><string>` + id("p") + `</string><key>PayloadVersion</key><integer>1</integer>
 <key>PayloadContent</key><array>
 <dict><key>PayloadType</key><string>com.apple.security.root</string><key>PayloadIdentifier</key><string>ac.accountor.traverse.ca.` + id("c") + `</string><key>PayloadUUID</key><string>` + id("c") + `</string><key>PayloadVersion</key><integer>1</integer><key>PayloadDisplayName</key><string>` + xmlEsc(s.ServerName) + ` VPN</string><key>PayloadContent</key><data>` + base64.StdEncoding.EncodeToString(ca.Raw) + `</data></dict>
-<dict><key>PayloadType</key><string>com.apple.vpn.managed</string><key>PayloadIdentifier</key><string>ac.accountor.traverse.vpn.` + id("v") + `</string><key>PayloadUUID</key><string>` + id("v") + `</string><key>PayloadVersion</key><integer>1</integer><key>PayloadDisplayName</key><string>` + xmlEsc(label) + `</string>
-<key>UserDefinedName</key><string>` + xmlEsc(label) + `</string><key>VPNType</key><string>IKEv2</string>
-<key>IKEv2</key><dict><key>RemoteAddress</key><string>` + v.Addr + `</string><key>RemoteIdentifier</key><string>` + v.Addr + `</string><key>LocalIdentifier</key><string>` + xmlEsc(login) + `</string>
-<key>AuthenticationMethod</key><string>None</string><key>ExtendedAuthEnabled</key><integer>1</integer><key>AuthName</key><string>` + xmlEsc(login) + `</string><key>AuthPassword</key><string>` + pass + `</string>
-<key>ServerCertificateIssuerCommonName</key><string>` + xmlEsc(ca.Subject.CommonName) + `</string><key>EnablePFS</key><integer>1</integer><key>DeadPeerDetectionRate</key><string>Medium</string>
-<key>IKESecurityAssociationParameters</key>` + sa + `<key>ChildSecurityAssociationParameters</key>` + sa + `</dict></dict>
+` + appleVPN(id("v"), label, v.Addr, login, pass, ca.Subject.CommonName) + `
 </array></dict></plist>
 `)
 		return slug + ".mobileconfig", "application/x-apple-aspen-config", body, true
@@ -790,6 +788,65 @@ Read-Host "Press Enter to close"
 		return slug + ".ps1", "text/plain; charset=utf-8", body, true
 	}
 	return
+}
+
+const appleSA = `<dict><key>EncryptionAlgorithm</key><string>AES-256</string><key>IntegrityAlgorithm</key><string>SHA2-256</string><key>DiffieHellmanGroup</key><integer>19</integer><key>LifeTimeInMinutes</key><integer>1440</integer></dict>`
+
+// appleVPN is one IKEv2 connection inside an Apple configuration profile.
+func appleVPN(id, label, addr, login, pass, issuer string) string {
+	return `<dict><key>PayloadType</key><string>com.apple.vpn.managed</string><key>PayloadIdentifier</key><string>ac.accountor.traverse.vpn.` + id + `</string><key>PayloadUUID</key><string>` + id + `</string><key>PayloadVersion</key><integer>1</integer><key>PayloadDisplayName</key><string>` + xmlEsc(label) + `</string>
+<key>UserDefinedName</key><string>` + xmlEsc(label) + `</string><key>VPNType</key><string>IKEv2</string>
+<key>IKEv2</key><dict><key>RemoteAddress</key><string>` + addr + `</string><key>RemoteIdentifier</key><string>` + addr + `</string><key>LocalIdentifier</key><string>` + xmlEsc(login) + `</string>
+<key>AuthenticationMethod</key><string>None</string><key>ExtendedAuthEnabled</key><integer>1</integer><key>AuthName</key><string>` + xmlEsc(login) + `</string><key>AuthPassword</key><string>` + pass + `</string>
+<key>ServerCertificateIssuerCommonName</key><string>` + xmlEsc(issuer) + `</string><key>EnablePFS</key><integer>1</integer><key>DeadPeerDetectionRate</key><string>Medium</string>
+<key>IKESecurityAssociationParameters</key>` + appleSA + `<key>ChildSecurityAssociationParameters</key>` + appleSA + `</dict></dict>`
+}
+
+// iphoneFile is one profile with every IKEv2 location a user has. The iPhone's own VPN settings read it, so no
+// app is needed. Its identifiers stay the same for a user, so adding it again updates it instead of making a second one.
+const iphoneFile = "iphone.mobileconfig"
+
+func (a *App) iphoneProfile(u *User) ([]byte, bool) {
+	s := a.st.Settings()
+	ca, err := readCert(s.VPNCA)
+	if err != nil {
+		return nil, false
+	}
+	login, pass := vpnLogins(a.st.Users())[u.ID], vpnPass(u)
+	id := func(k string) string { return strings.ToUpper(id2("iphone" + k + u.UUID)) }
+	var list strings.Builder
+	seen := map[string]int{}
+	for _, f := range a.vpnFiles(u) {
+		if f["kind"] != "IKEv2" {
+			continue
+		}
+		v, err := a.st.Server(f["server"].(int64))
+		if err != nil {
+			continue
+		}
+		place := v.City // no data usage here: a profile keeps the name it was installed with
+		if place == "" {
+			place = v.Name
+		}
+		label := strings.Join(strings.Fields(s.ServerName+" "+flagEmoji(v.Country)+" "+place), " ")
+		if seen[label]++; seen[label] > 1 {
+			label += " " + strconv.Itoa(seen[label])
+		}
+		list.WriteString("\n" + appleVPN(id("v"+strconv.FormatInt(v.ID, 10)), label, v.Addr, login, pass, ca.Subject.CommonName))
+	}
+	if list.Len() == 0 {
+		return nil, false
+	}
+	name := xmlEsc(s.ServerName)
+	return []byte(`<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>PayloadDisplayName</key><string>` + name + ` VPN</string><key>PayloadOrganization</key><string>` + name + `</string><key>PayloadDescription</key><string>Adds the ` + name + ` VPN locations to this device. Remove the profile to remove them.</string>
+<key>PayloadIdentifier</key><string>ac.accountor.traverse.iphone.` + id("p") + `</string><key>PayloadType</key><string>Configuration</string><key>PayloadUUID</key><string>` + id("p") + `</string><key>PayloadVersion</key><integer>1</integer>
+<key>PayloadContent</key><array>
+<dict><key>PayloadType</key><string>com.apple.security.root</string><key>PayloadIdentifier</key><string>ac.accountor.traverse.iphone.ca.` + id("c") + `</string><key>PayloadUUID</key><string>` + id("c") + `</string><key>PayloadVersion</key><integer>1</integer><key>PayloadDisplayName</key><string>` + name + ` VPN</string><key>PayloadContent</key><data>` + base64.StdEncoding.EncodeToString(ca.Raw) + `</data></dict>` + list.String() + `
+</array></dict></plist>
+`), true
 }
 
 func id2(s string) string {

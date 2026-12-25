@@ -463,9 +463,10 @@ func (a *App) subPage(w http.ResponseWriter, u *User, l []Endpoint) {
 	for _, e := range l {
 		items = append(items, item{e.Name, e.Link()})
 	}
+	_, iphone := a.iphoneProfile(u)
 	nonce := randHex(12)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src data:; script-src 'nonce-"+nonce+"'; frame-ancestors 'none'")
 	userTpl.Execute(w, M{"Server": a.st.Settings().ServerName, "Nonce": nonce, "QR": template.JS(qrJS), "Data": M{
-		"server": a.st.Settings().ServerName, "name": u.Name, "status": u.Status, "used": u.Used, "quota": u.Quota, "expires": u.ExpiresAt, "days": u.StartDays, "sub": a.subURL(u), "items": items, "vpn": a.vpnFiles(u), "apps": a.apps.view()["files"], "login": vpnLogins(a.st.Users())[u.ID], "pass": vpnPass(u)}})
+		"server": a.st.Settings().ServerName, "name": u.Name, "status": u.Status, "used": u.Used, "quota": u.Quota, "expires": u.ExpiresAt, "days": u.StartDays, "sub": a.subURL(u), "items": items, "vpn": a.vpnFiles(u), "iphone": iphone, "apps": a.apps.view()["files"], "login": vpnLogins(a.st.Users())[u.ID], "pass": vpnPass(u)}})
 }
