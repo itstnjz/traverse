@@ -20,7 +20,7 @@ const title = (x) => (x.k === "v2ray" && x.names.length ? x.names.slice(0, 3).jo
 export function UseList({ u }) {
   const l = list(u), all = l.reduce((a, x) => a + x.sum, 0);
   if (!l.length) return <p class="mute">{t("Not seen yet. It appears here after the first connection.")}</p>;
-  return <ul class="uses">{l.map((x) => <li><Kind k={x.k} on={x.on} dim={!x.seen} /><div class="grow"><div class="row"><bdi class="grow one">{title(x)}</bdi><b>{x.seen ? bytes(x.sum) : ""}</b></div>
+  return <ul class="uses">{l.map((x) => <li><Kind k={x.k} on={x.on} dim={!x.seen} /><div class="grow"><div class="row"><span class="grow one">{x.k === "v2ray" && x.names.length ? <bdi>{title(x)}</bdi> : title(x)}</span><b>{x.seen ? bytes(x.sum) : ""}</b></div>
     {x.seen > 0 && <div class="bar"><i style={{ width: (all ? (x.sum / all) * 100 : 0) + "%" }} /></div>}
     <div class="row small mute"><span class="grow">{x.on ? <span class="good">{t("Connected now")}</span> : x.seen ? ago(x.seen) : t("Has the link, not connected yet")}</span>{x.seen > 0 && all > 0 && <span>{N(Math.round((x.sum / all) * 100))}%</span>}</div></div></li>)}</ul>;
 }

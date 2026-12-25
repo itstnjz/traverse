@@ -1,4 +1,4 @@
 {
-  "en": "In Persian, the IP address now stays at the top left.\nIKEv2 connections are now shown by their right name.\nSmall fixes.",
-  "fa": "نشانی IP در زبان فارسی هم بالا سمت چپ می‌ماند.\nاتصال IKEv2 حالا با نام درست نشان داده می‌شود.\nاصلاحات کوچک."
+  "en": "Android: the VPN no longer stops when Google Play services updates itself.\nSmall fixes.",
+  "fa": "اندروید: دیگر VPN با به‌روز شدن Google Play services قطع نمی‌شود.\nاصلاحات کوچک."
 }
