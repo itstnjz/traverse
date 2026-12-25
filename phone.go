@@ -518,7 +518,7 @@ func (a *App) phoneUse(e *Server, dev string) (n vpnUse) {
 	return
 }
 
-func (a *App) phoneState(out M, u *User, dev, ip, exit, own string) M {
+func (a *App) phoneState(out M, u *User, dev, ip, exit string) M {
 	e := a.entry(u)
 	if e == nil {
 		return out
@@ -528,9 +528,10 @@ func (a *App) phoneState(out M, u *User, dev, ip, exit, own string) M {
 	if !s.Up {
 		return out
 	}
-	// A phone that dropped off without a word leaves its session behind for a while. What counts is that its traffic comes
-	// through a server, or that the session carried something just now, which the page makes sure of before it asks.
-	through := s.Idle <= 3 && (ip != own || exit != "" && exit != ip)
+	// A phone that dropped off without a word leaves its session behind for a while. What counts is that the session carried
+	// something just now, which the page makes sure of before it asks, or that the phone's traffic comes through a server. The
+	// address that a site saw proves nothing by itself: iOS goes on using connections from before the VPN.
+	through := s.Idle <= 3
 	for _, x := range []string{ip, exit} {
 		through = through || x != "" && (x == e.Addr || x == v.Addr)
 	}

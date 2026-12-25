@@ -1,6 +1,6 @@
 name: Real traffic tests
 on:
-  push: { branches: [main, style], paths: ["app/helper/**", "app/electron/**", "app/src/engine.js", "app/test/whole.mjs", "vpn.go", "phone.go", "home.go", "testdata/real/**", ".github/workflows/real.yml"] }
+  push: { branches: [main, style], paths: ["app/helper/**", "app/electron/**", "app/src/engine.js", "app/test/whole.mjs", "vpn.go", "phone.go", "home.go", "more.go", "more_test.go", "testdata/real/**", ".github/workflows/real.yml"] }
   workflow_dispatch:
 permissions: { contents: read }
 env: { XRAY: v26.10.31, ELECTRON_SKIP_BINARY_DOWNLOAD: 1 }
@@ -45,3 +45,18 @@ jobs:
           sh web/build.sh > /dev/null; CGO_ENABLED=0 go build -o /tmp/panel .
           (cd app; bash scripts/xray.sh linux-64 /tmp/x > /dev/null)
           sudo python3 -u testdata/real/exits.py /tmp/panel /tmp/x
+  protocols:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/setup-go@v5
+        with: { go-version: "1.24", cache: false }
+      - run: |
+          sh web/build.sh > /dev/null
+          (cd app; bash scripts/xray.sh linux-64 /tmp/x > /dev/null)
+          curl -fsSL https://github.com/MetaCubeX/mihomo/releases/download/v1.19.36/mihomo-linux-amd64-compatible-v1.19.36.gz | gunzip > /tmp/x/mihomo; chmod +x /tmp/x/mihomo
+          sudo ip addr add 45.77.12.7/32 dev lo
+          TRAVERSE_REAL=/tmp/x TRAVERSE_SITE=45.77.12.7 go test -count=1 -v -run TestReal .

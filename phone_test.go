@@ -169,7 +169,7 @@ func TestPhones(t *testing.T) {
 	for _, x := range []struct {
 		idle, q string
 		on      bool
-	}{{"1", "&exit=9.9.9.9&ip=5.5.5.5", true}, {"1", "&exit=&ip=", true}, {"1", "&exit=5.5.5.5&ip=5.5.5.5", false}, {"40", "&exit=5.5.5.5&ip=5.5.5.5", false}, {"40", "&exit=&ip=", false}, {"40", "&exit=9.9.9.9&ip=5.5.5.5", true}} {
+	}{{"1", "&exit=9.9.9.9&ip=5.5.5.5", true}, {"1", "&exit=&ip=", true}, {"1", "&exit=5.5.5.5&ip=5.5.5.5", true}, {"40", "&exit=5.5.5.5&ip=5.5.5.5", false}, {"40", "&exit=&ip=", false}, {"40", "&exit=9.9.9.9&ip=5.5.5.5", true}} {
 		set(sa("7", dev, "10.66.128.1", "bytes-in=300 bytes-out=900", x.idle))
 		if s := call("GET", "/state?d="+dev+x.q, "x").Body.String(); strings.Contains(s, `"on":true`) != x.on {
 			t.Error(x, s)

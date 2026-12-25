@@ -138,3 +138,17 @@ test("cities", () => {
   assert.equal(inPlace(all, "DE/Berlin").length, 1); assert.equal(inPlace(all, "DE").length, 2); assert.deepEqual(citiesIn(all), ["Berlin", "Frankfurt"]); assert.equal(countryIn("DE/Berlin"), "DE"); assert.equal(countryIn("US|1.2.3.4"), "US");
   assert.equal(parseSubscription(B(L[0]), { "traverse-places": "%%%" }).servers[0].country, "US");
 });
+test("WireGuard: read, used only when chosen", () => {
+  const w = parseLink("wireguard://zy37%2BJPuPKBB2UGg%2B%2BK3IqOat%2BhrXSkbzZKL6uzxDX4%3D@9.9.9.9:51820?address=10.80.0.24%2F32%2Cfd7a%3A76%3A%3A1%3A18%2F128&mtu=1280&publickey=emjiUw6XOGu%2BLZJ889vyaY%2F8U%2F7YozBqgT3MJ1SgZ3s%3D#DE");
+  assert.equal(w.kind, "WireGuard"); assert.equal(w.port, 51820);
+  assert.deepEqual(w.out.settings.address, ["10.80.0.24/32", "fd7a:76::1:18/128"]); assert.equal(w.out.settings.secretKey, "zy37+JPuPKBB2UGg++K3IqOat+hrXSkbzZKL6uzxDX4="); assert.equal(w.out.settings.peers[0].endpoint, "9.9.9.9:51820");
+  const other = parseLink("trojan://x@9.9.9.9:443#DE");
+  assert.deepEqual(choice([w, other], "auto", "auto").list, [other]); assert.deepEqual(choice([w, other], "auto", "WireGuard"), { list: [w], proto: "WireGuard" }); assert.deepEqual(choice([w], "auto", "auto").list, [w]);
+  const c = buildConfig([w], { platform: "android", ports: [1, 2] }); assert.equal(c.outbounds[0].protocol, "wireguard");
+});
+test("Flux through ArvanCloud", () => {
+  const s = parseLink("flux://id@9.9.9.9:443?tcp=443&udp=&sni=a.com&pbk=x&sid=y&host=a.trycloudflare.com&path=%2Fabc&arvan=cdn.example.com#DE"), l = doorsOf([s], { edges: 3 }), a = l.filter((d) => d.own);
+  assert.equal(a.length, 1); assert.equal(a[0].host, "cdn.example.com"); assert.equal(a[0].out.streamSettings.wsSettings.host, "cdn.example.com");
+  assert.equal(l.filter((d) => d.found).length, 3); assert.ok(l.filter((d) => d.found).every((d) => d.via === "a.trycloudflare.com")); // Cloudflare's own addresses never lead to it
+  const only = parseLink("flux://id@9.9.9.9:443?tcp=443&sni=a.com&pbk=x&sid=y&path=%2Fabc&arvan=cdn.example.com#DE"); assert.equal(only.doors.length, 2);
+});

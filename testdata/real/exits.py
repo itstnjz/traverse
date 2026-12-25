@@ -37,10 +37,10 @@ class H(http.server.BaseHTTPRequestHandler):
         n = int(s.path[2:]) if s.path[1:2] == "n" else 0; b = b"z" * n if n else s.client_address[0].encode()
         s.send_response(200); s.send_header("Content-Length", str(len(b))); s.end_headers(); s.wfile.write(b)
     def log_message(*a): pass
-def udp():
-    u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); u.bind(("45.77.12.7", 9000))
+def udp(port):
+    u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); u.bind(("45.77.12.7", port))
     while True: d, a = u.recvfrom(2000); u.sendto(a[0].encode(), a)
-threading.Thread(target=udp, daemon=True).start()
+for p in (9000, 443, 53): threading.Thread(target=udp, args=(p,), daemon=True).start()
 t = http.server.ThreadingHTTPServer(("45.77.12.7", 443), H); c = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); c.minimum_version = ssl.TLSVersion.TLSv1_3; c.set_alpn_protocols(["h2", "http/1.1"]); c.load_cert_chain(sys.argv[1]); t.socket = c.wrap_socket(t.socket, server_side=True, do_handshake_on_connect=False)
 threading.Thread(target=t.serve_forever, daemon=True).start()
 http.server.ThreadingHTTPServer(("45.77.12.7", 80), H).serve_forever()
@@ -52,7 +52,7 @@ def call(m, u, b=None, raw=False):
     except urllib.error.HTTPError as e: raise Exception(f"{m} {u}: {e.code} {e.read()[:300]}")
     return d if raw else json.loads(d or b"null")
 def curl(p="/", t=8): return ns("phone", f"curl -s -m {t} http://{SITE}{p}", check=False)
-def udp(): return ns("phone", f"""python3 -c "import socket;u=socket.socket(socket.AF_INET,socket.SOCK_DGRAM);u.settimeout(5);u.sendto(b'x',('{SITE}',9000));print(u.recv(99).decode())" """, check=False)
+def udp(port=9000, to=SITE): return ns("phone", f"""python3 -c "import socket;u=socket.socket(socket.AF_INET,socket.SOCK_DGRAM);u.settimeout(4);u.connect(('{to}',{port}));u.send(b'x');print(u.recv(99).decode())" """, check=False).split("\n")[-1]
 try:
     network(); open(W + "/web.py", "w").write(SERVER)
     sh(f"openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -subj /CN=www.asus.com -days 9 -keyout {W}/k -out {W}/c; cat {W}/k {W}/c > {W}/pem"); spawn(["ip", "netns", "exec", "web", sys.executable, W + "/web.py", W + "/pem"], "web.log")
@@ -77,14 +77,14 @@ try:
     open(W + "/ph/x509ca/ca.pem", "w").write("-----BEGIN CERTIFICATE-----\n" + "\n".join(re.findall(".{1,64}", ca)) + "\n-----END CERTIFICATE-----\n")
     open(W + "/ph/swanctl.conf", "w").write(f"""connections {{ t {{ version=2
  remote_addrs={val('RemoteAddress')}
- vips=0.0.0.0
+ vips=0.0.0.0, ::
  proposals=aes256-sha256-ecp256
  local {{ auth=eap-mschapv2
  id={dev}
  eap_id={val('AuthName')} }}
  remote {{ auth=pubkey
  id={val('RemoteIdentifier')} }}
- children {{ net {{ remote_ts=0.0.0.0/0
+ children {{ net {{ remote_ts=0.0.0.0/0, ::/0
  esp_proposals=aes256-sha256-ecp256
  }} }} }} }}
 secrets {{ eap-x {{ id={val('AuthName')}
@@ -99,11 +99,16 @@ secrets {{ eap-x {{ id={val('AuthName')}
     go = lambda a: call("POST", f"{site}/go?d={dev}&to={a}", {}); ok("not connected at first", not state()["on"])
     swan("--initiate --child net", True); ok("connected", up())
     s = state(); ok("the page sees it", s["on"] and s["addr"] == MAIN and s["secs"] > 0, s); ok("traffic leaves through the main server", curl() == MAIN, curl()); ok("UDP too", udp() == MAIN, udp())
+    if sh("cat /proc/net/if_inet6 2>/dev/null", False):
+        l = swan("--list-sas"); ok("IPv6 goes into the VPN too, and not around it", "fd66:" in l and "::/0" in l, l)
+    ok("the page is told the address that sites see", s["out"] == MAIN, s)
     a = re.search(r"#(\d+), ESTABLISHED", swan("--list-sas"))[1]
     drip = subprocess.Popen(f"ip netns exec phone curl -s -m 60 http://{SITE}/drip -o /dev/null; date +%s.%N", shell=True, stdout=subprocess.PIPE, text=True); time.sleep(1)
     t = time.time(); go(LOC); d = time.time() - t; ip = curl(); ok(f"another location: traffic leaves there after {d*1000:.0f} ms", ip == LOC, [ip, sh("iptables -t mangle -nvL TRAVERSE-EXIT", False), sh(f"tail -30 {W}/panel.log")]); ok("UDP too", udp() == LOC, udp())
     ok("what was open through the old location ended", (float(drip.communicate(timeout=70)[0]) - t) < 6)
-    ok("the VPN itself never stopped", re.search(r"#(\d+), ESTABLISHED", swan("--list-sas"))[1] == a); s = state(); ok("the page shows the new location", s["on"] and s["city"] == "New York" and s["addr"] == LOC, s)
+    ok("the VPN itself never stopped", re.search(r"#(\d+), ESTABLISHED", swan("--list-sas"))[1] == a); s = state(); ok("the page shows the new location", s["on"] and s["city"] == "New York" and s["addr"] == LOC and s["out"] == LOC and s["loc"] == "US", s)
+    put = lambda **k: call("POST", f"{site}/set?d={dev}", k); ok("QUIC works at first", udp(443) == LOC, udp(443)); put(noquic=True, turbo=True, dns=SITE)
+    ok("QUIC is refused at once", "Refused" in udp(443), udp(443)); ok("the chosen name server answers", udp(53, "10.66.255.53") == MAIN, [udp(53, "10.66.255.53"), sh("iptables -t nat -nvL TRAVERSE-DNS", False)]); ok("Turbo still leaves at the location", all(curl() == LOC for _ in range(6)) and "30250" in sh("iptables -t mangle -nL TRAVERSE-EXIT"), sh("iptables -t mangle -nL TRAVERSE-EXIT")); ok("other UDP still works", udp() == LOC, udp()); put(); ok("QUIC is back", udp(443) == LOC, udp(443))
     n = len(curl("/n30000000", 60)); ok("a large download arrives whole", n == 30000000, n)
     drip = subprocess.Popen(f"ip netns exec phone curl -s -m 60 http://{SITE}/drip -o /dev/null; date +%s.%N", shell=True, stdout=subprocess.PIPE, text=True); time.sleep(1); t = time.time(); go(MAIN)
     ok("and back", curl() == MAIN, curl()); ok("what was open through the other location ended", (float(drip.communicate(timeout=70)[0]) - t) < 6); go(LOC); ok("and there again", curl() == LOC)

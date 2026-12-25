@@ -12,18 +12,28 @@ const Group = ({ title, hint, children }) => <section class="grp"><h3>{title}</h
 export const Row = ({ i, a, b, go }) => <button class="row" onClick={go}><span class="ri"><I n={i} /></span><span class="grow"><span class="b">{a}</span><br /><span class="mute small one">{b}</span></span><I n="next" c="chev" /></button>;
 const desktop = () => ["win32", "darwin", "linux"].includes(bridge.platform), phone = () => bridge.platform === "android";
 
-export const ROUTES = () => [["auto", t("Fastest"), t("Traverse chooses, and prefers direct REALITY")], ["tcp", t("Direct"), "VLESS + REALITY"], ["udp", "UDP", "Hysteria2"], ["cdn", "Cloudflare", t("Slower, but hard to block")]];
+export const ROUTES = () => [["auto", t("Fastest"), t("Traverse chooses, and prefers direct REALITY")], ["tcp", t("Direct"), "VLESS + REALITY"], ["udp", "UDP", "Hysteria2"], ["cdn", t("Through a CDN"), t("Cloudflare or ArvanCloud. Slower, but hard to block")]];
 export const summary = {
   sites: (o) => { const a = o.sitesVpn.length, b = o.sitesDirect.length; return a + b ? t("{0} always through the VPN, {1} never", N(a), N(b)) : t("Choose sites that always or never use the VPN"); },
-  conn: (o) => [o.whole && t("Whole computer"), o.kill && o.whole && t("Kill switch"), o.turbo && bridge.race && "Turbo", ROUTES().find((r) => r[0] === o.route)?.[1], o.quic && t("No QUIC"), o.fragment && t("Split greeting"), o.mux && "Mux"].filter(Boolean).join(", "),
-  dns: (o) => (o.dns === "custom" ? o.dnsCustom || t("Custom") : DNS[o.dns]?.n) + " · " + { doh: "DoH", udp: "UDP", tcp: "TCP" }[o.dnsVia],
+  conn: (o) => bridge.clip ? [o.turbo && "Turbo", o.auto && t("Connects by itself"), o.ads && t("No ads"), o.quic && t("No QUIC")].filter(Boolean).join(", ") || t("Start, speed and ads") : [o.whole && t("Whole computer"), o.kill && o.whole && t("Kill switch"), o.turbo && bridge.race && "Turbo", ROUTES().find((r) => r[0] === o.route)?.[1], o.quic && t("No QUIC"), o.fragment && t("Split greeting"), o.mux && "Mux"].filter(Boolean).join(", "),
+  dns: (o) => bridge.clip ? (o.ads ? "AdGuard" : o.dns === "custom" ? o.dnsCustom || t("Custom") : DNS[o.dns]?.n) : (o.dns === "custom" ? o.dnsCustom || t("Custom") : DNS[o.dns]?.n) + " · " + { doh: "DoH", udp: "UDP", tcp: "TCP" }[o.dnsVia],
   apps: (o) => (o.appsMode === "off" || !o.apps.length ? t("Every app uses the VPN") : o.appsMode === "skip" ? t("{0} apps skip the VPN", N(o.apps.length)) : t("Only {0} apps use the VPN", N(o.apps.length))),
 };
+
+/** What the server does for an iPhone, and what the page can do by itself. */
+function ClipConn({ open, close, o, set, direct }) {
+  return <Sheet open={open} close={close} title={t("Connection")}>
+    <Group title={t("Start")}><div class="card list"><Toggle v={o.auto} set={set("auto")} a={t("Connect when Traverse opens")} /><Toggle v={o.again} set={set("again")} a={t("Reconnect by itself")} b={t("While Traverse is open on the screen")} /></div></Group>
+    {direct ? <><Group title={t("Speed")}><div class="card list"><Toggle v={o.turbo} set={set("turbo")} a="Turbo" b={t("Uses several routes to your location at once")} /><Toggle v={o.quic} set={set("quic")} a={t("Use TCP instead of QUIC")} b={t("Often faster where UDP is slowed down")} /></div></Group>
+      <Group title={t("Traffic")}><div class="card list"><Toggle v={o.ads} set={set("ads")} a={t("Block ads and trackers")} b={t("Works in every app, through AdGuard's name server")} /></div></Group></> : <p class="mute small hint">{t("To change more here, add Traverse to this iPhone once more from your plan's page.")}</p>}
+    <p class="mute small hint">{t("The whole iPhone always uses the VPN. Choosing single apps or websites, a kill switch and a fake location need an app from the App Store.")}</p></Sheet>;
+}
 
 /** Connection options. */
 export function ConnSheet({ open, close, o, set }) {
   const [login, setLogin] = useState(false), [helper, setHelper] = useState(false);
   useEffect(() => { if (!open || !desktop()) return; bridge.login?.().then(setLogin).catch(() => {}); bridge.helperInstalled?.().then(setHelper).catch(() => {}); }, [open, o.whole]);
+  if (bridge.clip) return <ClipConn {...{ open, close, o, set }} direct={bridge.clip.direct} />;
   return <Sheet open={open} close={close} title={t("Connection")}>
     {desktop() && <Group title={t("Protection")} hint={o.whole ? t("Your computer asks for permission once.") : ""}><div class="card list">
       <Toggle v={o.whole} set={set("whole")} a={t("Protect the whole computer")} b={t("Every app and game, not only browsers")} />
@@ -41,14 +51,14 @@ export function ConnSheet({ open, close, o, set }) {
 
 /** Name server options. */
 export function DnsSheet({ open, close, o, set }) {
-  const bad = o.dns === "custom" && !dnsAddress(o);
+  const clip = !!bridge.clip, bad = o.dns === "custom" && (clip ? !/^(\d{1,3}\.){3}\d{1,3}$/.test(o.dnsCustom || "") : !dnsAddress(o));
   return <Sheet open={open} close={close} title={t("DNS")}>
-    <Group title={t("Name server")} hint={t("Looks up website addresses through the VPN, so your provider cannot see or change them.")}><Radios list={[...Object.entries(DNS).map(([k, d]) => [k, d.n, d.note && t(d.note)]), ["custom", t("Custom")]]} on={o.dns} set={set("dns")} />
-      {o.dns === "custom" && <label class="inp wide"><input class="ltr" placeholder="1.1.1.1 / https://…/dns-query" value={o.dnsCustom} onInput={(e) => set("dnsCustom")(e.target.value.trim())} />{bad && <span class="err">{t("Enter an IP address or an https:// address")}</span>}</label>}</Group>
-    <Group title={t("Lookups travel as")} hint={t("DoH is encrypted and hardest to tamper with. UDP is the quickest.")}><Seg label={t("Lookups travel as")} list={[["doh", "DoH"], ["udp", "UDP"], ["tcp", "TCP"]]} on={o.dnsVia} set={set("dnsVia")} /></Group>
+    <Group title={t("Name server")} hint={clip && o.ads ? t("AdGuard is used while ads are blocked.") : t("Looks up website addresses through the VPN, so your provider cannot see or change them.")}><Radios list={[...Object.entries(DNS).map(([k, d]) => [k, d.n, d.note && t(d.note)]), ["custom", t("Custom")]]} on={o.dns} set={set("dns")} />
+      {o.dns === "custom" && <label class="inp wide"><input class="ltr" placeholder={clip ? "1.1.1.1" : "1.1.1.1 / https://…/dns-query"} value={o.dnsCustom} onInput={(e) => set("dnsCustom")(e.target.value.trim())} />{bad && <span class="err">{t(clip ? "Enter an IPv4 address" : "Enter an IP address or an https:// address")}</span>}</label>}</Group>
+    {!clip && <><Group title={t("Lookups travel as")} hint={t("DoH is encrypted and hardest to tamper with. UDP is the quickest.")}><Seg label={t("Lookups travel as")} list={[["doh", "DoH"], ["udp", "UDP"], ["tcp", "TCP"]]} on={o.dnsVia} set={set("dnsVia")} /></Group>
     {o.bypass && <Group title={t("For Iranian sites")} hint={t("Used only for sites that open directly, without the VPN.")}><Radios list={[...Object.entries(LOCAL_DNS).map(([k, d]) => [k, t(d.n), d.ip === "localhost" ? "" : d.ip]), ["custom", t("Custom")]]} on={o.local} set={set("local")} />
       {o.local === "custom" && <label class="inp wide"><input class="ltr" placeholder="178.22.122.100" value={o.localCustom} onInput={(e) => set("localCustom")(e.target.value.trim())} /></label>}</Group>}
-    <Group title={t("Internet addresses")} hint={t("IPv6 only helps if your server has it. IPv4 alone is the most reliable.")}><Seg label={t("Internet addresses")} list={[["v4", "IPv4"], ["prefer4", t("Prefer IPv4")], ["both", "IPv4 + IPv6"]]} on={o.ip} set={set("ip")} /></Group>
+    <Group title={t("Internet addresses")} hint={t("IPv6 only helps if your server has it. IPv4 alone is the most reliable.")}><Seg label={t("Internet addresses")} list={[["v4", "IPv4"], ["prefer4", t("Prefer IPv4")], ["both", "IPv4 + IPv6"]]} on={o.ip} set={set("ip")} /></Group></>}
   </Sheet>;
 }
 

@@ -32,6 +32,7 @@ function parseFlux(u, q, id, name, host) {
   for (const port of list(q.tcp)) doors.push({ route: "tcp", host, port, out: vless(host, port, stream({ type: "tcp", security: "reality", sni: q.sni, fp: q.fp, pbk: q.pbk, sid: q.sid }, host), "xtls-rprx-vision") });
   for (const port of list(q.udp)) doors.push({ route: "udp", udp: true, host, port, out: hysteria(host, port, id, q.name, q.pin, q.obfs) });
   if (q.host) for (const a of [q.host, ...(q.edge || "").split(",").filter(Boolean)]) doors.push({ route: "cdn", via: q.host, host: a, port: 443, out: vless(a, 443, stream({ type: "ws", security: "tls", sni: q.host, host: q.host, path: q.path, fp: q.fp, alpn: "http/1.1" }, q.host)) });
+  if (q.arvan) doors.push({ route: "cdn", own: "ArvanCloud", via: q.arvan, host: q.arvan, port: 443, out: vless(q.arvan, 443, stream({ type: "ws", security: "tls", sni: q.arvan, host: q.arvan, path: q.path, fp: q.fp, alpn: "http/1.1" }, q.arvan)) });
   return doors.length && id ? { name: name || host, kind: "Flux", host, port: +(u.port || 443), bridge: q.bridge === "1", doors } : null;
 }
 function hysteria(address, port, auth, sni, pin, obfs) {
@@ -84,6 +85,10 @@ export function parseLink(link) {
       } else if (scheme === "hysteria2" || scheme === "hy2") {
         r.kind = "Hysteria2"; r.udp = true;
         r.out = hysteria(host, port, id, q.sni, q.pinSHA256, q.obfs === "salamander" ? q["obfs-password"] || "" : undefined);
+      } else if (scheme === "wireguard") {
+        if (!q.publickey || !q.address) return null;
+        r.kind = "WireGuard"; r.udp = true;
+        r.out = { protocol: "wireguard", settings: { secretKey: id, address: q.address.split(","), mtu: +q.mtu || 1280, noKernelTun: true, peers: [{ publicKey: q.publickey, endpoint: u.host, keepAlive: 25, allowedIPs: ["0.0.0.0/0", "::/0"] }] } };
       } else return null;
     }
   } catch { return null; }
@@ -114,6 +119,7 @@ export const skey = (s) => (s.country || "??") + "|" + s.kind + "|" + s.host + "
 export const PROTOCOLS = [
   { k: "Flux", d: "Finds an open route by itself. Best choice", core: 1 }, { k: "REALITY", d: "Fast, looks like a normal website", core: 1 }, { k: "Hysteria2", d: "For weak or mobile internet", core: 1 },
   { k: "XHTTP", d: "For networks that cut long connections" }, { k: "Shadowsocks", d: "Light and simple" }, { k: "VLESS", d: "Usually through Cloudflare" }, { k: "Trojan", d: "Usually through Cloudflare" }, { k: "VMess", d: "Usually through Cloudflare" },
+  { k: "WireGuard", d: "Fast and light, but easy to recognise" },
   { k: "IKEv2", d: "This device's own VPN", core: 1, vpn: 1 }, { k: "OpenVPN UDP", d: "Opens in the OpenVPN app", core: 1, vpn: 1 }, { k: "OpenVPN TCP", d: "Opens in the OpenVPN app", core: 1, vpn: 1 },
 ];
 /** Servers of a place: "auto", a country ("DE"), a city in it ("DE/Berlin"), or one address in it ("DE|1.2.3.4"). */
@@ -123,7 +129,7 @@ export const countryIn = (at) => at.split(/[|/]/)[0];
 export const citiesIn = (l) => [...new Set(l.map((s) => s.city).filter(Boolean))];
 /** The servers to use for a place and a protocol. A protocol the place does not have counts as automatic. */
 export function choice(all, at, proto) {
-  const base = inPlace(all, at), l = proto === "auto" ? [] : base.filter((s) => s.kind === proto);
+  const here = inPlace(all, at), plain = here.filter((s) => s.kind !== "WireGuard"), base = plain.length ? plain : here, l = proto === "WireGuard" ? here.filter((s) => s.kind === proto) : proto === "auto" ? [] : base.filter((s) => s.kind === proto);
   return l.length ? { list: l, proto } : { list: base, proto: "auto" };
 }
 /** Saved choices of versions before 2.5 named one server: "DE|IKEv2|1.2.3.4:500". */

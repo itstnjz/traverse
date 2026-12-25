@@ -105,7 +105,7 @@ func (a *App) serveHome(w http.ResponseWriter, r *http.Request, u *User, file st
 		h.Set("Cache-Control", "no-store")
 		h.Set("X-Robots-Tag", "noindex")
 		h.Set("Referrer-Policy", "no-referrer")
-		h.Set("Content-Security-Policy", "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://www.cloudflare.com https://speed.cloudflare.com https://*."+homeTrigger+"; worker-src 'self'; script-src 'self' 'nonce-"+nonce+"'; frame-ancestors 'none'")
+		h.Set("Content-Security-Policy", "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://*.cloudflare.com https://*."+homeTrigger+"; worker-src 'self'; script-src 'self' 'nonce-"+nonce+"'; frame-ancestors 'none'")
 		var out io.Writer = w
 		if strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
 			h.Set("Content-Encoding", "gzip")
@@ -118,6 +118,9 @@ func (a *App) serveHome(w http.ResponseWriter, r *http.Request, u *User, file st
 	case "home/sub":
 		h.Set("Cache-Control", "no-store")
 		reply(w, 200, a.homeSub(u, devOf(r)))
+	case "home/more":
+		h.Set("Cache-Control", "no-store")
+		reply(w, 200, a.homeMore(u))
 	case "home/icon.png":
 		subAsset(w, r, "icon.png")
 	case "home/kalameh-400.ttf":
@@ -130,7 +133,7 @@ func (a *App) serveHome(w http.ResponseWriter, r *http.Request, u *User, file st
 		h.Set("Cache-Control", "no-store")
 		q := r.URL.Query()
 		if dev := devOf(r); dev != "" {
-			reply(w, 200, a.phoneState(a.planState(u, clientIP(r)), u, dev, clientIP(r), q.Get("exit"), q.Get("ip")))
+			reply(w, 200, a.phoneState(a.planState(u, clientIP(r)), u, dev, clientIP(r), q.Get("exit")))
 			return true
 		}
 		reply(w, 200, a.homeState(u, clientIP(r), q.Get("exit"), q.Get("ip")))
@@ -215,6 +218,23 @@ func (a *App) homeSub(u *User, dev string) M {
 	h := a.subHeaders(u)
 	h["traverse-places"] = a.places(at)
 	return M{"body": strings.Join(links, "\n"), "headers": h}
+}
+
+// homeMore lists what the page itself cannot run and opens in other apps instead.
+func (a *App) homeMore(u *User) M {
+	ks := []string{}
+	if u.CanConnect(time.Now().Unix()) {
+		for _, e := range a.endpoints(u, false) {
+			if !slices.Contains(ks, e.In.Kind) {
+				ks = append(ks, e.In.Kind)
+			}
+		}
+	}
+	vpn := a.vpnFiles(u)
+	if vpn == nil {
+		vpn = []M{}
+	}
+	return M{"server": a.st.Settings().ServerName, "sub": a.subURL(u), "kinds": ks, "vpn": vpn, "login": vpnLogins(a.st.Users())[u.ID], "pass": vpnPass(u)}
 }
 
 func (a *App) planState(u *User, ip string) M {

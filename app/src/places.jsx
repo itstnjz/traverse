@@ -4,6 +4,7 @@ import maps from "./maps.json";
 import { t, N, country, city, placeName, lang } from "./i18n.js";
 import { I, Sheet } from "./ui.jsx";
 import { bridge } from "./bridge.js";
+import { elsewhere } from "./clip-more.jsx";
 import { PROTOCOLS, inPlace, citiesIn } from "./engine.js";
 const Shape = ({ c }) => (maps[c] ? <svg class="map" viewBox="-2 -2 104 104" aria-hidden="true"><path d={maps[c]} /></svg> : <I n="fast" c="map bolt" />);
 export const Flag = ({ c }) => (c === "auto" || c === "??" ? <span class="fl"><I n="fast" /></span> : <img class="fl" src={`flags/${c}.svg`} alt="" draggable={false} />);
@@ -44,12 +45,14 @@ export function PlaceSheet({ open, close, first, choose, ...p }) {
 }
 
 /** One list of protocols for every country. What the chosen country does not have cannot be picked. */
-export function ProtoSheet({ open, close, all, at, proto, pick, refresh, busy, again }) {
+export function ProtoSheet({ more, other, open, close, all, at, proto, pick, refresh, busy, again }) {
   const here = inPlace(all, at), has = (l, k) => l.some((s) => s.kind === k), list = PROTOCOLS.filter((p) => (p.core && !bridge.clip) || has(all, p.k)), place = at === "auto" ? "" : placeName(at), ike = here.find((s) => s.native === "ikev2");
   const row = (k, a, b, ok = true) => <button key={k} class="rad" role="radio" aria-checked={proto === k} aria-pressed={proto === k} disabled={!ok} onClick={() => pick(k)}><i /><span class="grow"><span class="b">{a}</span><br /><span class="mute small">{b}</span></span></button>;
   const rows = (vpn) => list.filter((p) => !!p.vpn === vpn).map((p) => { const ok = has(here, p.k); return row(p.k, <span class="ltr">{p.k}</span>, ok ? t(p.d) : has(all, p.k) ? t("Not available in {0}", place) : t("Not in your subscription"), ok); });
   return <Sheet open={open} close={close} title={t("Protocol")}><div role="radiogroup" aria-label={t("Protocol")}><div class="radios">{row("auto", t("Automatic"), t("Traverse finds the fastest open route"))}</div>
-    {!bridge.clip && <div class="grp"><div class="radios">{rows(false)}</div></div>}<div class="grp"><h3>{t("Classic VPN")}</h3><div class="radios">{rows(true)}</div></div></div>
+    {!bridge.clip && <div class="grp"><div class="radios">{rows(false)}</div></div>}<div class="grp"><h3>{t("Classic VPN")}</h3><div class="radios">{rows(true)}</div></div>
+    {bridge.clip && <div class="grp"><h3>{t("In another app")}</h3>{more ? <div class="radios">{elsewhere(more).map((p) => <button key={p.k} class="rad" onClick={() => other(p)}><span class="grow"><span class="b ltr">{p.k}</span><br /><span class="mute small">{t(p.d)}</span></span><I n="next" c={"chev" + (lang === "fa" ? " flip" : "")} /></button>)}</div> : <p class="mute small">{t("Loading")}</p>}
+      <p class="mute small hint">{t("Apple allows only IKEv2 without an App Store app. The others open in one, with your plan already in it.")}</p></div>}</div>
     {again && ike && <div class="nope"><p class="mute small">{t("macOS asks once to install the VPN profile. After that Traverse switches IKEv2 on and off by itself.")}</p><button class="btn soft" onClick={() => again(ike)}>{t("Install the IKEv2 profile again")}</button></div>}
     {refresh && list.some((p) => !has(all, p.k)) && <div class="nope"><p class="mute small">{t("Added a protocol in the panel? Refresh to see it here.")}</p><button class="btn soft" disabled={busy} onClick={refresh}>{busy ? t("Refreshing") : t("Refresh subscription")}</button></div>}</Sheet>;
 }

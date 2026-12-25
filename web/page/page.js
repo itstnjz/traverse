@@ -28,7 +28,7 @@ import { cityName } from "../../app/src/cities.js";
       other: "Use another app", otherB: { android: "Already have one of these? Tap its name to add your plan.", win: "Already have Hiddify? Click it to add your plan. For v2rayN, copy your link and paste it in.", mac: "Already have one of these? Click its name to add your plan." }, oInstall: "Install one of these apps", oInstallB: { android: "Hiddify, Happ or v2rayNG.", win: "Hiddify or v2rayN.", mac: "Streisand, V2Box or Hiddify." },
       hand: { ios: "Continue on your iPhone", android: "Continue on your phone", win: "Continue on your PC", mac: "Continue on your Mac" }, scan: "Point its camera at this code. This page opens there with the right steps.", send: "Copy this page's address and open it on that computer.", sendP: "Copy this page's address and open it on that phone.", steps: "Show the steps here",
       link: "Your link", linkB: "For any VPN app, or another phone", copyLink: "Copy link", copy: "Copy", copied: "Copied",
-      locs: "Single locations", locsB: (n) => (n === 1 ? "1 connection to copy" : `${n} connections to copy`), man: "Manual setup", manB: "OpenVPN and built-in VPN settings", login: "User name", pass: "Password", files: "iPhone, iPad, Mac", swap: "فارسی", more: "More ways to connect",
+      locs: "Single locations", locsB: (n) => (n === 1 ? "1 connection to copy" : `${n} connections to copy`), man: "Manual setup", manB: "WireGuard, OpenVPN and built-in VPN settings", login: "User name", pass: "Password", files: "iPhone, iPad, Mac", device: (n) => `WireGuard, device ${n}`, tg: "SOCKS5 in Telegram", swap: "فارسی", more: "More ways to connect",
       leftGB: "GB left", noLimit: "No limit", usedK: "Used", of: (a) => `of ${a} GB`, timeK: "Time left", dayU: (n) => (n === 1 ? "day" : "days"), noEnd: "No end", placesK: "Locations", placeU: (n) => (n === 1 ? "country" : "countries"),
     },
     fa: {
@@ -47,7 +47,7 @@ import { cityName } from "../../app/src/cities.js";
       other: "استفاده از برنامه‌ای دیگر", otherB: { android: "یکی از این‌ها را دارید؟ نامش را بزنید تا اشتراک اضافه شود.", win: "اگر Hiddify دارید، آن را بزنید تا اشتراک اضافه شود. برای v2rayN لینک را کپی کنید و در آن بچسبانید.", mac: "یکی از این‌ها را دارید؟ نامش را بزنید تا اشتراک اضافه شود." }, oInstall: "یکی از این برنامه‌ها را نصب کنید", oInstallB: { android: "Hiddify، ‏Happ یا v2rayNG.", win: "Hiddify یا v2rayN.", mac: "Streisand، ‏V2Box یا Hiddify." },
       hand: { ios: "روی آیفون ادامه دهید", android: "روی گوشی ادامه دهید", win: "روی ویندوز ادامه دهید", mac: "روی مک ادامه دهید" }, scan: "دوربینش را روی این کد بگیرید. همین صفحه با مراحل درست آنجا باز می‌شود.", send: "نشانی این صفحه را کپی و در آن رایانه باز کنید.", sendP: "نشانی این صفحه را کپی و در آن گوشی باز کنید.", steps: "مراحل را همین‌جا نشان بده",
       link: "لینک شما", linkB: "برای هر برنامهٔ VPN یا گوشی دیگر", copyLink: "کپی لینک", copy: "کپی", copied: "کپی شد",
-      locs: "مکان‌های تکی", locsB: (n) => `${n} اتصال برای کپی`, man: "تنظیم دستی", manB: "OpenVPN و VPN داخلی دستگاه", login: "نام کاربری", pass: "رمز عبور", files: "iPhone, iPad, Mac", swap: "English", more: "راه‌های دیگر اتصال",
+      locs: "مکان‌های تکی", locsB: (n) => `${n} اتصال برای کپی`, man: "تنظیم دستی", manB: "WireGuard، ‏OpenVPN و VPN داخلی دستگاه", login: "نام کاربری", pass: "رمز عبور", files: "iPhone, iPad, Mac", device: (n) => `WireGuard، دستگاه ${n}`, tg: "SOCKS5 در تلگرام", swap: "English", more: "راه‌های دیگر اتصال",
       leftGB: "گیگابایت مانده", noLimit: "نامحدود", usedK: "مصرف شده", of: (a) => `از ${a} گیگابایت`, timeK: "زمان مانده", dayU: () => "روز", noEnd: "بدون پایان", placesK: "مکان‌ها", placeU: () => "کشور",
     },
   };
@@ -94,10 +94,10 @@ import { cityName } from "../../app/src/cities.js";
 
   function schemes(list) {
     const n = encodeURIComponent(D.server), u = encodeURIComponent(D.sub);
-    const to = { Streisand: `streisand://import/${D.sub}#${n}`, Happ: `happ://add/${D.sub}`, V2Box: `v2box://install-sub?url=${u}&name=${n}`, Hiddify: `hiddify://import/${D.sub}#${n}`, v2rayNG: `v2rayng://install-sub?url=${u}&name=${n}` };
+    const to = { Streisand: `streisand://import/${D.sub}#${n}`, Happ: `happ://add/${D.sub}`, V2Box: `v2box://install-sub?url=${u}&name=${n}`, Hiddify: `hiddify://import/${D.sub}#${n}`, v2rayNG: `v2rayng://install-sub?url=${u}&name=${n}`, Karing: `karing://install-config?url=${u}&name=${n}` };
     return E("div", { class: "apps" }, list.map((x) => E("a", { href: to[x] }, x)));
   }
-  const APPS = { ios: ["Streisand", "Happ", "V2Box", "Hiddify"], android: ["Hiddify", "Happ", "v2rayNG"], win: ["Hiddify"], mac: ["Streisand", "V2Box", "Hiddify"] };
+  const APPS = { ios: ["Streisand", "Happ", "V2Box", "Hiddify", "Karing"], android: ["Hiddify", "Happ", "v2rayNG", "Karing"], win: ["Hiddify"], mac: ["Streisand", "V2Box", "Hiddify"] };
   const canLink = D.sub && items.length > 0;
 
   // ---------- the plan, on the planet
@@ -181,10 +181,10 @@ import { cityName } from "../../app/src/cities.js";
       const seen = {}, all = {}; const id = (x) => place(x) + x.via; items.forEach((x) => (all[id(x)] = (all[id(x)] || 0) + 1));
       out.push(fold("pin", T.locs, T.locsB(lang === "fa" ? num(items.length) : items.length), null, E("ul", { class: "rows" }, items.map((x) => { const k = id(x), n = (seen[k] = (seen[k] || 0) + 1); return E("li", null, flag(x.cc), E("div", { class: "grow" }, E("b", null, place(x)), E("span", { class: "small" }, x.via + (all[k] > 1 ? " " + num(n) : ""))), copier(x.link, T.copy, place(x))); }))));
     }
-    if (vpn.length) out.push(fold("tune", T.man, T.manB, null, E("ul", { class: "rows" },
+    if (vpn.length) out.push(fold("tune", T.man, T.manB, null, vpn.some((x) => /^(IKEv2|OpenVPN)/.test(x.kind)) && E("ul", { class: "rows" },
       [[T.login, D.login], [T.pass, D.pass]].map(([k, v]) => E("li", null, E("div", { class: "grow" }, E("span", { class: "small" }, k), E("b", null, E("span", { class: "ltr" }, v))), copier(v, T.copy, k)))
       ), D.iphone && E("ul", { class: "rows" }, E("li", null, E("div", { class: "grow" }, E("b", null, "iPhone"), E("span", { class: "small" }, T.all)), E("a", { class: "cp", href: base + "/iphone.mobileconfig" }, I("get"), T.allB))), byPlace().map((l) => E("details", { class: "spot" }, E("summary", null, flag(l[0].cc), E("span", { class: "grow" }, place(l[0]), E("small", null, E("span", { class: "ltr" }, l[0].addr))), I("down", "chev")),
-        E("div", { class: "files" }, l.flatMap((x) => x.files.map((f) => E("a", { class: "cp", href: `${base}/${f.file}`, download: /mobileconfig$/.test(f.file) ? null : "" }, I("get"), E("span", { class: "ltr" }, f.label === "OpenVPN" ? x.kind : f.label)))))))));
+        E("div", { class: "files" }, l.flatMap((x) => (x.link ? [E("a", { class: "cp", href: x.link }, I("next"), T.tg), copier(`socks5://${x.login}:${x.pass}@${x.addr}:${x.port}`, "SOCKS5"), copier(`http://${x.login}:${x.pass}@${x.addr}:${x.port}`, "HTTP")] : []).concat(x.files.map((f) => E("a", { class: "cp", href: `${base}/${f.file}`, download: /mobileconfig$/.test(f.file) ? null : "" }, I("get"), E("span", { class: "ltr" }, /^Device \d$/.test(f.label) ? T.device(lang === "fa" ? num(+f.label.slice(7)) : f.label.slice(7)) : f.label === "OpenVPN" ? x.kind : f.label))))))))));
     return out.length ? E("section", { class: "more", "aria-label": T.more }, out) : null;
   }
 

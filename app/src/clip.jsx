@@ -14,9 +14,17 @@ const own = () => encodeURIComponent(keep.get("own") || "");
 async function trace() { const t = performance.now(), r = await timed("https://www.cloudflare.com/cdn-cgi/trace", 3000), s = await r.text(); pace.push(performance.now() - t); if (pace.length > 6) pace.shift(); seen = /^ip=(\S+)/m.exec(s)?.[1] || ""; return s; }
 /** Whether this phone comes through one of the servers, from the panel. Throws when the panel can't be reached. */
 async function look() {
-  const n = ++asked, t = trace().catch(() => { seen = ""; }); await (dev ? Promise.race([t, sleep(1200)]) : t); // it also passes through the VPN, which shows the server that the phone is really there
+  const n = ++asked, t = trace().catch(() => { seen = ""; }); await (dev ? Promise.race([t, sleep(1200)]) : t);
+  // Seen with the old address? Either the VPN is off, or iOS used a connection from before it. A name that nobody looked up yet goes through the VPN if it is on, and the server notices.
+  if (dev && seen && seen === keep.get("own")) { fetch(`https://p${Date.now().toString(36)}.cloudflare.com/`, { mode: "no-cors", cache: "no-store" }).catch(() => {}); await sleep(300); } // it also passes through the VPN, which shows the server that the phone is really there
   const r = await timed(`${BASE}/state?${me}exit=${encodeURIComponent(seen)}&ip=${own()}`, 4000); if (!r.ok) throw new Error("state"); const s = await r.json();
   if (n === asked) { S = s; known = true; if (!S.on) keep.set("own", S.ip); } return s;
+}
+/** The address other sites see. iOS goes on using connections that were open before the VPN, so a site can still answer with
+ *  the old one for minutes. The server knows for certain where the traffic comes out. */
+async function address() {
+  const s = await look().catch(() => null); if (!s?.out) return trace();
+  let loc = s.loc; if (!loc && !s.on) loc = /^loc=(\S+)/m.exec(await trace().catch(() => ""))?.[1] || ""; return `ip=${s.out}\nloc=${loc}\n`;
 }
 const server = (s) => (s.on ? { host: s.addr, country: s.cc || "??", city: s.city, since: Date.now() - (s.secs || 0) * 1000 } : null);
 /** The server sends this phone's traffic out through another location. The VPN itself stays as it is. */
@@ -26,10 +34,10 @@ const knock = () => fetch(`https://c${Date.now().toString(36)}.${D.trigger}/`, {
 async function until(want, secs, each) { const mine = ++run; for (let i = 0, end = Date.now() + secs * 1000; Date.now() < end; i++) { each?.(i); await sleep(700); if (mine !== run) throw new Error("replaced"); const s = await look().catch(() => null); if (mine !== run) throw new Error("replaced"); if (s && s.on === want) return s; } return null; }
 
 globalThis.traverse = {
-  platform: "clip", clip: { safari: () => { location.href = BASE; }, server: D.server, shortcut: () => !!keep.get("sc"), setShortcut: (v) => keep.set("sc", v), makeShortcut: () => { location.href = "shortcuts://create-shortcut"; }, now: async () => server(await look()), dead: () => (S.can || !known ? "" : S.status), direct: !!dev, link: location.origin + BASE },
+  platform: "clip", clip: { safari: () => { location.href = BASE; }, server: D.server, shortcut: () => !!keep.get("sc"), setShortcut: (v) => keep.set("sc", v), makeShortcut: () => { location.href = "shortcuts://create-shortcut"; }, now: async () => server(await look()), more: async () => { const r = await timed(`${BASE}/home/more?${me}`, 9000); if (!r.ok) throw new Error("more"); return r.json(); }, tell: async (body) => { const r = await timed(`${BASE}/set?${me}`, 9000, { method: "POST", body }).catch(() => null); if (!r?.ok) throw new Error("This setting could not be saved. Check your internet and try again."); }, dead: () => (S.can || !known ? "" : S.status), direct: !!dev, link: location.origin + BASE },
   theme() {}, // the page's own color is behind the clock
   fetchText: async (u) => { if (!u.startsWith(location.origin + BASE)) throw new Error("elsewhere"); const r = await timed(`${BASE}/home/sub?${me}`, 9000); if (!r.ok) return { status: r.status, body: "", headers: {} }; const s = await r.json(); return { status: 200, body: s.body, headers: s.headers }; },
-  ping: async (l) => l.map(() => 0), ports: async () => [0, 0], start: async () => {}, stop: async () => {}, testRoute: async () => {}, myIp: trace,
+  ping: async (l) => l.map(() => 0), ports: async () => [0, 0], start: async () => {}, stop: async () => {}, testRoute: async () => {}, myIp: address,
   status: async () => { const s = server(await look().catch(() => S)); return s ? { running: true, native: s, since: s.since } : { running: false }; },
   // The page is asked for these a little less often than an app would be, since every answer comes from the server.
   metrics: async () => { if (!S.on || !S.secs) throw new Error("unknown"); const l = [...pace].sort((a, b) => a - b); return { stats: { outbound: { "px-0": { uplink: S.up, downlink: S.down } } }, observatory: { "px-0": { alive: true, delay: Math.round(l[0] || 0) } } }; },
