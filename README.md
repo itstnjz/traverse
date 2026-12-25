@@ -70,6 +70,8 @@ Under **Add connection → Direct** there are also **Trojan + REALITY** and **VL
 
 **Add connection → Classic VPN** adds IKEv2, OpenVPN UDP or OpenVPN TCP to any location. Traverse installs strongSwan or OpenVPN on that server the first time, signs a certificate for it, and keeps their users in step with the panel: the same groups, data limits and end dates, with traffic counted in the same totals. Someone whose plan ends is signed out at once.
 
+On an iPhone, the subscription page starts with **Add VPN to iPhone**: one profile that puts every IKEv2 location into the iPhone's own VPN settings, with no app, Apple ID or renewal.
+
 Each user's subscription page then lists their user name, password and files: a profile for iPhone, iPad and Mac, a strongSwan profile for Android, a setup script for Windows' own VPN settings, and `.ovpn` files for the OpenVPN apps.
 
 Open UDP 500 and 4500 for IKEv2, and the port shown for OpenVPN (1194 unless taken) in your provider's firewall.

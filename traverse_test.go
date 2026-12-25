@@ -784,6 +784,15 @@ func TestVPN(t *testing.T) {
 	if len(nl) != 3 || len(at) != 3 || !strings.HasPrefix(nl[0], "ikev2://sara-m:"+vpnPass(u)+"@9.9.9.9?") || !strings.Contains(nl[1]+nl[2], "proto=tcp") {
 		t.Fatal(nl)
 	}
+	// One profile for an iPhone's own settings, with the same identifiers each time so that adding it again updates it.
+	_, ct, ip, ok := a.vpnFile(u, iphoneFile)
+	_, _, again, _ := a.vpnFile(u, iphoneFile)
+	if !ok || ct != "application/x-apple-aspen-config" || xml.Unmarshal(ip, new(any)) != nil || !bytes.Equal(ip, again) || strings.Count(string(ip), "com.apple.vpn.managed") != 1 || strings.Count(string(ip), "com.apple.security.root") != 1 || strings.Contains(string(ip), "GB") || strings.Contains(string(ip), "PRIVATE") {
+		t.Fatal(ct, string(ip))
+	}
+	if _, _, _, ok := a.vpnFile(off, iphoneFile); ok {
+		t.Fatal("a turned-off user downloads the iPhone profile")
+	}
 	if _, _, _, ok := a.vpnFile(off, "0-1.ovpn"); ok {
 		t.Fatal("a turned-off user downloads a profile")
 	}
