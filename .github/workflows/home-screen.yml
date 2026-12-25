@@ -5,14 +5,14 @@ permissions: { contents: read }
 defaults: { run: { working-directory: app, shell: bash } }
 jobs:
   webkit: # the engine of every browser on an iPhone
-    runs-on: macos-15
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
-      - run: npm i --no-save --ignore-scripts playwright-core@1.58 && npx playwright-core install webkit
+      - run: npm i --no-save --ignore-scripts playwright-core@1.58 && npx playwright-core install --with-deps webkit > /dev/null
         env: { ELECTRON_SKIP_BINARY_DOWNLOAD: 1 }
       - run: ENGINE=webkit SHOT=$PWD/shots node test/clip.mjs || ENGINE=webkit SHOT=$PWD/shots node test/clip.mjs
       - if: always()
-        run: for f in off on fa guide get-en; do sips -Z 700 shots/h-$f.png --out s-$f.jpg -s format jpeg -s formatOptions 55 >/dev/null && echo "IMG-$f $(base64 -i s-$f.jpg | tr -d '\n')"; done
+        run: pip install -q pillow --break-system-packages; for f in off on fa guide get-en; do python3 -c "from PIL import Image;i=Image.open('shots/h-$f.png').convert('RGB');i.thumbnail((420,900));i.save('s.jpg',quality=60)" && echo "IMG-$f $(base64 -w0 s.jpg)"; done
