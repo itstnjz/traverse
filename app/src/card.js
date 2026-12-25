@@ -15,37 +15,16 @@ export const flagImage = (c) => (!c ? Promise.resolve("") : (seen[c] ||= new Pro
 
 
 /**
- * The app icon in the colors of a palette: the mark over the glowing edge of the planet, as on the home screen.
+ * The app icon in the colors of a palette: the mark on one plain color, nothing else.
  * "layer" gives only the back or only the mark, for Android, which moves the two against each other.
  */
 export function paintIcon(k, n, { margin = 0, round = 0.225, layer = "", inset = 0 } = {}) {
-  const c = iconOf(k), e = document.createElement("canvas"), x = e.getContext("2d", { willReadFrequently: true }); e.width = e.height = n; const small = n < 40;
-  const s = n * (1 - 2 * margin), P = 1024; x.translate(n * margin, n * margin); x.scale(s / P, s / P);
-  if (!layer) { x.beginPath(); x.roundRect(0, 0, P, P, P * round); x.clip(); }
+  const c = iconOf(k), e = document.createElement("canvas"), x = e.getContext("2d"); e.width = e.height = n;
+  const s = n * (1 - 2 * margin); x.translate(n * margin, n * margin); x.scale(s / 1024, s / 1024);
+  if (!layer) { x.beginPath(); x.roundRect(0, 0, 1024, 1024, 1024 * round); x.clip(); }
+  if (layer !== "mark") { x.fillStyle = c.back; x.fillRect(0, 0, 1024, 1024); }
   // On Android a third of each layer lies outside the visible shape.
-  const z = inset ? 1 - 2 * inset : 1, fit = () => { x.translate(P * inset, P * inset); x.scale(z, z); };
-  const rad = (cx, cy, r0, r1, l) => { const g = x.createRadialGradient(cx, cy, r0, cx, cy, r1); l.forEach(([a, v]) => g.addColorStop(a, v)); return g; }, lin = (x0, y0, x1, y1, l) => { const g = x.createLinearGradient(x0, y0, x1, y1); l.forEach(([a, v]) => g.addColorStop(a, v)); return g; };
-  if (layer !== "mark") {
-    x.save(); fit(); const o = inset * P / z, all = () => x.fillRect(-o, -o, P + 2 * o, P + 2 * o);
-    x.fillStyle = lin(150, -60, 700, 1000, [[0, c.top], [0.55, c.mid], [1, c.low]]); all();
-    x.fillStyle = rad(820, 120, 0, 760, [[0, c.air + "66"], [1, c.air + "00"]]); all();
-    // The planet: its night side below, the air around it, and the bright edge where the sun comes over.
-    const X = 470, Y = 1420, R = 700; x.fillStyle = rad(X, Y, R * 0.98, R + 330, [[0, c.air + "e6"], [0.16, c.air + "8c"], [0.45, c.air + "30"], [1, c.air + "00"]]); all();
-    x.save(); x.beginPath(); x.arc(X, Y, R, 0, 7); x.clip(); x.fillStyle = lin(120, 800, 900, 1024, [[0, c.ground], [1, c.ground2]]); all(); x.fillStyle = rad(X, Y, R - 190, R, [[0, c.rim + "00"], [0.6, c.air + "38"], [0.9, c.air + "b0"], [1, c.rim + "ff"]]); all(); x.restore();
-    x.lineWidth = small ? 26 : 9; x.strokeStyle = lin(60, 0, 960, 0, [[0, c.rim + "10"], [0.35, c.rim + "b0"], [0.72, "#ffffff"], [1, c.rim + "50"]]); x.beginPath(); x.arc(X, Y, R, 0, 7); x.stroke();
-    if (!small) { x.globalCompositeOperation = "lighter"; x.fillStyle = rad(700, 762, 0, 210, [[0, "#ffffffb0"], [0.12, c.rim + "80"], [0.5, c.air + "28"], [1, c.air + "00"]]); all(); x.globalCompositeOperation = "source-over"; }
-    x.restore();
-  }
-  if (layer !== "back") {
-    x.save(); fit(); const w = small ? 25 : 21, ox = 512 - 16.2 * w, oy = (small ? 474 : 428) - 16.2 * w, m = (n < 72 ? SMALL : MARK).map((d) => new Path2D(d)), draw = (f) => { x.save(); x.translate(ox, oy); x.scale(w, w); f(); x.restore(); };
-    if (!small) { x.save(); x.shadowColor = c.shade; x.shadowBlur = 46 * (s / P) * z; x.shadowOffsetY = 22 * (s / P) * z; draw(() => { x.fillStyle = c.ink; m.forEach((d) => x.fill(d)); }); x.restore(); }
-    draw(() => {
-      // Light falls from the upper right, like on the planet; the hull dips into the glow of the air.
-      const loose = lin(1, 17, 12, 8, [[0, c.ink2], [1, c.ink]]), face = [lin(30, 5, 9, 17, [[0, "#ffffff"], [0.6, c.ink], [1, c.ink2]]), lin(27, 15, 10, 29, [[0, "#ffffff"], [0.45, c.ink], [1, c.foot]]), loose, loose, loose];
-      m.forEach((d, i) => { x.fillStyle = small ? c.ink : face[i]; x.fill(d); });
-      if (n < 128) return; m.forEach((d) => { x.save(); x.clip(d); x.lineWidth = 0.3; x.strokeStyle = lin(0, 4, 0, 28, [[0, "#ffffffee"], [0.3, "#ffffff50"], [1, "#ffffff18"]]); x.stroke(d); x.restore(); });
-    }); x.restore();
-  }
+  if (layer !== "back") { const small = n < 72, w = (small ? 25.5 : 21) * (1 - 2 * inset); x.translate(512 - 15.950 * w, 512 - 16.150 * w); x.scale(w, w); x.fillStyle = c.mark; for (const d of small ? SMALL : MARK) x.fill(new Path2D(d)); }
   return e;
 }
 /** What the desktop needs: the icon in the sizes that Windows and the tray use, and the Mac's Dock icon. */

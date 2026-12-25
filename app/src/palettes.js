@@ -62,9 +62,8 @@ export function colors(p, dark) {
   return { css: v, earth: { space, water, land, pop, main: v.blue }, page, accent: v.blue, deep: v.deep, back: space, rim: tint(main, dark ? 0.9 : 0.96, 0.5, 0.08), mid: dark ? space : water, ink: v.ink, on: v.on, card: v.card, mute: v.mute, set: [space, water, land, main, pop] };
 }
 
-/** The colors of the app icon in a palette: sky from top to bottom, air, bright edge, ground, and the mark. */
+/** The colors of the app icon in a palette: a plain field and the mark. */
 export function iconOf(k) {
-  const d = DARK.some((x) => x.k === k), p = (d ? DARK : LIGHT).find((x) => x.k === k) || LIGHT[0], [, t0, h] = lch(p.x[4]), h2 = lch(p.x[d ? 2 : 2])[2], t = Math.min(0.17, t0), hs = lch(p.x[1])[2], a = (L, m = 1, H = h) => ok(L, t * m, H);
-  if (d) return { top: p.black ? "#000000" : a(0.3, 0.55, hs), mid: p.black ? "#020203" : a(0.19, 0.36, hs), low: p.black ? "#000000" : a(0.13, 0.22, hs), air: a(Math.min(0.76, lch(p.x[4])[0]), 1), rim: a(0.93, 0.5, h), ground: a(0.1, 0.25, hs), ground2: a(0.3, 0.7, hs), ink: a(0.955, 0.16), ink2: a(0.84, 0.42), foot: a(0.78, 0.85), shade: "#00000090" };
-  return { top: a(0.74, 0.95, h2), mid: a(0.62, 1.08), low: a(0.5, 1), air: a(0.9, 0.62, h2), rim: a(0.98, 0.3, h2), ground: a(0.4, 0.85), ground2: a(0.62, 1), ink: "#ffffff", ink2: a(0.95, 0.24), foot: a(0.9, 0.5), shade: a(0.3, 0.7) + "80" };
+  const d = DARK.find((x) => x.k === k), p = d || LIGHT.find((x) => x.k === k) || LIGHT[0];
+  return d ? { back: p.x[p.black ? 0 : 1], mark: until(p.x[4], p.x[1], 4.5, 0.01) } : { back: until(p.x[4], "#ffffff", 3.4, -0.01), mark: "#ffffff" };
 }

@@ -72,7 +72,7 @@ func (a *App) homeProfile(u *User, lang, dev, palette string) ([]byte, bool) {
 }
 
 // profileRev grows when the profile itself has to be installed anew on every iPhone, such as for another name or icon.
-const profileRev = 2
+const profileRev = 3
 
 // profileVer changes when an installed profile no longer fits: another server, certificate, login, name or address. The icon
 // opens the page with the one that it was made for, so the page notices.
