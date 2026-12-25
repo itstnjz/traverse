@@ -305,5 +305,5 @@ public class TunnelService extends VpnService {
         taken = true;
         try { work.execute(() -> end(null, last)); } catch (java.util.concurrent.RejectedExecutionException ignored) { }
     }
-    @Override public void onDestroy() { work.execute(this::release); work.shutdown(); super.onDestroy(); }
+    @Override public void onDestroy() { Keeper.kept(this).delete(); keep(false); work.execute(this::release); work.shutdown(); super.onDestroy(); }
 }
