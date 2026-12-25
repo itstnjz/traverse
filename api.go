@@ -734,7 +734,20 @@ func (a *App) share(r *http.Request) (any, error) {
 	return M{"sub": a.subURL(u), "title": render(s.SubName, s, u, nil, ""), "links": out, "days": days}, nil
 }
 
+// portFree looks up to three times: a program that starts in the moment of a look holds the port for a few milliseconds.
 func portFree(p int, udp bool) bool {
+	for i := 0; ; i++ {
+		if portOpen(p, udp) {
+			return true
+		}
+		if i == 2 {
+			return false
+		}
+		time.Sleep(40 * time.Millisecond)
+	}
+}
+
+func portOpen(p int, udp bool) bool {
 	if udp {
 		c, err := net.ListenPacket("udp", fmt.Sprintf("0.0.0.0:%d", p))
 		if err != nil {
