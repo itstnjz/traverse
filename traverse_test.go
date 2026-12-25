@@ -842,7 +842,7 @@ func TestVPN(t *testing.T) {
 	was := sysRun
 	sysRun = func(n string, args ...string) (string, error) {
 		if slices.Contains(args, "--list-sas") {
-			return "list-sa event {traverse {uniqueid=7 version=2 state=ESTABLISHED remote-host=5.5.5.5 remote-port=4500 remote-id=x remote-eap-id=sara-m child-sas {}}}\nlist-sa event {traverse {uniqueid=8 remote-host=5.5.5.6 remote-eap-id=sara-m child-sas {}}}\nlist-sa event {traverse {uniqueid=9 remote-host=7.7.7.7 remote-eap-id=sara-m-2 child-sas {}}}", nil
+			return "list-sa event {traverse {uniqueid=7 version=2 state=ESTABLISHED remote-host=5.5.5.5 remote-port=4500 remote-id=x remote-eap-id=sara-m remote-vips=[10.66.128.1] child-sas {}}}\nlist-sa event {traverse {uniqueid=5 remote-host=5.5.5.5 remote-eap-id=sara-m remote-vips=[10.66.128.3] child-sas {}}}\nlist-sa event {traverse {uniqueid=8 remote-host=5.5.5.6 remote-eap-id=sara-m child-sas {}}}\nlist-sa event {traverse {uniqueid=9 remote-host=7.7.7.7 remote-eap-id=sara-m-2 child-sas {}}}", nil
 		}
 		ended <- strings.Join(args, " ")
 		return "", nil
@@ -853,11 +853,20 @@ func TestVPN(t *testing.T) {
 			t.Fatal(from, b)
 		}
 	}
+	// What other sites see settles it: a session left over from this address does not make a phone connected.
+	for q, want := range map[string]string{"state?exit=5.5.5.5": `"on":false`, "state?exit=9.9.9.9": `"on":true`, "state?exit=8.8.8.8": `"city":"New York"`, "state?exit=6.6.6.6": `"on":true`, "state?exit=x": `"on":true`} {
+		if b := call("GET", q, "5.5.5.5").Body.String(); !strings.Contains(b, want) {
+			t.Fatal(q, b)
+		}
+	}
 	if b := call("POST", "off?ip=7.7.7.7", "7.7.7.7").Body.String(); !strings.Contains(b, `"ended":0`) {
 		t.Fatal("ended someone else's session", b)
 	}
 	if b := call("POST", "off", "5.5.5.5").Body.String(); !strings.Contains(b, `"ended":1`) || <-ended != "--terminate --ike-id 7 --force" {
 		t.Fatal(b)
+	}
+	if n := a.xr.vpnOff(vpnOff{"sara-m", "10.66.128.3"}); n != 1 || <-ended != "--terminate --ike-id 5 --force" {
+		t.Fatal("not the phone that asked", n)
 	}
 	if n := a.xr.vpnOff(vpnOff{"sara-m", "9.9.9.1"}); n != 0 {
 		t.Fatal("guessed between two phones")
