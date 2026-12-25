@@ -15,4 +15,4 @@ jobs:
         env: { ELECTRON_SKIP_BINARY_DOWNLOAD: 1 }
       - run: for i in 1 2 3; do ENGINE=webkit SHOT=$PWD/shots node test/clip.mjs || exit 1; done # what happens now and then counts too
       - if: always()
-        run: pip install -q pillow --break-system-packages; for f in off on fa guide get-en; do python3 -c "from PIL import Image;i=Image.open('shots/h-$f.png').convert('RGB');i.thumbnail((420,900));i.save('s.jpg',quality=60)" && echo "IMG-$f $(base64 -w0 s.jpg)"; done
+        run: pip install -q pillow --break-system-packages; for f in off on check prof bell; do python3 -c "from PIL import Image;i=Image.open('shots/h-$f.png').convert('RGB');i.thumbnail((420,900));i.save('s.jpg',quality=60)" && echo "IMG-$f $(base64 -w0 s.jpg)"; done
