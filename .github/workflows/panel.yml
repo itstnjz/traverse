@@ -7,12 +7,12 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-        with: { ref: a61331167e381f97bc2e33c9f7b1f42680e03fed }
+        with: { ref: dd590b5c9bab9dbf7cd210d61a9a1a43978c5f4d }
       - uses: actions/setup-go@v5
         with: { go-version: "1.27.5", cache: false }
       - run: |
           go vet . && sudo env "PATH=$PATH" "HOME=/root" "$(which go)" test -count=1 .
           mkdir /tmp/o; for a in amd64 arm64; do CGO_ENABLED=0 GOOS=linux GOARCH=$a go build -trimpath -ldflags "-s -w" -o /tmp/o/traverse-linux-$a .; done
           cd /tmp/o; sha256sum traverse-linux-amd64 traverse-linux-arm64 | tee SHA256SUMS
-          git init -q -b panel-built .; git add -A; git -c user.name=build -c user.email=noreply@github.com commit -qm "Panel built from a61331167e381f97bc2e33c9f7b1f42680e03fed"
+          git init -q -b panel-built .; git add -A; git -c user.name=build -c user.email=noreply@github.com commit -qm "Panel built from dd590b5c9bab9dbf7cd210d61a9a1a43978c5f4d"
           git push -q --force "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" panel-built
