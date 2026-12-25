@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"path"
 	"regexp"
 	"strconv"
 	"strings"
@@ -360,6 +361,9 @@ func (a *App) serveSub(w http.ResponseWriter, r *http.Request) {
 		subAsset(w, name)
 		return
 	}
+	if a.serveHome(w, r, u, file) {
+		return
+	}
 	if file != "" { // IKEv2 and OpenVPN profiles
 		name, ct, b, ok := a.vpnFile(u, file)
 		if !ok {
@@ -469,19 +473,25 @@ var userCSS string
 //go:embed web/dist/page.js
 var userJS string
 var userTpl = template.Must(template.New("u").Parse(userHTML))
-var pageAsset = regexp.MustCompile(`^(onest\.woff2|vazir\.woff2|earth\.webp|flags/[A-Z]{2}\.svg)$`)
+var pageAsset = regexp.MustCompile(`^(icon\.png|onest\.woff2|vazir\.woff2|earth\.webp|flags/[A-Z]{2}\.svg)$`)
 
 // subAsset serves the fonts and flags of the customer page, from under the customer's own link.
 func subAsset(w http.ResponseWriter, name string) {
 	b, err := distFS.ReadFile("web/dist/assets/" + name)
+	if name == "icon.png" {
+		b, err = homeIcon, nil
+	}
 	if !pageAsset.MatchString(name) || err != nil {
 		notFound(w)
 		return
 	}
 	ct := "font/woff2"
-	if strings.HasSuffix(name, ".svg") {
+	switch path.Ext(name) {
+	case ".svg":
 		ct = "image/svg+xml"
-	} else if strings.HasSuffix(name, ".webp") {
+	case ".png":
+		ct = "image/png"
+	case ".webp":
 		ct = "image/webp"
 	}
 	w.Header().Set("Content-Type", ct)
