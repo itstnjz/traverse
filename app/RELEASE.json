@@ -1,4 +1,4 @@
 {
-  "en": "Android: the VPN no longer stops when Google Play services updates itself.\nSmall fixes.",
-  "fa": "اندروید: دیگر VPN با به‌روز شدن Google Play services قطع نمی‌شود.\nاصلاحات کوچک."
+  "en": "Android: the VPN no longer stops when Google Play services updates itself, and it comes back by itself if Android closes the app.\nSmall fixes.",
+  "fa": "اندروید: دیگر VPN با به‌روز شدن Google Play services قطع نمی‌شود و اگر اندروید برنامه را ببندد، خودش دوباره وصل می‌شود.\nاصلاحات کوچک."
 }
