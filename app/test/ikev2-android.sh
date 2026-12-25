@@ -10,7 +10,11 @@ for l in open('/tmp/links').read().split('\n'):
     if p.scheme=='ikev2': print(f"H={p.hostname}; L={p.username}; W='{u.unquote(p.password)}'; C={u.parse_qs(p.query)['ca'][0]}")
 P
 )"
-adb root > /dev/null; sleep 3; adb wait-for-device; adb logcat -G 8M; adb logcat -c
+adb root > /dev/null; sleep 3; adb wait-for-device
+# The WebView of these phones is from before version 117. It never lets go of a font from Google Play services, and Android
+# then ends the app, and this test, when they restart. Newer WebViews are fixed; see the last step for the VPN on old ones.
+adb shell "echo '_ --disable-features=AndroidDownloadableFontsMatching,PrefetchAndroidFonts' > /data/local/tmp/webview-command-line; chmod 644 /data/local/tmp/webview-command-line"
+ adb logcat -G 8M; adb logcat -c
 sudo sysctl -qw kernel.printk="1 4 1 7"; sudo iptables -t mangle -I PREROUTING -m policy --dir in --pol ipsec -m length --length 0:400 -j LOG --log-prefix "TUN "
 sudo iptables -t mangle -I POSTROUTING -d 10.66.128.0/18 -m length --length 0:400 -j LOG --log-prefix "BACK "; sudo dmesg -C; sudo dmesg -w > /tmp/kern &
 (while sleep 2; do echo "@ $(date +%T) $(sudo swanctl --list-sas 2>/dev/null | grep -E "  in |  out " | tr -s ' ' | cut -c1-60 | tr '\n' ';') ct=$(sudo sysctl -n net.netfilter.nf_conntrack_count)"; done) > /tmp/samples 2>&1 &
@@ -39,4 +43,11 @@ P
 echo "--- end"; sudo cat /proc/net/stat/nf_conntrack; sudo iptables -t raw -S; sudo iptables -t mangle -S; ip rule; sysctl net.ipv4.conf.all.rp_filter net.ipv4.conf.eth0.rp_filter
 echo "--- Android"; adb logcat -d -v time | grep -iE "ikev2|IkeSession|ike:|VpnRunner|Vpn *:|xfrm|ipsec|NetworkMonitor|ConnectivityService.*vpn" | grep -v IKETEST | cut -c1-420 | grep -v "NetworkMonitor\|bandwidth" | head -20
 echo "--- server"; sudo journalctl -u strongswan --no-pager -n 90 -o cat | cut -c1-300; sudo swanctl --list-sas; sudo iptables -nvL FORWARD; sudo iptables -t nat -nvL POSTROUTING; sudo cat /proc/net/xfrm_stat | grep -v " 0$"
-kill $(jobs -p) 2>/dev/null; adb kill-server; grep -q "OK (1 test)" /tmp/out
+grep -q "OK (1 test)" /tmp/out || { adb kill-server; exit 1; }
+echo "--- Android ends the app: the VPN comes back"
+sudo iptables -D FORWARD -s 10.66.128.0/18 -j DROP; U=$(adb shell stat -c %u /data/data/$P | tr -d '\r'); on() { adb shell ip -o link | grep -q "tun[0-9]*:"; }; pid() { adb shell pidof $P | tr -d '\r'; }
+echo '{"config":"{\"log\":{\"loglevel\":\"warning\"},\"inbounds\":[{\"tag\":\"tun\",\"port\":0,\"protocol\":\"tun\",\"settings\":{\"name\":\"xray0\",\"mtu\":9000}}],\"outbounds\":[{\"protocol\":\"freedom\"}]}","title":"Frankfurt"}' > /tmp/tunnel.json
+adb push /tmp/tunnel.json /data/local/tmp/ > /dev/null; adb shell "mkdir -p /data/data/$P/no_backup; cp /data/local/tmp/tunnel.json /data/data/$P/no_backup/; chown -R $U:$U /data/data/$P/no_backup; restorecon -R /data/data/$P/no_backup"
+adb shell am start-foreground-service -n $P/.TunnelService -a start; for i in $(seq 20); do on && break; sleep 1; done; on && echo "ok   the VPN is on, process $(pid)"; A=$(pid); adb shell kill -9 $A; T=$(date +%s); sleep .5; on || echo "ok   it went down with the app"
+for i in $(seq 40); do on && [ "$(pid)" != "$A" ] && break; sleep 1; done; if on && [ "$(pid)" != "$A" ]; then echo "ok   back after $(($(date +%s)-T)) s, process $(pid)"; R=0; else echo "FAIL it did not come back"; adb logcat -d | grep -iE "TunnelService|$P" | tail -30 | cut -c1-250; R=1; fi
+kill $(jobs -p) 2>/dev/null; adb kill-server; exit $R

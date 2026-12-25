@@ -43,16 +43,38 @@ public class TunnelService extends VpnService {
     @Override
     public int onStartCommand(Intent intent, int flags, int id) {
         String action = intent == null ? STOP : intent.getAction();
+        // Android ended the app while the VPN was on, and starts this service again by itself: go on as before.
+        boolean back = START.equals(action) && config == null;
+        if (back && !recall()) action = STOP;
         if (START.equals(action)) starts++;
         else { worked = false; Card.warn(this, ""); } // the person ended it, so there is nothing to tell
         last = id; // what is still waiting for an older request is skipped
         if (START.equals(action)) {
-            show(); // Android requires the notification within a few seconds
-            work.execute(() -> begin(id));
+            try { show(); } catch (RuntimeException e) { if (!back) throw e; } // Android requires the notification within a few seconds
+            work.execute(() -> { if (!back) remember(); begin(id); });
         } else {
             work.execute(() -> end(null, id));
         }
-        return START_NOT_STICKY;
+        return START.equals(action) ? START_REDELIVER_INTENT : START_NOT_STICKY;
+    }
+
+    private java.io.File kept() { return new java.io.File(getNoBackupFilesDir(), "tunnel.json"); }
+
+    /** What this connection was started with, for the case that Android ends the app. Readable by this app only. */
+    private void remember() {
+        try (java.io.FileOutputStream o = new java.io.FileOutputStream(kept())) {
+            o.write(new org.json.JSONObject().put("config", config).put("title", title).put("appsMode", appsMode).put("apps", apps).put("ipv6", ipv6).toString().getBytes("UTF-8"));
+        } catch (Exception ignored) { }
+    }
+
+    private boolean recall() {
+        try (java.io.FileInputStream i = new java.io.FileInputStream(kept())) {
+            java.util.Scanner s = new java.util.Scanner(i, "UTF-8").useDelimiter("\\A");
+            org.json.JSONObject o = new org.json.JSONObject(s.next());
+            if (VpnService.prepare(this) != null) return false; // another VPN is in use now
+            config = o.getString("config"); title = o.optString("title"); appsMode = o.optString("appsMode", "off"); apps = o.optString("apps", "[]"); ipv6 = o.optBoolean("ipv6");
+            return true;
+        } catch (Exception e) { return false; }
     }
 
     private void show() {
@@ -235,6 +257,7 @@ public class TunnelService extends VpnService {
         quiet();
         rest();
         if (id != last) return; // a newer request has come in the meantime, and it is not told that it stopped
+        kept().delete();
         stopForeground(STOP_FOREGROUND_REMOVE);
         stopSelfResult(id);
         if (was && (error != null || taken)) { // told only if nothing starts it again right away
