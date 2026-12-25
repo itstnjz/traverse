@@ -64,6 +64,17 @@ public class VpnPlugin extends Plugin {
 
     static volatile Runnable act;
 
+    /** The color behind the system bars and before the first picture, so that nothing there stays white in dark colors. */
+    @PluginMethod
+    public void page(PluginCall call) {
+        try {
+            int color = android.graphics.Color.parseColor(call.getString("color", ""));
+            Updater.prefs(getContext()).edit().putInt("page", color).apply();
+            getActivity().runOnUiThread(() -> AppActivity.paint(getActivity(), getBridge().getWebView(), color));
+            call.resolve();
+        } catch (RuntimeException e) { call.reject("color"); }
+    }
+
     /** An interruption that only the app itself can see, such as the phone's own IKEv2 ending. */
     @PluginMethod
     public void alert(PluginCall call) {

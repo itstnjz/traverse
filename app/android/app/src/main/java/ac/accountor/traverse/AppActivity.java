@@ -10,11 +10,25 @@ public class AppActivity extends BridgeActivity {
     public void onCreate(Bundle state) {
         registerPlugin(VpnPlugin.class);
         super.onCreate(state);
+        int page = Updater.prefs(this).getInt("page", 0);
+        if (page != 0) paint(this, getBridge().getWebView(), page);
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
                 VpnPlugin.back();
             }
         });
+    }
+
+    /** One color for everything around the page: the window, the space behind the system bars, and the empty web view. */
+    static void paint(android.app.Activity a, android.view.View web, int color) {
+        android.view.Window w = a.getWindow();
+        w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(color));
+        if (android.os.Build.VERSION.SDK_INT < 35) {
+            w.setStatusBarColor(color);
+            w.setNavigationBarColor(color);
+        }
+        web.setBackgroundColor(color);
+        if (web.getParent() instanceof android.view.View) ((android.view.View) web.getParent()).setBackgroundColor(color);
     }
 }

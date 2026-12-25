@@ -166,7 +166,10 @@ public class UpdateTest {
     /** An interruption is told by itself: no internet, no route that answers, another VPN taking over. Ending it oneself is not. */
     @Test
     public void alerts() throws Exception {
-        i().startActivitySync(new Intent(c(), AppActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        AppActivity a = (AppActivity) i().startActivitySync(new Intent(c(), AppActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        Thread.sleep(3000);
+        js(a, "localStorage.clear();location.reload();1"); // without a subscription the app itself keeps out of this
+        Thread.sleep(5000);
         shell("appops set " + c().getPackageName() + " ACTIVATE_VPN allow");
         Thread.sleep(1500);
         android.net.VpnService.prepare(c());
@@ -204,7 +207,7 @@ public class UpdateTest {
         long t0 = System.currentTimeMillis();
         for (int n = 0; n < 40 && !js(a, "(document.querySelector('.globe')||{dataset:{}}).dataset.map||''").contains("shown"); n++) Thread.sleep(1500);
         say("globe: map after " + (System.currentTimeMillis() - t0 + 8000) + " ms at most");
-        String r = js(a, "(()=>{const c=document.querySelector('.globe .ball'),g=c&&!globalThis.oldEngine&&c.getContext('webgl2');if(!g)return (c?'fallback ':'no canvas ')+(globalThis.oldEngine?'false':!!document.createElement('canvas').getContext('webgl2'))+' '+navigator.userAgent.match(/Chrome.[0-9]+/)+' '+document.body.innerText.slice(0,80);const x=document.createElement('canvas');x.width=x.height=60;const d=x.getContext('2d');return 'webgl2 '+g.getParameter(g.MAX_TEXTURE_SIZE)+' '+g.getError()+' '+c.width+'x'+c.height+' map:'+(c.dataset.map||'loading')+' mem:'+navigator.deviceMemory})()");
+        String r = js(a, "(()=>{const c=document.querySelector('.globe .ball'),g=c&&!globalThis.oldEngine&&c.getContext('webgl2');if(!g)return (c?'fallback ':'no canvas ')+(globalThis.oldEngine?'false':!!document.createElement('canvas').getContext('webgl2'))+' '+navigator.userAgent.match(/Chrome.[0-9]+/)+' '+document.body.innerText.slice(0,80);const x=document.createElement('canvas');x.width=x.height=60;const d=x.getContext('2d');return 'webgl2 '+g.getParameter(g.MAX_TEXTURE_SIZE)+' '+g.getError()+' '+c.width+'x'+c.height+' map:'+(c.parentNode.dataset.map||'loading')+' mem:'+navigator.deviceMemory})()");
         say("globe: " + r);
         android.graphics.Bitmap b = i().getUiAutomation().takeScreenshot();
         android.graphics.Bitmap q = android.graphics.Bitmap.createScaledBitmap(b, 270, 270 * b.getHeight() / b.getWidth(), true); java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream();

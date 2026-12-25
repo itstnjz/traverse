@@ -43,7 +43,8 @@ public class TunnelService extends VpnService {
     @Override
     public int onStartCommand(Intent intent, int flags, int id) {
         String action = intent == null ? STOP : intent.getAction();
-        if (!START.equals(action)) Card.warn(this, ""); // the person ended it, so there is nothing to tell
+        if (START.equals(action)) starts++;
+        else { worked = false; Card.warn(this, ""); } // the person ended it, so there is nothing to tell
         last = id; // what is still waiting for an older request is skipped
         if (START.equals(action)) {
             show(); // Android requires the notification within a few seconds
@@ -137,6 +138,7 @@ public class TunnelService extends VpnService {
         }, 3, 3, java.util.concurrent.TimeUnit.SECONDS);
     }
 
+    private static volatile int starts;
     private static volatile boolean worked; // a route has answered since the person asked to connect
 
     /** The person asked for a connection, so nothing counts as a drop until it has worked once. */
@@ -235,8 +237,12 @@ public class TunnelService extends VpnService {
         if (id != last) return; // a newer request has come in the meantime, and it is not told that it stopped
         stopForeground(STOP_FOREGROUND_REMOVE);
         stopSelfResult(id);
-        if (was && (error != null || taken)) Card.warn(this, "end");
-        worked = taken = false;
+        if (was && (error != null || taken)) { // told only if nothing starts it again right away
+            int n = starts;
+            android.content.Context c = getApplicationContext();
+            new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> { if (n == starts && !running) Card.warn(c, "end"); }, 2500);
+        }
+        taken = false;
         offline = 0;
         tell(false, error);
     }
