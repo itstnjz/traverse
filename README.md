@@ -153,7 +153,7 @@ Needs Go 1.24 and Node 18. The server uses only Go's standard library.
 sh web/build.sh && go test ./... && CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" .
 ```
 
-The tests use stand-ins for Xray and cloudflared from `testdata`. The typefaces are Geist and Vazirmatn (SIL Open Font License); flags are from country-flag-icons (MIT); the icons inside the apps are from the Solar set by 480 Design (CC BY 4.0, sizes and line widths adapted).
+The tests use stand-ins for Xray and cloudflared from `testdata`. The typefaces are Geist and Vazirmatn (SIL Open Font License); flags are from country-flag-icons (MIT); the icons inside the apps and on the customer page are from the Solar set by 480 Design (CC BY 4.0, sizes and line widths adapted).
 
 ## Apps
 

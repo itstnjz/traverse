@@ -1,4 +1,9 @@
-// The customer's page. One question comes first: how do I connect the device in my hand? Everything else is folded.
+// The customer's page, in the look of the Traverse app. First the plan at a glance, then one question: how do I connect the
+// device in my hand? Everything else is folded.
+import ICONS from "./icons.json";
+import { planet } from "./planet.js";
+import { GEO } from "../../app/src/geo.js";
+import { cityName } from "../../app/src/cities.js";
 (() => {
   const $ = (id) => document.getElementById(id), ua = navigator.userAgent, base = location.pathname.replace(/\/$/, "");
   const here = /iPhone|iPad|iPod/.test(ua) || (/Mac/.test(navigator.platform) && navigator.maxTouchPoints > 1) ? "ios" : /Android/.test(ua) ? "android" : /Windows/.test(ua) ? "win" : /Mac/.test(ua) ? "mac" : "";
@@ -21,9 +26,10 @@
       d1: "Install the Traverse app", d1b: { android: "Open the file when it finishes. If Android asks, allow your browser to install it.", win: "Open the file when it finishes and follow the installer.", mac: "Most Macs since late 2020 have Apple silicon. To check, open the Apple menu, then About This Mac." },
       d2: "Copy your link", d2b: "This link holds your plan and every location.", d3: "Paste it and connect", d3b: "Open Traverse, paste the link, then press the power button.",
       other: "Use another app", otherB: { android: "Already have one of these? Tap its name to add your plan.", win: "Already have Hiddify? Click it to add your plan. For v2rayN, copy your link and paste it in.", mac: "Already have one of these? Click its name to add your plan." }, oInstall: "Install one of these apps", oInstallB: { android: "Hiddify, Happ or v2rayNG.", win: "Hiddify or v2rayN.", mac: "Streisand, V2Box or Hiddify." },
-      hand: { ios: "Continue on your iPhone", android: "Continue on your phone", win: "Continue on your PC", mac: "Continue on your Mac" }, scan: "Point its camera at this code. This page opens there with the right steps.", send: "Copy this page's address and open it on that computer.", steps: "Show the steps here",
-      link: "Your link", linkB: "For any VPN app, or another phone", copyLink: "Copy link", copy: "Copy", copied: "Copied", 
+      hand: { ios: "Continue on your iPhone", android: "Continue on your phone", win: "Continue on your PC", mac: "Continue on your Mac" }, scan: "Point its camera at this code. This page opens there with the right steps.", send: "Copy this page's address and open it on that computer.", sendP: "Copy this page's address and open it on that phone.", steps: "Show the steps here",
+      link: "Your link", linkB: "For any VPN app, or another phone", copyLink: "Copy link", copy: "Copy", copied: "Copied",
       locs: "Single locations", locsB: (n) => (n === 1 ? "1 connection to copy" : `${n} connections to copy`), man: "Manual setup", manB: "OpenVPN and built-in VPN settings", login: "User name", pass: "Password", files: "iPhone, iPad, Mac", swap: "فارسی", more: "More ways to connect",
+      leftGB: "GB left", noLimit: "No limit", usedK: "Used", of: (a) => `of ${a} GB`, timeK: "Time left", dayU: (n) => (n === 1 ? "day" : "days"), noEnd: "No end", placesK: "Locations", placeU: (n) => (n === 1 ? "country" : "countries"),
     },
     fa: {
       gb: "گیگابایت", left: "باقی مانده", used: (a, b) => `${a} از ${b} گیگابایت مصرف شده`, usedOnly: (a) => `${a} گیگابایت مصرف شده`, free: "نامحدود", freeSub: "حجم",
@@ -39,16 +45,11 @@
       d1: "برنامهٔ Traverse را نصب کنید", d1b: { android: "بعد از دانلود، فایل را باز کنید. اگر اندروید پرسید، به مرورگر اجازهٔ نصب بدهید.", win: "بعد از دانلود، فایل را باز کنید و مراحل نصب را بروید.", mac: "بیشتر مک‌های بعد از اواخر ۲۰۲۰ Apple silicon دارند. برای اطمینان، از منوی اپل About This Mac را باز کنید." },
       d2: "لینک خود را کپی کنید", d2b: "این لینک اشتراک و همهٔ مکان‌های شما را دارد.", d3: "بچسبانید و وصل شوید", d3b: "Traverse را باز کنید، لینک را بچسبانید و دکمهٔ روشن را بزنید.",
       other: "استفاده از برنامه‌ای دیگر", otherB: { android: "یکی از این‌ها را دارید؟ نامش را بزنید تا اشتراک اضافه شود.", win: "اگر Hiddify دارید، آن را بزنید تا اشتراک اضافه شود. برای v2rayN لینک را کپی کنید و در آن بچسبانید.", mac: "یکی از این‌ها را دارید؟ نامش را بزنید تا اشتراک اضافه شود." }, oInstall: "یکی از این برنامه‌ها را نصب کنید", oInstallB: { android: "Hiddify، ‏Happ یا v2rayNG.", win: "Hiddify یا v2rayN.", mac: "Streisand، ‏V2Box یا Hiddify." },
-      hand: { ios: "روی آیفون ادامه دهید", android: "روی گوشی ادامه دهید", win: "روی ویندوز ادامه دهید", mac: "روی مک ادامه دهید" }, scan: "دوربینش را روی این کد بگیرید. همین صفحه با مراحل درست آنجا باز می‌شود.", send: "نشانی این صفحه را کپی و در آن رایانه باز کنید.", steps: "مراحل را همین‌جا نشان بده",
+      hand: { ios: "روی آیفون ادامه دهید", android: "روی گوشی ادامه دهید", win: "روی ویندوز ادامه دهید", mac: "روی مک ادامه دهید" }, scan: "دوربینش را روی این کد بگیرید. همین صفحه با مراحل درست آنجا باز می‌شود.", send: "نشانی این صفحه را کپی و در آن رایانه باز کنید.", sendP: "نشانی این صفحه را کپی و در آن گوشی باز کنید.", steps: "مراحل را همین‌جا نشان بده",
       link: "لینک شما", linkB: "برای هر برنامهٔ VPN یا گوشی دیگر", copyLink: "کپی لینک", copy: "کپی", copied: "کپی شد",
       locs: "مکان‌های تکی", locsB: (n) => `${n} اتصال برای کپی`, man: "تنظیم دستی", manB: "OpenVPN و VPN داخلی دستگاه", login: "نام کاربری", pass: "رمز عبور", files: "iPhone, iPad, Mac", swap: "English", more: "راه‌های دیگر اتصال",
+      leftGB: "گیگابایت مانده", noLimit: "نامحدود", usedK: "مصرف شده", of: (a) => `از ${a} گیگابایت`, timeK: "زمان مانده", dayU: () => "روز", noEnd: "بدون پایان", placesK: "مکان‌ها", placeU: () => "کشور",
     },
-  };
-  const ICON = {
-    ios: "M8 2.500h8a2.500 2.500 0 0 1 2.500 2.500v14a2.500 2.500 0 0 1-2.500 2.500H8A2.500 2.500 0 0 1 5.500 19V5A2.500 2.500 0 0 1 8 2.500ZM10.500 5.500h3", android: "M4 17.500a8 8 0 0 1 16 0ZM7.300 10.400 5.500 7.200M16.700 10.400l1.800-3.200M9 14.300h.01M15 14.300h.01",
-    win: "M3.500 5.800 10.500 4.800v6.700h-7ZM13 4.400l7.500-1.100v8.200H13ZM3.500 13.800h7v6.600l-7-1ZM13 13.800h7.500v8L13 20.700Z", mac: "M6 5h12a1.500 1.500 0 0 1 1.500 1.500V16h-15V6.500A1.500 1.500 0 0 1 6 5ZM2.500 19h19",
-    get: "M12 4v11M7 10.500l5 5 5-5M5 20h14", plus: "M12 5v14M5 12h14", copy: "M9 9h11v11H9zM5 15H4V4h11v1", check: "m5 12.500 4.500 4.500L19 7.500", down: "m5 9 7 7 7-7", next: "m9 5 7 7-7 7", lock: "M6 11h12v9H6zM8.500 11V8a3.500 3.500 0 0 1 7 0v3",
-    link: "M10 14a4 4 0 0 0 5.700 0l3-3A4 4 0 0 0 13 5.300l-1 1M14 10a4 4 0 0 0-5.700 0l-3 3a4 4 0 0 0 5.700 5.700l1-1", pin: "M12 21.500c4-4.300 7-7.800 7-11.500a7 7 0 1 0-14 0c0 3.700 3 7.200 7 11.500ZM12 12.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5Z", tune: "M4 8h9M19 8h1M4 16h1M11 16h9M16 10.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5ZM8 18.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5Z", help: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM9.700 9.500a2.400 2.400 0 1 1 3.500 2.200c-.8.400-1.200 1-1.200 1.800M12 16.500h.01", grid: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z",
   };
   const MARK = ["M3.1 4.6H10.3Q11.4 4.6 11.08 5.65L9.75 10.05Q9.43 11.1 8.33 11.1H3.1Q2 11.1 2 10V5.7Q2 4.6 3.1 4.6Z", "M15.1 4.6H20.6Q21.75 4.6 21.4 5.7L14.86 26.7Q14.5 27.8 13.35 27.8H8.9Q7.75 27.8 8.1 26.7L13.95 5.6Q14.25 4.6 15.1 4.6Z", "M25.2 4.6H29.5Q30.6 4.6 30.27 5.65L28.9 10.05Q28.57 11.1 27.47 11.1H22.95Q21.85 11.1 22.2 10.05L23.55 5.65Q23.88 4.6 25.2 4.6Z"];
 
@@ -65,7 +66,8 @@
     for (const d of paths) { const p = document.createElementNS(N, "path"); p.setAttribute("d", d); s.append(p); }
     return s;
   }
-  const I = (n, c = "") => svg([ICON[n]], "0 0 24 24", "i " + c);
+  const I = (n, c = "") => { const s = svg([], "0 0 24 24", "i " + c); s.innerHTML = ICONS[n]; return s; }; // our own drawings, nothing from the plan
+  const tile = (n, c = "") => E("span", { class: "ri " + c }, I(n));
   let T, loc;
   const num = (n, d = 0) => n.toLocaleString(loc, { maximumFractionDigits: d });
   const gb = (n) => { const v = n / 1073741824; return num(v, v < 10 ? 2 : v < 100 ? 1 : 0); };
@@ -87,7 +89,7 @@
   const step = (n, title, ...body) => E("li", null, E("span", { class: "n", "aria-hidden": "true" }, num(n)), E("h3", null, title), ...body);
   const steps = (...l) => E("ol", { class: "steps" }, l.filter(Boolean).map((s, i) => step(i + 1, ...s)));
   const P = (s) => E("p", null, s);
-  const fold = (icon, title, sub, cls, ...body) => E("details", { class: cls }, E("summary", null, I(icon), E("span", { class: "grow" }, title, sub && E("small", null, sub)), I("down", "chev")), E("div", { class: "in" }, body));
+  const fold = (icon, title, sub, cls, ...body) => E("details", { class: cls }, E("summary", null, tile(icon), E("span", { class: "grow" }, title, sub && E("small", null, sub)), I("down", "chev")), E("div", { class: "in" }, body));
   const qr = (text) => { const q = E("div", { class: "qr", role: "img", "aria-label": T.link }); drawQR(q, text); return q; };
 
   function schemes(list) {
@@ -98,17 +100,34 @@
   const APPS = { ios: ["Streisand", "Happ", "V2Box", "Hiddify"], android: ["Hiddify", "Happ", "v2rayNG"], win: ["Hiddify"], mac: ["Streisand", "V2Box", "Hiddify"] };
   const canLink = D.sub && items.length > 0;
 
-  // ---------- the plan
+  // ---------- the plan, on the planet
+  const plain = (n) => n.normalize("NFD").replace(/[\u0300-\u036f’' .-]/g, "").toLowerCase();
+  const point = (cc, city) => { const l = (GEO[cc] || "").split(";").filter(Boolean).map((x) => x.split("|")), p = (city && l.find((x) => plain(x[0]) === plain(city))) || l[0]; return p && { lat: +p[1], lon: +p[2] }; };
+  let drop, shown = false;
+  /** Fills the ring and counts up to the number, once. */
+  function fill(ring, num1, to, pct) {
+    const L = 2 * Math.PI * 74, put = (k) => { ring.style.strokeDashoffset = L * (1 - (pct / 100) * k); num1.textContent = gb(to * k); }; ring.style.strokeDasharray = L;
+    if (shown || matchMedia("(prefers-reduced-motion: reduce)").matches) return put(1);
+    let t0 = 0; put(0); const go = (t) => { t0 ||= t; const k = Math.min(1, (t - t0) / 1300); put(1 - Math.pow(1 - k, 4)); if (k < 1 && ring.isConnected) requestAnimationFrame(go); }; requestAnimationFrame(go);
+  }
   function plan() {
-    const stop = T.stop[D.status], pct = D.quota ? Math.min(100, (D.used / D.quota) * 100) : 0;
+    const stop = T.stop[D.status], rest = Math.max(0, D.quota - D.used), pct = D.quota ? Math.min(100, (rest / D.quota) * 100) : 100, fa = (n) => (lang === "fa" ? num(n) : n);
     const days = D.expires ? Math.max(0, Math.ceil((D.expires * 1000 - Date.now()) / 864e5)) : 0;
     const date = D.expires && new Date(D.expires * 1000).toLocaleDateString(loc, { day: "numeric", month: "long" });
-    const when = D.expires ? (stop ? (D.status === "expired" ? T.ended(date) : "") : T.ends(date, days ? T.days(lang === "fa" ? num(days) : days) : T.today)) : D.days ? T.waiting(lang === "fa" ? num(D.days) : D.days) : T.never;
-    const big = stop ? E("p", { class: "left" }, stop[0]) : D.quota ? E("p", { class: "left" }, gb(Math.max(0, D.quota - D.used)), E("small", null, `${T.gb} ${T.left}`)) : E("p", { class: "left" }, T.free, E("small", null, T.freeSub));
-    const bar = E("i"); bar.style.width = pct + "%";
-    return E("section", { class: "plan side" + (stop ? " stop" : "") }, E("h1", { dir: "auto" }, D.name), big, stop && E("p", { class: "say" }, stop[1]),
-      D.quota ? E("div", { class: "meter", role: "progressbar", "aria-valuenow": Math.round(pct), "aria-valuemin": 0, "aria-valuemax": 100, "aria-label": T.used(gb(D.used), gb(D.quota)) }, bar) : E("div", { style: "height:16px" }),
-      E("div", { class: "ends" }, E("span", null, D.quota ? T.used(gb(D.used), gb(D.quota)) : T.usedOnly(gb(D.used))), E("span", null, when)));
+    const when = stop ? stop[1] : D.expires ? T.ends(date, days ? T.days(fa(days)) : T.today) : D.days ? T.waiting(fa(D.days)) : T.never;
+    // each place once, so that the planet shows where the plan can take them
+    const at = {}; for (const x of [...items, ...vpn]) if (x.cc) { const k = x.cc + "/" + (x.city || ""), p = at[k] || point(x.cc, x.city); if (p) at[k] ||= { ...p, el: E("span", { class: "spot2" }, E("i"), E("b", null, flag(x.cc), x.city ? cityName(x.city, lang) : place(x))) }; }
+    const spots = Object.values(at).slice(0, 14), lands = new Set([...items, ...vpn].map((x) => x.cc).filter(Boolean)).size;
+    const N = "http://www.w3.org/2000/svg", ring = document.createElementNS(N, "svg"), arc = (c) => { const o = document.createElementNS(N, "circle"); for (const [k, v] of [["cx", 80], ["cy", 80], ["r", 74], ["class", c]]) o.setAttribute(k, v); ring.append(o); return o; };
+    ring.setAttribute("viewBox", "0 0 160 160"); ring.setAttribute("aria-hidden", "true"); ring.setAttribute("class", "ring"); arc("track"); const bar = arc("bar"), big = E("b"), kind = { limited: "data", expired: "day", paused: "pause", disabled: "off" }[D.status];
+    const dial = E("div", { class: "dial", role: "img", "aria-label": stop ? stop[0] : D.quota ? `${gb(rest)} ${T.leftGB}` : T.noLimit }, ring, stop ? I(kind || "stop") : D.quota ? [big, E("small", null, T.leftGB)] : [I("free"), E("small", null, T.noLimit)]);
+    if (stop) { bar.style.strokeDasharray = 0; bar.style.opacity = 1; } else if (D.quota) fill(bar, big, rest, pct);
+    const globe = E("div", { class: "globe", "aria-hidden": "true" }, spots.map((p) => p.el)), fact = (icon, k, v, sub) => E("div", null, I(icon), E("span", null, k), E("b", null, v), sub && E("small", null, sub));
+    const out = E("section", { class: "plan" + (stop ? " stop" : pct < 12 ? " low" : "") }, E("div", { class: "sky" }, globe, E("header", null, E("div", { class: "brand ltr" }, svg(MARK, "0 0 32 32"), D.server), E("button", { class: "lang", lang: lang === "fa" ? "en" : "fa", on: () => { lang = lang === "fa" ? "en" : "fa"; keep.set(lang); draw(); } }, I("lang"), T.swap))),
+      E("div", { class: "base" }, dial, E("h1", { dir: "auto" }, stop ? stop[0] : D.name), stop && E("p", { class: "who", dir: "auto" }, D.name), E("p", { class: "when" }, when),
+        E("div", { class: "facts" }, fact("data", T.usedK, E("span", { class: "ltr" }, gb(D.used) + (lang === "fa" ? "" : " GB")), D.quota ? T.of(gb(D.quota)) : lang === "fa" ? T.gb : null), fact("day", T.timeK, D.expires ? num(days) : D.days ? num(D.days) : "∞", D.expires || D.days ? T.dayU(days || D.days) : T.noEnd), lands > 0 && fact("pin", T.placesK, num(lands), T.placeU(lands)))));
+    drop?.(); drop = null; const go = () => { drop = planet(globe, base + "/page/earth.webp", spots, (w, h) => ({ x: w / 2, y: h - 46, r: Math.min(w * 0.58, h - 46 - 92, 250) }), !!stop); };
+    queueMicrotask(go); return out;
   }
 
   // ---------- one path for each device
@@ -133,7 +152,7 @@
   }
   function handoff(os) {
     const phone = os === "ios" || os === "android", onPhone = here === "ios" || here === "android";
-    return [E("div", { class: "hand" }, phone && !onPhone && qr(page), E("h3", null, T.hand[os]), P(phone && !onPhone ? T.scan : T.send),
+    return [E("div", { class: "hand" }, phone && !onPhone && qr(page), E("h3", null, T.hand[os]), P(phone ? (onPhone ? T.sendP : T.scan) : T.send),
       !(phone && !onPhone) && E("button", { class: "btn", on: () => copy(page) }, I("copy"), T.copyPage), E("button", { class: "text", on: () => { anyway = true; draw(); } }, T.steps))];
   }
   function connect() {
@@ -144,14 +163,14 @@
     const bar = E("div", { class: "tabs", role: "tablist", "aria-label": T.choose }, slide, tabs.map((k) => E("button", { role: "tab", id: "t-" + k, "aria-selected": String(k === tab), "aria-controls": "how", tabindex: k === tab ? 0 : -1, on: () => pick(k, true) }, I(k), names[k])));
     bar.onkeydown = (e) => { const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (d) { e.preventDefault(); pick(tabs[(tabs.indexOf(tab) + d * (lang === "fa" ? -1 : 1) + 4) % 4], true); } };
     const body = here && here !== tab && !anyway ? handoff(tab) : tab === "ios" ? iphone() : app(tab);
-    return E("section", null, E("h2", null, T.connect[tab]), bar, E("div", { id: "how", role: "tabpanel", "aria-labelledby": "t-" + tab }, body || P(T.a3b)));
+    return E("section", { class: "connect" }, E("h2", null, T.connect[tab]), bar, E("div", { id: "how", class: "card", role: "tabpanel", "aria-labelledby": "t-" + tab }, body || P(T.a3b)));
   }
 
   // ---------- everything else
   let names;
   function place(x) {
     let c = x.cc; try { c = (names ??= new Intl.DisplayNames([loc], { type: "region" })).of(x.cc) || x.cc; } catch { /* not a country */ }
-    return x.city && c ? `${x.city}${lang === "fa" ? "،" : ","} ${c}` : x.city || c || x.name;
+    const city = x.city && cityName(x.city, lang); return city && c && city !== c ? `${city}${lang === "fa" ? "،" : ","} ${c}` : city || c || x.name;
   }
   const flag = (cc) => (/^[A-Z]{2}$/.test(cc || "") ? E("img", { class: "fl", src: `${base}/page/flags/${cc}.svg`, alt: "", loading: "lazy" }) : E("span", { class: "fl" }));
   const byPlace = () => Object.values(vpn.reduce((m, x) => { (m["s" + x.server] ||= []).push(x); return m; }, {})); // one row for each server
@@ -169,12 +188,16 @@
     return out.length ? E("section", { class: "more", "aria-label": T.more }, out) : null;
   }
 
+  let hero, was;
   function draw() {
+    if (was !== lang) { hero = null; was = lang; } // the planet stays when only the device changes
     T = TEXT[lang]; loc = lang === "fa" ? "fa-IR" : "en-GB"; names = null;
     document.documentElement.lang = lang; document.documentElement.dir = lang === "fa" ? "rtl" : "ltr";
     const open = [...document.querySelectorAll(".more>details")].map((d) => d.open);
-    $("m").replaceChildren(E("main", { class: "wrap" }, E("header", null, E("div", { class: "brand ltr" }, svg(MARK, "0 0 32 32"), D.server), E("button", { class: "lang", lang: lang === "fa" ? "en" : "fa", on: () => { lang = lang === "fa" ? "en" : "fa"; keep.set(lang); draw(); } }, T.swap)), plan(), connect(), more()));
+    const rest = [connect(), more()].filter(Boolean);
+    if (hero && hero.isConnected) { while (hero.nextSibling) hero.nextSibling.remove(); hero.after(...rest); } else $("m").replaceChildren(E("main", { class: "wrap" }, (hero = plan()), rest));
     document.querySelectorAll(".more>details").forEach((d, i) => (d.open = !!open[i]));
+    shown = true;
   }
   draw();
 })();

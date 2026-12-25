@@ -1,10 +1,12 @@
 package main
 
 import (
+	"compress/gzip"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"html/template"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -390,7 +392,7 @@ func (a *App) serveSub(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if f == "page" {
-		a.subPage(w, u, l)
+		a.subPage(w, r, u, l)
 		return
 	}
 	info := fmt.Sprintf("upload=0; download=%d; total=%d", u.Used, u.Quota)
@@ -461,13 +463,13 @@ func (a *App) places(at []int64) string {
 //go:embed web/user.html
 var userHTML string
 
-//go:embed web/user.css
+//go:embed web/dist/page.css
 var userCSS string
 
-//go:embed web/user.js
+//go:embed web/dist/page.js
 var userJS string
 var userTpl = template.Must(template.New("u").Parse(userHTML))
-var pageAsset = regexp.MustCompile(`^(onest\.woff2|vazir\.woff2|flags/[A-Z]{2}\.svg)$`)
+var pageAsset = regexp.MustCompile(`^(onest\.woff2|vazir\.woff2|earth\.webp|flags/[A-Z]{2}\.svg)$`)
 
 // subAsset serves the fonts and flags of the customer page, from under the customer's own link.
 func subAsset(w http.ResponseWriter, name string) {
@@ -479,6 +481,8 @@ func subAsset(w http.ResponseWriter, name string) {
 	ct := "font/woff2"
 	if strings.HasSuffix(name, ".svg") {
 		ct = "image/svg+xml"
+	} else if strings.HasSuffix(name, ".webp") {
+		ct = "image/webp"
 	}
 	w.Header().Set("Content-Type", ct)
 	w.Header().Set("Cache-Control", "max-age=604800")
@@ -486,7 +490,7 @@ func subAsset(w http.ResponseWriter, name string) {
 	w.Write(b)
 }
 
-func (a *App) subPage(w http.ResponseWriter, u *User, l []Endpoint) {
+func (a *App) subPage(w http.ResponseWriter, r *http.Request, u *User, l []Endpoint) {
 	srv := map[int64]*Server{}
 	for _, v := range a.st.Servers() {
 		srv[v.ID] = v
@@ -507,6 +511,14 @@ func (a *App) subPage(w http.ResponseWriter, u *User, l []Endpoint) {
 	nonce := randHex(12)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; font-src 'self'; script-src 'nonce-"+nonce+"'; frame-ancestors 'none'")
-	userTpl.Execute(w, M{"Server": a.st.Settings().ServerName, "Nonce": nonce, "Base": "/s/" + u.Token, "CSS": template.CSS(userCSS), "JS": template.JS(userJS), "QR": template.JS(qrJS), "Data": M{
+	var out io.Writer = w
+	if strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") { // a third of the size, for slow networks
+		w.Header().Set("Content-Encoding", "gzip")
+		z := gzip.NewWriter(w)
+		defer z.Close()
+		out = z
+	}
+	w.Header().Set("Vary", "Accept-Encoding")
+	userTpl.Execute(out, M{"Server": a.st.Settings().ServerName, "Nonce": nonce, "Base": "/s/" + u.Token, "CSS": template.CSS(userCSS), "JS": template.JS(userJS), "QR": template.JS(qrJS), "Data": M{
 		"server": a.st.Settings().ServerName, "name": u.Name, "status": u.Status, "used": u.Used, "quota": u.Quota, "expires": u.ExpiresAt, "days": u.StartDays, "sub": a.subURL(u), "items": items, "vpn": a.vpnFiles(u), "iphone": iphone, "apps": a.apps.view()["files"], "login": vpnLogins(a.st.Users())[u.ID], "pass": vpnPass(u)}})
 }

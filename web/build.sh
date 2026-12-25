@@ -10,5 +10,8 @@ cp node_modules/@fontsource-variable/vazirmatn/files/vazirmatn-arabic-wght-norma
 cp node_modules/country-flag-icons/3x2/??.svg dist/assets/flags/
 npx esbuild src/app.jsx --bundle --minify --target=es2020 --jsx-factory=h --jsx-fragment=Fragment --outfile=dist/assets/app.js
 npx esbuild src/app.css --bundle --minify --external:*.woff2 --outfile=dist/assets/app.css
+npx esbuild page/page.js --bundle --minify --target=es2020 --outfile=dist/page.js # the customer page
+npx esbuild page/page.css --minify --outfile=dist/page.css
+cp page/earth.webp dist/assets/earth.webp
 npx esbuild src/qr.js --bundle --minify --target=es2017 --outfile=dist/qr.js
 cp src/index.html dist/index.html

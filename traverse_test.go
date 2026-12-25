@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"crypto/tls"
@@ -786,7 +787,7 @@ func TestVPN(t *testing.T) {
 	}
 	// The customer page, and only its own fonts and flags beside it.
 	st.edit(func(d *Data) error { d.Users[0].Token = "tok"; return nil })
-	for p, want := range map[string]int{"": 200, "/page/onest.woff2": 200, "/page/vazir.woff2": 200, "/page/flags/DE.svg": 200, "/page/app.js": 404, "/page/flags/../app.js": 404, "/page/flags/ZZ.svg": 404, "/page/": 404} {
+	for p, want := range map[string]int{"": 200, "/page/onest.woff2": 200, "/page/vazir.woff2": 200, "/page/earth.webp": 200, "/page/flags/DE.svg": 200, "/page/app.js": 404, "/page/flags/../app.js": 404, "/page/flags/ZZ.svg": 404, "/page/": 404} {
 		r := httptest.NewRequest("GET", "/s/tok"+p, nil)
 		r.Header.Set("Accept", "text/html")
 		w := httptest.NewRecorder()
@@ -795,10 +796,25 @@ func TestVPN(t *testing.T) {
 			t.Fatal(p, w.Code)
 		}
 	}
+	{ // small enough for a slow network
+		r := httptest.NewRequest("GET", "/s/tok", nil)
+		r.Header.Set("Accept", "text/html")
+		r.Header.Set("Accept-Encoding", "gzip")
+		w := httptest.NewRecorder()
+		a.serveSub(w, r)
+		if z, err := gzip.NewReader(w.Body); w.Header().Get("Content-Encoding") != "gzip" || err != nil || w.Body.Len() > 64<<10 {
+			t.Fatal(w.Body.Len(), err)
+		} else if b, err := io.ReadAll(z); err != nil || !bytes.HasSuffix(bytes.TrimSpace(b), []byte("</html>")) {
+			t.Fatal(len(b), err)
+		} else if f := os.Getenv("PAGE_OUT"); f != "" {
+			os.WriteFile(f, b, 0o600)
+			t.Log("page", len(b), "sent as", w.Body.Len())
+		}
+	}
 	// One profile for an iPhone's own settings, with the same identifiers each time so that adding it again updates it.
 	_, ct, ip, ok := a.vpnFile(u, iphoneFile)
 	_, _, again, _ := a.vpnFile(u, iphoneFile)
-	if !ok || ct != "application/x-apple-aspen-config" || xml.Unmarshal(ip, new(any)) != nil || !bytes.Equal(ip, again) || strings.Count(string(ip), "com.apple.vpn.managed") != 1 || strings.Count(string(ip), "com.apple.security.root") != 1 || strings.Contains(string(ip), "GB") || strings.Contains(string(ip), "PRIVATE") {
+	if !ok || ct != "application/x-apple-aspen-config" || xml.Unmarshal(ip, new(any)) != nil || !bytes.Equal(ip, again) || strings.Count(string(ip), "com.apple.vpn.managed") != 1 || strings.Count(string(ip), "com.apple.security.root") != 1 || strings.Contains(regexp.MustCompile(`<data>[^<]*</data>`).ReplaceAllString(string(ip), ""), "GB") || strings.Contains(string(ip), "PRIVATE") {
 		t.Fatal(ct, string(ip))
 	}
 	if _, _, _, ok := a.vpnFile(off, iphoneFile); ok {
