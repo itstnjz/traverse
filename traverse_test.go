@@ -355,7 +355,7 @@ func TestEndToEnd(t *testing.T) {
 		}
 		c.do("POST", "/inbounds", M{"name": k, "kind": k, "enabled": true}, want)
 	}
-	if sh = c.do("GET", fmt.Sprintf("/users/%d/share", uid), nil, 200); len(sh["links"].([]any)) != 17 {
+	if sh = c.do("GET", fmt.Sprintf("/users/%d/share", uid), nil, 200); len(sh["links"].([]any)) != 23 {
 		t.Fatal(sh)
 	}
 

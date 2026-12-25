@@ -146,6 +146,23 @@ func (a *App) serveHome(w http.ResponseWriter, r *http.Request, u *User, file st
 			return true
 		}
 		reply(w, 200, M{"ok": true})
+	case "set":
+		dev := devOf(r)
+		if r.Method != "POST" || dev == "" {
+			http.Error(w, "use POST", http.StatusMethodNotAllowed)
+			return true
+		}
+		h.Set("Cache-Control", "no-store")
+		var s PhoneSet
+		err := body(r, &s)
+		if err == nil {
+			err = a.phoneSet(u, dev, s)
+		}
+		if err != nil {
+			reply(w, 409, M{"error": err.Error()})
+			return true
+		}
+		reply(w, 200, M{"ok": true})
 	case "off":
 		if r.Method != "POST" {
 			http.Error(w, "use POST", http.StatusMethodNotAllowed)
@@ -201,7 +218,7 @@ func (a *App) homeSub(u *User, dev string) M {
 }
 
 func (a *App) planState(u *User, ip string) M {
-	return M{"status": u.Status, "can": u.CanConnect(time.Now().Unix()), "used": u.Used, "quota": u.Quota, "expires": u.ExpiresAt, "days": u.StartDays, "ip": ip, "on": false}
+	return M{"status": u.Status, "can": u.CanConnect(time.Now().Unix()), "used": u.Used, "quota": u.Quota, "expires": u.ExpiresAt, "days": u.StartDays, "ip": ip, "on": false, "out": ip, "loc": a.countryOf(ip)}
 }
 
 // homeState tells the page about the plan and whether this phone's traffic comes through one of the servers.
@@ -210,6 +227,7 @@ func (a *App) homeState(u *User, ip, exit, own string) M {
 	if v := a.homeServer(u, ip, exit); v != nil {
 		out["on"], out["cc"], out["city"], out["id"] = true, strings.ToUpper(v.Country), v.City, v.ID
 		out["addr"] = v.Addr
+		out["out"], out["loc"] = a.seenAs(v)
 		if x := a.homeUse(u, v, ip, own); x.Secs > 0 || x.In+x.Out > 0 {
 			out["up"], out["down"], out["secs"] = x.In, x.Out, x.Secs // what the server received is what the phone sent
 		}

@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -34,6 +35,12 @@ func ssUserKey(uuid string) string {
 }
 
 func clientFor(i *Inbound, u *User) M {
+	switch i.Kind {
+	case "proxy":
+		return M{"user": userKey(u.ID, ""), "pass": proxyPass(u)}
+	case "ss":
+		return M{"email": userKey(u.ID, ""), "level": 0, "method": ssClassic, "password": vpnPass(u)}
+	}
 	c := M{"email": "u" + strconv.FormatInt(u.ID, 10), "level": 0}
 	switch i.Info().Proto {
 	case "trojan":
@@ -65,6 +72,12 @@ func buildInbound(i *Inbound, clients []M) M {
 	k := i.Info()
 	stream := M{"network": k.Net, "security": "none"}
 	settings := M{"clients": clients}
+	switch i.Kind {
+	case "wireguard":
+		settings = M{"secretKey": i.Private, "address": []string{"10.79.255.1", "fd7a:76::1"}, "mtu": wgMTU, "peers": clients}
+	case "proxy":
+		settings = M{"auth": "password", "accounts": clients, "udp": false}
+	}
 	switch k.Proto {
 	case "vless":
 		settings["decryption"] = "none"
@@ -78,7 +91,10 @@ func buildInbound(i *Inbound, clients []M) M {
 		stream["hysteriaSettings"] = M{"version": 2}
 		stream["finalmask"] = M{"udp": []M{{"type": "salamander", "settings": M{"password": i.ServerKey}}}, "quicParams": M{"congestion": "bbr", "bbrProfile": "aggressive"}}
 	case "shadowsocks":
-		settings["method"], settings["password"], settings["network"] = ssMethod, i.ServerKey, "tcp,udp"
+		settings["network"] = "tcp,udp"
+		if i.Kind == "ss2022" {
+			settings["method"], settings["password"] = ssMethod, i.ServerKey
+		}
 	}
 	switch k.Net {
 	case "grpc":
@@ -96,12 +112,15 @@ func buildInbound(i *Inbound, clients []M) M {
 		stream["realitySettings"] = M{"target": dest, "xver": 0, "serverNames": []string{host}, "privateKey": i.Private, "shortIds": []string{i.ShortID}}
 	}
 	listen, port := "0.0.0.0", i.Port
-	if tcp, _ := i.uses(); tcp && !k.Tunnel {
+	if tcp, _ := i.uses(); tcp && !k.Tunnel && !i.side() {
 		stream["sockopt"] = M{"tcpFastOpen": true, "tcpKeepAliveIdle": 60, "tcpKeepAliveInterval": 15, "tcpUserTimeout": 30000}
 	}
 	if k.Tunnel {
 		listen, port = "127.0.0.1", i.LocalPort()
 		stream["sockopt"] = M{"trustedXForwardedFor": []string{"CF-Connecting-IP"}}
+	}
+	if i.side() {
+		listen, port = "127.0.0.1", i.LocalPort()
 	}
 	return M{"tag": i.Tag(), "listen": listen, "port": port, "protocol": k.Proto, "settings": settings, "streamSettings": stream,
 		"sniffing": M{"enabled": true, "destOverride": []string{"http", "tls", "quic"}, "routeOnly": true}}
@@ -130,8 +149,8 @@ func buildConfig(s Settings, ins []*Inbound, users []*User, allow allowFunc, rel
 					cl = append(cl, c)
 				}
 			}
-			// These two could fall back to one shared key when they have no users, so they stay closed.
-			if (d.Kind == "ss2022" || d.Kind == "hysteria2") && len(cl) == 0 {
+			// These could fall back to one shared key when they have no users, so they stay closed.
+			if slices.Contains([]string{"ss2022", "hysteria2", "ss", "proxy"}, d.Kind) && len(cl) == 0 {
 				continue
 			}
 			in := buildInbound(d, cl)
@@ -217,6 +236,8 @@ type Xray struct {
 	running bool
 	version string
 	vpn     *vpnMgr
+	side    *sideMgr
+	opened  []portUse
 }
 
 func (x *Xray) vpnMgr() *vpnMgr {
@@ -274,6 +295,17 @@ func normalize(m M) M {
 	return o
 }
 
+// usersKey is where a connection's settings list its users.
+func usersKey(in M) string {
+	switch in["protocol"] {
+	case "wireguard":
+		return "peers"
+	case "mixed":
+		return "accounts"
+	}
+	return "clients"
+}
+
 // splitClients separates the client lists from the rest, so user edits can be applied without a restart.
 func splitClients(cfg M) (M, map[string][]M, map[string]M) {
 	c := normalize(cfg)
@@ -284,12 +316,13 @@ func splitClients(cfg M) (M, map[string][]M, map[string]M) {
 		tag := in["tag"].(string)
 		st := in["settings"].(M)
 		cl[tag] = []M{}
-		if a, ok := st["clients"].([]any); ok {
+		k := usersKey(in)
+		if a, ok := st[k].([]any); ok {
 			for _, e := range a {
 				cl[tag] = append(cl[tag], e.(M))
 			}
 		}
-		delete(st, "clients")
+		delete(st, k)
 		ib[tag] = in
 	}
 	return c, cl, ib
@@ -327,10 +360,22 @@ func countOK(out string, want int) bool {
 func (x *Xray) Apply(cfg M) error {
 	x.mu.Lock()
 	defer x.mu.Unlock()
+	if l := publicPorts(cfg); !reflect.DeepEqual(l, x.opened) {
+		x.opened = l
+		openPorts(l)
+	}
 	if _, ok := cfg["_vpn"]; ok || x.vpn != nil {
 		x.vpnMgr().apply(vpnOf(cfg))
 		cfg = maps.Clone(cfg)
 		delete(cfg, "_vpn")
+	}
+	if c, ok := cfg["_side"].(M); ok || x.side != nil {
+		if x.side == nil {
+			x.side = &sideMgr{x: x}
+		}
+		cfg = maps.Clone(cfg)
+		delete(cfg, "_side")
+		defer x.side.apply(c) // after Xray, which holds the doors it leads to
 	}
 	n := normalize(cfg)
 	path := filepath.Join(x.dir, "xray.json")
@@ -360,7 +405,6 @@ func (x *Xray) Apply(cfg M) error {
 		return err
 	}
 	x.current = n
-	openPorts(n)
 	x.restart(path)
 	return nil
 }
@@ -378,6 +422,12 @@ func publicPorts(c M) []portUse {
 		return out
 	}
 	out = append(out, vpnOf(c).ports()...)
+	if s, ok := c["_side"].(M); ok {
+		l, _ := normalize(s)["listeners"].([]any)
+		for _, v := range l {
+			out = append(out, portUse{int(toInt(v.(M)["port"])), v.(M)["type"] == "tuic", false})
+		}
+	}
 	l, _ := normalize(c)["inbounds"].([]any)
 	for _, v := range l {
 		m, ok := v.(M)
@@ -390,10 +440,10 @@ func publicPorts(c M) []portUse {
 		}
 		for _, s := range strings.Split(list, ",") {
 			p := int(toInt(s))
-			if m["protocol"] != "hysteria" {
+			if m["protocol"] != "hysteria" && m["protocol"] != "wireguard" {
 				out = append(out, portUse{p, false, many})
 			}
-			if m["protocol"] == "hysteria" || m["protocol"] == "shadowsocks" {
+			if m["protocol"] == "hysteria" || m["protocol"] == "wireguard" || m["protocol"] == "shadowsocks" {
 				out = append(out, portUse{p, true, many})
 			}
 		}
@@ -402,14 +452,14 @@ func publicPorts(c M) []portUse {
 }
 
 // openPorts allows the connections' ports in ufw when that firewall is in use.
-func openPorts(c M) {
+func openPorts(l []portUse) {
 	if !hasSystemd() {
 		return
 	}
 	if o, err := exec.Command("ufw", "status").Output(); err != nil || !strings.HasPrefix(string(o), "Status: active") {
 		return
 	}
-	for _, p := range publicPorts(c) {
+	for _, p := range l {
 		n := "tcp"
 		if p.UDP {
 			n = "udp"
@@ -424,6 +474,22 @@ func (x *Xray) server() string { return fmt.Sprintf("--server=127.0.0.1:%d", x.a
 
 func (x *Xray) live(old, new map[string][]M, ins map[string]M) bool {
 	for tag, nc := range new {
+		switch ins[tag]["protocol"] {
+		case "wireguard":
+			if !x.livePeers(tag, old[tag], nc) {
+				return false
+			}
+			continue
+		case "mixed":
+			if !reflect.DeepEqual(old[tag], nc) {
+				in := normalize(ins[tag])
+				in["settings"].(M)["accounts"] = nc
+				if !x.swapInbound(in) {
+					return false
+				}
+			}
+			continue
+		}
 		del, add := diffClients(old[tag], nc)
 		if len(del) > 0 {
 			o, err := x.run(append([]string{"api", "rmu", x.server(), "-tag=" + tag}, del...)...)
@@ -456,8 +522,16 @@ func writeJSON(p string, v any) error {
 	return os.WriteFile(p, b, 0o600)
 }
 
-// Stop ends the core and waits for it.
+// Stop ends both programs and waits for them.
 func (x *Xray) Stop() {
+	if x.side != nil {
+		x.side.mu.Lock()
+		x.side.stop()
+		x.side.mu.Unlock()
+	}
+	x.stopCore()
+}
+func (x *Xray) stopCore() {
 	if x.cancel != nil {
 		x.cancel()
 		<-x.done
@@ -471,7 +545,7 @@ func (x *Xray) Restart() {
 }
 
 func (x *Xray) restart(path string) {
-	x.Stop()
+	x.stopCore()
 	path = fitFile(path)
 	ctx, cancel := context.WithCancel(context.Background())
 	x.cancel, x.done = cancel, make(chan struct{})
@@ -625,5 +699,9 @@ func (x *Xray) IPs(email string) []string {
 	if err != nil {
 		return nil
 	}
-	return parseIPs(o)
+	l := parseIPs(o)
+	if x.side != nil {
+		l = append(slices.DeleteFunc(l, func(s string) bool { return s == "127.0.0.1" }), x.side.ips(email)...)
+	}
+	return l
 }

@@ -188,6 +188,8 @@ func (a *App) buildPanel() {
 		}
 		return a.addKinds(id(r), b.Kinds)
 	})
+	api("POST /servers/{id}/arvan", true, a.saveArvan)
+	api("POST /servers/{id}/arvan/check", true, a.checkArvan)
 	api("GET /check-target", false, func(r *http.Request) (any, error) {
 		srv, err := a.st.Server(num(r.URL.Query().Get("server")))
 		if err != nil {
@@ -780,6 +782,16 @@ func (a *App) prepare(i *Inbound) error {
 	if err != nil {
 		return bad("that location no longer exists")
 	}
+	if i.recent() && i.Server != 0 {
+		if r := a.remote(i.Server); r != nil {
+			r.smu.RLock()
+			old := !r.seen.IsZero() && !atLeast(r.last.App, 2, 18)
+			r.smu.RUnlock()
+			if old {
+				return bad("update Traverse on %s first: run \"sudo traverse update\" there", srv.Name)
+			}
+		}
+	}
 	if i.Kind == "flux" {
 		if i.Server != 0 {
 			if r := a.remote(i.Server); r != nil {
@@ -854,7 +866,13 @@ func (a *App) prepare(i *Inbound) error {
 				}
 			}
 			var free []int
-			for _, p := range []int{443, 2053, 2083, 2096, 8880} {
+			good := []int{443, 2053, 2083, 2096, 8880}
+			if i.Kind == "wireguard" {
+				good = append([]int{51820}, good...)
+			} else if i.Kind == "proxy" { // scanners look for open proxies on the usual ports
+				good = []int{20000 + int(randBytes(1)[0])*39 + int(randBytes(1)[0])%39}
+			}
+			for _, p := range good {
 				if !taken[p] && (p != srv.Port || !tcp) {
 					free = append(free, p)
 				}
@@ -870,7 +888,7 @@ func (a *App) prepare(i *Inbound) error {
 		if i.Port < 1 || i.Port > 65535 {
 			return bad("the port must be between 1 and 65535")
 		}
-		if slices.Contains([]int{srv.Port, s.EdgePort, a.xr.apiPort, a.tun.metrics}, i.Port) || i.Port >= 31000 && i.Port < 33000 {
+		if slices.Contains([]int{srv.Port, s.EdgePort, a.xr.apiPort, a.tun.metrics, sidePort}, i.Port) || i.Port >= 31000 && i.Port < 33000 {
 			return bad("port %d is used by Traverse itself", i.Port)
 		}
 	} else {
@@ -890,13 +908,16 @@ func (a *App) prepare(i *Inbound) error {
 			i.ShortID = randHex(8)
 		}
 	}
+	if i.Kind == "wireguard" && i.Private == "" {
+		i.Private, i.Public = newWGKeys()
+	}
 	if i.ServerKey == "" {
 		switch i.Kind {
 		case "ss2022":
 			i.ServerKey = b64(randBytes(16))
 		case "reality-enc":
 			i.ServerKey, i.Enc = newRealityKeys()
-		case "hysteria2", "flux":
+		case "hysteria2", "flux", "tuic", "anytls":
 			i.ServerKey, i.SNI = randHex(12), "www."+randHex(5)+".com"
 			if i.Cert, i.CertKey, err = selfSigned(i.SNI); err != nil {
 				return err
@@ -1039,6 +1060,7 @@ var kindOrder = []struct{ kind, name string }{
 	{"flux", "Flux"}, {"reality", "REALITY"}, {"reality-xhttp", "XHTTP"}, {"hysteria2", "Hysteria2"}, {"reality-enc", "XHTTP encrypted"},
 	{"reality-grpc", "gRPC"}, {"trojan-reality", "Trojan REALITY"}, {"ss2022", "Shadowsocks"},
 	{"vless-ws", "WebSocket"}, {"vless-hu", "HTTPUpgrade"}, {"vless-xhttp", "XHTTP Cloudflare"}, {"vmess-ws", "VMess"}, {"trojan-ws", "Trojan"},
+	{"tuic", "TUIC"}, {"wireguard", "WireGuard"}, {"anytls", "AnyTLS"}, {"mieru", "Mieru"}, {"ss", "Shadowsocks classic"}, {"vmess-tcp", "VMess TCP"}, {"proxy", "SOCKS5 and HTTP"},
 	{"ikev2", "IKEv2"}, {"openvpn-udp", "OpenVPN UDP"}, {"openvpn-tcp", "OpenVPN TCP"},
 }
 
@@ -1114,6 +1136,7 @@ func (a *App) settingsView() M {
 	json.Unmarshal(b, &m)
 	delete(m, "tunnelToken")
 	delete(m, "tgToken")
+	delete(m, "arvanKey")
 	ad := a.st.Admin()
 	delete(m, "vpnCAKey")
 	delete(m, "vpnCA")
@@ -1127,7 +1150,12 @@ var countryRe = regexp.MustCompile(`^[a-z]{2}$`)
 func validAddr(h string) bool { return net.ParseIP(h) != nil || hostNameRe.MatchString(h) }
 
 func (a *App) patchSettings(r *http.Request) (any, error) {
-	return a.changeSettings(func(n *Settings) error { return body(r, n) })
+	return a.changeSettings(func(n *Settings) error {
+		host, key := n.ArvanHost, n.ArvanKey // these have a request of their own
+		err := body(r, n)
+		n.ArvanHost, n.ArvanKey = host, key
+		return err
+	})
 }
 
 func (t *TunnelConf) check() error {

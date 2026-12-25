@@ -195,6 +195,10 @@ func (e Endpoint) fluxLink(cdn []string) string {
 			q.Set("edge", strings.Join(cdn, ","))
 		}
 	}
+	if e.Arvan != "" {
+		q.Set("arvan", e.Arvan)
+		q.Set("path", i.Path)
+	}
 	if e.Bridge {
 		q.Set("bridge", "1")
 	}

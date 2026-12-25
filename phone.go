@@ -11,12 +11,14 @@ package main
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"fmt"
 	"maps"
 	"net/http"
+	"net/netip"
 	"os/exec"
 	"path/filepath"
 	"regexp"
@@ -42,6 +44,14 @@ type Phone struct {
 	ID   string `json:"id"`
 	Exit int64  `json:"exit"` // the chosen location, -1 for the entry server itself
 	At   int64  `json:"at"`
+	PhoneSet
+}
+
+// PhoneSet is what a person chose in the app's settings. The iPhone's own VPN knows none of it, so its entry server does it.
+type PhoneSet struct {
+	DNS    string `json:"dns,omitempty"`    // a name server instead of the usual one
+	NoQUIC bool   `json:"noquic,omitempty"` // apps use TCP at once
+	Turbo  bool   `json:"turbo,omitempty"`  // several routes to the chosen location side by side
 }
 
 // ownKinds sign in with derived identities. "app" is a Traverse app from before it said which one it is.
@@ -76,6 +86,7 @@ func (u *User) as(kind string) *User {
 	b := m.Sum(nil)[:16]
 	b[6], b[8] = b[6]&0x0f|0x40, b[8]&0x3f|0x80
 	c := *u
+	c.app = kind
 	c.UUID = fmt.Sprintf("%x-%x-%x-%x-%x", b[:4], b[4:6], b[6:8], b[8:10], b[10:])
 	return &c
 }
@@ -90,6 +101,19 @@ func userKey(id int64, kind string) string {
 
 // clientsFor are all the identities of a user on one connection.
 func clientsFor(i *Inbound, u *User) []M {
+	if i.Kind == "wireguard" {
+		l := []M{}
+		for _, n := range []int{0, 5, 6} {
+			l = append(l, wgPeer(i, u, n, userKey(u.ID, "")))
+		}
+		for _, k := range u.kinds() {
+			l = append(l, wgPeer(i, u.as(k), 0, userKey(u.ID, k)))
+		}
+		return l
+	}
+	if i.side() || i.Kind == "proxy" {
+		return []M{clientFor(i, u)}
+	}
 	l := []M{clientFor(i, u)}
 	for _, k := range u.kinds() {
 		c := clientFor(i, u.as(k))
@@ -287,16 +311,19 @@ func (a *App) exits(from int64) (l []exitTo) {
 	return
 }
 
+const turboShift = 50
 const exitBase = 30200 // the first of the local ports through which an entry server sends phones to other locations
 const exitMark = "0x7a76"
 
 type vpnExit struct {
 	Server int64 `json:"server"`
 	Port   int   `json:"port"`
+	Turbo  int   `json:"turbo,omitempty"` // the same place over all routes at once
 }
 type vpnPhone struct {
 	ID   string `json:"id"`
-	Exit int64  `json:"exit"`
+	Exit int64  `json:"exit"` // -1 for the entry server itself
+	PhoneSet
 }
 
 // addExits gives an entry server one way to every other location, and returns them. They are always there, so that choosing a
@@ -326,10 +353,22 @@ func (a *App) addExits(c M, from int64) (l []vpnExit) {
 		if first == "" {
 			continue
 		}
-		l = append(l, vpnExit{x.srv.ID, port})
-		inb = append(inb, M{"tag": tag, "listen": "127.0.0.1", "port": port, "protocol": "dokodemo-door", "settings": M{"network": "tcp,udp", "followRedirect": true}, "streamSettings": M{"sockopt": M{"tproxy": "tproxy"}}})
-		r = append(r, M{"type": "field", "inboundTag": []string{tag}, "balancerTag": tag})
-		bal = append(bal, M{"tag": tag, "selector": []string{tag + "-"}, "strategy": M{"type": "leastPing"}, "fallbackTag": first})
+		way := vpnExit{x.srv.ID, port, 0}
+		if n < turboShift {
+			way.Turbo = port + turboShift
+		}
+		l = append(l, way)
+		for _, w := range []struct {
+			tag, by string
+			port    int
+		}{{tag, "leastPing", way.Port}, {tag + "x", "roundRobin", way.Turbo}} {
+			if w.port == 0 {
+				continue
+			}
+			inb = append(inb, M{"tag": w.tag, "listen": "127.0.0.1", "port": w.port, "protocol": "dokodemo-door", "settings": M{"network": "tcp,udp", "followRedirect": true}, "streamSettings": M{"sockopt": M{"tproxy": "tproxy"}}})
+			r = append(r, M{"type": "field", "inboundTag": []string{w.tag}, "balancerTag": w.tag})
+			bal = append(bal, M{"tag": w.tag, "selector": []string{tag + "-"}, "strategy": M{"type": w.by}, "fallbackTag": first})
+		}
 	}
 	if len(l) == 0 {
 		return
@@ -345,7 +384,7 @@ func (a *App) addExits(c M, from int64) (l []vpnExit) {
 	return
 }
 
-// phonesOn lists the phones on an entry server that go on to another location.
+// phonesOn lists the phones on an entry server that go on to another location or have settings of their own.
 func (a *App) phonesOn(server int64, users []*User, now int64) (l []vpnPhone) {
 	for _, u := range users {
 		if len(u.Phones) == 0 || !u.CanConnect(now) {
@@ -356,8 +395,12 @@ func (a *App) phonesOn(server int64, users []*User, now int64) (l []vpnPhone) {
 			continue
 		}
 		for _, p := range u.Phones {
+			x := vpnPhone{p.ID, -1, p.PhoneSet}
 			if v := a.exitOf(u, e, p); v.ID != e.ID {
-				l = append(l, vpnPhone{p.ID, v.ID})
+				x.Exit = v.ID
+			}
+			if x != (vpnPhone{ID: p.ID, Exit: -1}) {
+				l = append(l, x)
 			}
 		}
 	}
@@ -440,6 +483,29 @@ func (a *App) phoneGo(u *User, dev, addr string) error {
 	return bad("that location is not part of this plan any more")
 }
 
+// phoneSet stores a phone's settings and puts them to work on its entry server.
+func (a *App) phoneSet(u *User, dev string, s PhoneSet) error {
+	if s.DNS != "" {
+		ip, err := netip.ParseAddr(s.DNS)
+		if err != nil || !ip.Is4() || !ip.IsGlobalUnicast() || ip.IsPrivate() || slices.ContainsFunc(privateNets, func(n string) bool { return netip.MustParsePrefix(n).Contains(ip) }) {
+			return bad("the name server must be a public IPv4 address such as 1.1.1.1")
+		}
+		s.DNS = ip.String()
+	}
+	if a.phoneOf(u.ID, dev, nil).PhoneSet == s {
+		return nil
+	}
+	a.phoneOf(u.ID, dev, func(p *Phone) { p.PhoneSet = s })
+	e := a.entry(u)
+	if e == nil {
+		return nil
+	}
+	if e.ID == 0 {
+		return a.Sync()
+	}
+	return a.syncRemote(e.ID, false, false)
+}
+
 // phoneUse asks the entry server about a phone's session.
 func (a *App) phoneUse(e *Server, dev string) (n vpnUse) {
 	q := vpnOff{Dev: dev}
@@ -470,9 +536,16 @@ func (a *App) phoneState(out M, u *User, dev, ip, exit, own string) M {
 	}
 	if through {
 		out["on"], out["cc"], out["city"], out["id"], out["addr"] = true, strings.ToUpper(v.Country), v.City, v.ID, v.Addr
+		out["out"], out["loc"] = a.seenAs(v)
 		out["up"], out["down"], out["secs"] = s.In, s.Out, max(1, s.Secs)
 	}
 	return out
+}
+
+// seenAs is what other sites see of people who come out at a location.
+func (a *App) seenAs(v *Server) (ip, country string) {
+	ip = a.outIP(v)
+	return ip, cmp.Or(a.countryOf(ip), strings.ToUpper(v.Country))
 }
 
 func (a *App) phoneOff(u *User, dev string) (n int) {
@@ -512,6 +585,14 @@ func (m *vpnMgr) ensure(table string, rule ...string) {
 	}
 }
 
+// phoneNet makes room for the rules of single phones, before the rules for everyone.
+func (m *vpnMgr) phoneNet() {
+	for _, x := range [][3]string{{"nat", "PREROUTING", "TRAVERSE-DNS"}, {"filter", "FORWARD", "TRAVERSE-PHONE"}} {
+		sysRun("iptables", "-t", x[0], "-N", x[2])
+		m.ensure(x[0], x[1], "-s", vpnPool["ikev2"], "-j", x[2])
+	}
+}
+
 // exitNet prepares the way from phones to the local ports of Xray.
 func (m *vpnMgr) exitNet() {
 	if out, _ := sysRun("ip", "rule", "list"); !strings.Contains(out, exitMark) {
@@ -524,37 +605,67 @@ func (m *vpnMgr) exitNet() {
 	m.ensure("filter", "INPUT", "-s", vpnPool["ikev2"], "-m", "mark", "--mark", exitMark, "-j", "ACCEPT")
 }
 
-// steer writes which phone goes where. The caller holds the lock.
+// steer writes which phone goes where, and what else it asked for. The caller holds the lock.
 func (m *vpnMgr) steer(l []session) {
-	if m.last == nil || len(m.last.Exits) == 0 {
+	if m.last == nil || !m.last.has("ikev2") {
 		return
 	}
-	port, to := map[int64]int{}, map[string]int{}
+	way, want, to, set := map[int64]vpnExit{}, map[string]vpnPhone{}, map[string]int{}, map[string]PhoneSet{}
 	for _, x := range m.last.Exits {
-		port[x.Server] = x.Port
+		way[x.Server] = x
 	}
-	want := map[string]int64{}
 	for _, p := range m.last.Phones {
-		want[p.ID] = p.Exit
+		want[p.ID] = p
 	}
 	for _, s := range l {
-		if e, ok := want[s.dev]; ok && s.dev != "" && s.vip != "" && port[e] > 0 {
-			to[s.vip] = port[e]
+		p, ok := want[s.dev]
+		if !ok || s.dev == "" || s.vip == "" {
+			continue
+		}
+		set[s.vip] = p.PhoneSet
+		if x := way[p.Exit]; p.Exit >= 0 && x.Port > 0 {
+			to[s.vip] = x.Port
+			if p.Turbo && x.Turbo > 0 {
+				to[s.vip] = x.Turbo
+			}
 		}
 	}
-	vips := slices.Sorted(maps.Keys(to))
 	var b strings.Builder
-	b.WriteString("*mangle\n:TRAVERSE-EXIT - [0:0]\n-A TRAVERSE-EXIT -d 10.0.0.0/8 -j RETURN\n") // names are looked up here
+	if len(m.last.Exits) > 0 {
+		b.WriteString("*mangle\n:TRAVERSE-EXIT - [0:0]\n-A TRAVERSE-EXIT -d 10.0.0.0/8 -j RETURN\n") // names are looked up here
+		for _, v := range slices.Sorted(maps.Keys(to)) {
+			if set[v].NoQUIC { // refused below
+				fmt.Fprintf(&b, "-A TRAVERSE-EXIT -s %s/32 -p udp --dport 443 -j RETURN\n", v)
+			}
+			for _, p := range []string{"tcp", "udp"} {
+				fmt.Fprintf(&b, "-A TRAVERSE-EXIT -s %s/32 -p %s -j TPROXY --on-port %d --on-ip 127.0.0.1 --tproxy-mark %s/0xffffffff\n", v, p, to[v], exitMark)
+			}
+		}
+		b.WriteString("COMMIT\n")
+	}
+	vips := slices.Sorted(maps.Keys(set))
+	b.WriteString("*nat\n:TRAVERSE-DNS - [0:0]\n")
 	for _, v := range vips {
-		for _, p := range []string{"tcp", "udp"} {
-			fmt.Fprintf(&b, "-A TRAVERSE-EXIT -s %s/32 -p %s -j TPROXY --on-port %d --on-ip 127.0.0.1 --tproxy-mark %s/0xffffffff\n", v, p, to[v], exitMark)
+		if set[v].DNS == "" {
+			continue
+		}
+		for _, d := range vpnDNS {
+			for _, p := range []string{"udp", "tcp"} {
+				fmt.Fprintf(&b, "-A TRAVERSE-DNS -s %s/32 -d %s/32 -p %s --dport 53 -j DNAT --to-destination %s\n", v, d[0], p, set[v].DNS)
+			}
+		}
+	}
+	b.WriteString("COMMIT\n*filter\n:TRAVERSE-PHONE - [0:0]\n")
+	for _, v := range vips {
+		if set[v].NoQUIC {
+			fmt.Fprintf(&b, "-A TRAVERSE-PHONE -s %s/32 -p udp --dport 443 -j REJECT\n", v)
 		}
 	}
 	b.WriteString("COMMIT\n")
 	f := filepath.Join(m.dir, "exits.rules")
 	m.write(f, b.String(), 0o600)
 	if out, err := sysRun("sh", "-c", "iptables-restore -n < '"+f+"'"); err != nil {
-		m.log("phones cannot be sent to other locations: " + lastLine(out))
+		m.log("the phones' own rules were not accepted: " + lastLine(out))
 		return
 	}
 	for v, p := range m.steered {

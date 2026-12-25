@@ -7,6 +7,7 @@ package main
 
 import (
 	"bufio"
+	"cmp"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/rsa"
@@ -354,8 +355,11 @@ func (m *vpnMgr) apply(c *vpnConf) {
 	if c.has("ikev2") {
 		m.watch()
 	}
-	if c != nil && len(c.Exits) > 0 {
-		m.exitNet()
+	if c.has("ikev2") {
+		m.phoneNet()
+		if len(c.Exits) > 0 {
+			m.exitNet()
+		}
 		m.steer(m.sessions())
 	}
 }
@@ -387,6 +391,7 @@ func (m *vpnMgr) network() {
 			rules = append(rules, []string{"-t", "nat", "PREROUTING", "-s", vpnNet, "-d", d[0], "-p", p, "--dport", "53", "-j", "DNAT", "--to-destination", d[1]})
 		}
 	}
+	m.six()
 	for _, r := range rules {
 		table, rule := []string{}, r
 		if r[0] == "-t" {
@@ -395,6 +400,22 @@ func (m *vpnMgr) network() {
 		if _, err := sysRun("iptables", append(append(slices.Clone(table), "-C"), rule...)...); err != nil {
 			sysRun("iptables", append(append(slices.Clone(table), "-I"), rule...)...)
 		}
+	}
+}
+
+// vpnNet6 is there so that a phone's IPv6 goes into the VPN as well. On mobile networks it would otherwise go around it, and
+// sites would see the phone's own address. It ends here: apps go on with IPv4 at once.
+const vpnNet6 = "fd66:7472:6176::/112"
+
+var hasSix = func() bool { b, _ := os.ReadFile("/proc/net/if_inet6"); return len(b) > 0 }
+
+func (m *vpnMgr) six() {
+	if !hasSix() || !sysHas("ip6tables") {
+		return
+	}
+	rule := []string{"-s", vpnNet6, "-j", "REJECT"}
+	if _, err := sysRun("ip6tables", append([]string{"-C", "FORWARD"}, rule...)...); err != nil {
+		sysRun("ip6tables", append([]string{"-I", "FORWARD"}, rule...)...)
 	}
 }
 
@@ -464,13 +485,18 @@ func (m *vpnMgr) strongswan(c, last *vpnConf) {
 	for n, u := range c.Users {
 		fmt.Fprintf(&sec, "  eap-%d {\n    id = %s\n    secret = \"%s\"\n  }\n", n, u.Login, u.Pass)
 	}
+	ts, pools, pool := "0.0.0.0/0", "traverse-pool", ""
+	if hasSix() {
+		ts, pools = ts+", ::/0", pools+", traverse-pool6"
+		pool = "  traverse-pool6 {\n    addrs = " + vpnNet6 + "\n  }\n"
+	}
 	text := fmt.Sprintf(`# Written by Traverse. Changes here are replaced.
 connections {
   traverse {
     version = 2
     proposals = %s
     rekey_time = 0s
-    pools = traverse-pool
+    pools = %s
     send_cert = always
     fragmentation = yes
     unique = never
@@ -486,7 +512,7 @@ connections {
     }
     children {
       net {
-        local_ts = 0.0.0.0/0
+        local_ts = %s
         esp_proposals = %s
         rekey_time = 0s
         dpd_action = clear
@@ -499,10 +525,10 @@ pools {
     addrs = %s
     dns = 10.66.255.53, 10.66.255.54
   }
-}
+%s}
 secrets {
 %s}
-`, ikeProposals, c.Addr, espProposals, vpnPool["ikev2"], sec.String())
+`, ikeProposals, pools, c.Addr, ts, espProposals, vpnPool["ikev2"], pool, sec.String())
 	ch := m.write(m.path("etc/swanctl/x509/traverse.pem"), s.Cert, 0o644)
 	ch = m.write(m.path("etc/swanctl/private/traverse.pem"), s.Key, 0o600) || ch
 	ch = m.write(m.path("etc/swanctl/x509ca/traverse-ca.pem"), c.CA, 0o644) || ch
@@ -566,7 +592,7 @@ func (m *vpnMgr) sessions() (l []session) {
 var (
 	saRe    = regexp.MustCompile(`uniqueid=(\d+)`)
 	eapRe   = regexp.MustCompile(`remote-eap-id=([^ }]+)`)
-	vipRe   = regexp.MustCompile(`remote-vips=\[([^ \]]+)`)
+	vipRe   = regexp.MustCompile(`remote-vips=\[(?:[0-9a-f:]*:[0-9a-f:]* )?([0-9.]+)`)
 	fromRe  = regexp.MustCompile(`remote-host=([^ }]+)`)
 	upRe    = regexp.MustCompile(` established=(\d+)`)
 	devRe   = regexp.MustCompile(` remote-id=(iphone-[0-9a-f]{10})\b`)
@@ -718,7 +744,7 @@ func vpnAuth(dir, file string) int {
 
 func (a *App) vpnFiles(u *User) (list []M) {
 	s := a.st.Settings()
-	if s.VPNCA == "" || !u.CanConnect(time.Now().Unix()) {
+	if !u.CanConnect(time.Now().Unix()) {
 		return nil
 	}
 	allow := allower(a.st.Groups())
@@ -727,12 +753,19 @@ func (a *App) vpnFiles(u *User) (list []M) {
 			continue
 		}
 		for _, i := range a.st.Inbounds() {
-			if i.Server != v.ID || !i.Enabled || !i.system() || !allow(u, i.ID) {
+			if i.Server != v.ID || !i.Enabled || !allow(u, i.ID) || i.system() && s.VPNCA == "" || !i.system() && i.Kind != "wireguard" && i.Kind != "proxy" {
 				continue
 			}
 			name := render(s.ConfigName, s, u, v, i.Name)
 			base := fmt.Sprintf("%d-%d", v.ID, i.ID)
 			switch i.Kind {
+			case "wireguard":
+				list = append(list, M{"name": name, "kind": "WireGuard", "server": v.ID, "cc": strings.ToUpper(v.Country), "city": v.City, "addr": v.Addr, "files": []M{
+					{"label": "Device 1", "file": base + "-1.conf"}, {"label": "Device 2", "file": base + "-2.conf"}, {"label": "Device 3", "file": base + "-3.conf"}, {"label": "AmneziaWG", "file": base + "-1a.conf"}}})
+			case "proxy":
+				who, pass := userKey(u.ID, ""), proxyPass(u)
+				list = append(list, M{"name": name, "kind": "SOCKS5 and HTTP", "server": v.ID, "cc": strings.ToUpper(v.Country), "city": v.City, "addr": v.Addr, "port": i.Port, "login": who, "pass": pass, "files": []M{},
+					"link": "https://t.me/socks?" + url.Values{"server": {v.Addr}, "port": {strconv.Itoa(i.Port)}, "user": {who}, "pass": {pass}}.Encode()})
 			case "ikev2":
 				list = append(list, M{"name": name, "kind": "IKEv2", "server": v.ID, "cc": strings.ToUpper(v.Country), "city": v.City, "addr": v.Addr, "files": []M{
 					{"label": "iPhone, iPad, Mac", "file": base + ".mobileconfig"}, {"label": "Android (strongSwan)", "file": base + ".sswan"}, {"label": "Windows", "file": base + ".ps1"}}})
@@ -772,6 +805,13 @@ func (a *App) vpnFile(u *User, file string) (name, ctype string, body []byte, ok
 	slug := strings.Trim(loginRe.ReplaceAllString(strings.ToLower(s.ServerName+"-"+v.Name), "-"), "-")
 	ca, _ := readCert(s.VPNCA)
 	switch ext {
+	case ".conf":
+		slot, junk := 0, strings.HasSuffix(file, "a.conf")
+		fmt.Sscanf(file, "%d-%d-%d", &sid, &iid, &slot)
+		slot = []int{0, 5, 6}[(slot+2)%3]
+		// WireGuard names a tunnel after its file, and takes at most 15 letters for it.
+		n := strings.Trim(loginRe.ReplaceAllString(strings.ToLower(cmp.Or(v.City, v.Name, v.Country)), "-"), "-")
+		return cmp.Or(n[:min(len(n), 12)], "vpn") + ".conf", "application/octet-stream", wgFile(in, u, slot, v.Addr, junk), true
 	case ".ovpn":
 		proto := "udp"
 		if in.Kind == "openvpn-tcp" {

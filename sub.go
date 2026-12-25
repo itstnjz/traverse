@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"path"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -30,6 +31,7 @@ type Endpoint struct {
 	Srv    int64
 	FP     string // browser fingerprint
 	Bridge bool
+	Arvan  string // the name at ArvanCloud, for a Flux link
 }
 
 func flagEmoji(cc string) string {
@@ -108,28 +110,33 @@ func (a *App) endpoints(u *User, flux bool) []Endpoint {
 			if i.system() {
 				continue
 			}
+			if i.Kind == "proxy" { // not encrypted, so it is offered by itself and never picked by an app
+				continue
+			}
 			if i.Server != v.ID || !v.Enabled || !i.Enabled || !allow(u, i.ID) {
 				continue
 			}
 			name := render(s.ConfigName, s, u, seen, i.Name)
 			if i.Kind == "flux" && flux {
-				out = append(out, Endpoint{name, v.Addr, i.Port, i, host, u, v.ID, s.Fingerprint, v.Bridge})
+				out = append(out, Endpoint{name, v.Addr, i.Port, i, host, u, v.ID, s.Fingerprint, v.Bridge, v.ArvanHost})
 				continue
 			}
 			for _, i := range i.doors() {
 				if !i.Info().Tunnel {
-					out = append(out, Endpoint{name, v.Addr, i.Port, i, "", u, v.ID, s.Fingerprint, v.Bridge})
+					out = append(out, Endpoint{name, v.Addr, i.Port, i, "", u, v.ID, s.Fingerprint, v.Bridge, v.ArvanHost})
 					continue
 				}
-				if host == "" {
-					continue
+				if host != "" {
+					addrs := s.CDNAddrs
+					if len(addrs) == 0 {
+						addrs = []string{host}
+					}
+					for _, x := range addrs {
+						out = append(out, Endpoint{name, x, 443, i, host, u, v.ID, s.Fingerprint, v.Bridge, ""})
+					}
 				}
-				addrs := s.CDNAddrs
-				if len(addrs) == 0 {
-					addrs = []string{host}
-				}
-				for _, x := range addrs {
-					out = append(out, Endpoint{name, x, 443, i, host, u, v.ID, s.Fingerprint, v.Bridge})
+				if x := v.ArvanHost; x != "" {
+					out = append(out, Endpoint{name, x, 443, i, x, u, v.ID, s.Fingerprint, v.Bridge, ""})
 				}
 			}
 		}
@@ -139,6 +146,9 @@ func (a *App) endpoints(u *User, flux bool) []Endpoint {
 }
 
 func (e Endpoint) Link() string {
+	if e.In.recent() {
+		return e.moreLink()
+	}
 	k, u, i := e.In.Info(), e.User, e.In
 	hp := net.JoinHostPort(e.Addr, strconv.Itoa(e.Port))
 	tag := url.PathEscape(e.Name)
@@ -201,6 +211,9 @@ func (e Endpoint) Link() string {
 func (e Endpoint) Clash() M {
 	k, i := e.In.Info(), e.In
 	p := M{"name": e.Name, "server": e.Addr, "port": e.Port, "udp": true}
+	if e.In.recent() {
+		return e.moreClash(p)
+	}
 	if k.Net == "xhttp" || k.Reality && k.Proto == "trojan" {
 		return nil
 	}
@@ -245,6 +258,9 @@ func (e Endpoint) SingBox() M {
 		return nil
 	}
 	p := M{"type": k.Proto, "tag": e.Name, "server": e.Addr, "server_port": e.Port}
+	if e.In.recent() {
+		return e.moreSingBox(p)
+	}
 	switch k.Proto {
 	case "shadowsocks":
 		p["method"], p["password"] = ssMethod, i.ServerKey+":"+ssUserKey(e.User.UUID)
@@ -305,10 +321,14 @@ func clashConfig(l []Endpoint) string {
 }
 
 func singBoxConfig(l []Endpoint) []byte {
-	outs, names := []M{}, []string{}
+	outs, ends, names := []M{}, []M{}, []string{}
 	for _, e := range l {
 		if p := e.SingBox(); p != nil {
-			outs = append(outs, p)
+			if p["type"] == "wireguard" {
+				ends = append(ends, p)
+			} else {
+				outs = append(outs, p)
+			}
 			names = append(names, e.Name)
 		}
 	}
@@ -322,7 +342,7 @@ func singBoxConfig(l []Endpoint) []byte {
 		"log":       M{"level": "warn"},
 		"dns":       M{"servers": []M{{"type": "https", "tag": "remote", "server": "1.1.1.1", "detour": final}, {"type": "local", "tag": "local"}}, "final": "remote"},
 		"inbounds":  []M{{"type": "tun", "tag": "tun-in", "address": []string{"172.19.0.1/30", "fdfe:dcba:9876::1/126"}, "auto_route": true, "strict_route": true}},
-		"outbounds": all,
+		"outbounds": all, "endpoints": ends,
 		"route": M{"rules": []M{{"action": "sniff"}, {"protocol": "dns", "action": "hijack-dns"}, {"ip_is_private": true, "outbound": "direct"}},
 			"final": final, "auto_detect_interface": true, "default_domain_resolver": "local"},
 	}, "", " ")
@@ -394,6 +414,10 @@ func (a *App) serveSub(w http.ResponseWriter, r *http.Request) {
 	l := []Endpoint{}
 	if u.CanConnect(time.Now().Unix()) {
 		l = a.endpoints(u, false)
+	}
+	if p := r.URL.Query().Get("p"); p != "" { // only some protocols, for an app that is chosen for one of them
+		want := strings.Split(p, ",")
+		l = slices.DeleteFunc(l, func(e Endpoint) bool { return !slices.Contains(want, e.In.Kind) })
 	}
 	h, ua, f := w.Header(), strings.ToLower(r.UserAgent()), r.URL.Query().Get("f")
 	h.Set("Cache-Control", "no-store")

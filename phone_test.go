@@ -74,7 +74,8 @@ func TestPhones(t *testing.T) {
 		}
 	}
 	call := func(method, p, ua string) *httptest.ResponseRecorder {
-		r := httptest.NewRequest(method, "/s/tok"+p, nil)
+		method, text, _ := strings.Cut(method, " ")
+		r := httptest.NewRequest(method, "/s/tok"+p, strings.NewReader(text))
 		r.RemoteAddr = "5.5.5.5:5555"
 		r.Header.Set("User-Agent", ua)
 		w := httptest.NewRecorder()
@@ -106,7 +107,7 @@ func TestPhones(t *testing.T) {
 	}
 	v := vpnOf(c)
 	raw, _ := json.Marshal(c)
-	if len(v.Exits) != 2 || v.Exits[0] != (vpnExit{50, exitBase}) || len(v.Phones) != 0 || !strings.Contains(string(raw), `"tproxy":"tproxy"`) || !strings.Contains(string(raw), `"balancerTag":"to50"`) || strings.Contains(string(raw), "to0") {
+	if len(v.Exits) != 2 || v.Exits[0] != (vpnExit{50, exitBase, exitBase + turboShift}) || len(v.Phones) != 0 || !strings.Contains(string(raw), `"tproxy":"tproxy"`) || !strings.Contains(string(raw), `"balancerTag":"to50"`) || strings.Contains(string(raw), "to0") {
 		t.Fatal(v.Exits, v.Phones, string(raw))
 	}
 	far, _ := a.configFor(50)
@@ -131,6 +132,27 @@ func TestPhones(t *testing.T) {
 	}
 	if s := call("GET", "/state?d="+dev+"&exit=8.8.8.8&ip=5.5.5.5", "x").Body.String(); !strings.Contains(s, `"on":true`) || !strings.Contains(s, "New York") || !strings.Contains(s, `"down":900`) {
 		t.Fatal(s)
+	}
+	if s := call("GET", "/state?d="+dev+"&exit=&ip=", "x").Body.String(); !strings.Contains(s, `"out":"8.8.8.8"`) || !strings.Contains(s, `"loc":"US"`) {
+		t.Fatal("the address that sites see", s)
+	}
+	// What iOS cannot do by itself, the entry server does for this phone only.
+	if c, s := setPhone(call, dev, `{"dns":"94.140.14.14","noquic":true,"turbo":true}`); c != 200 && !strings.Contains(s, "Xray") {
+		t.Fatal(c, s)
+	}
+	for _, x := range []string{"-A TRAVERSE-DNS -s 10.66.128.1/32 -d 10.66.255.53/32 -p udp --dport 53 -j DNAT --to-destination 94.140.14.14", "-A TRAVERSE-PHONE -s 10.66.128.1/32 -p udp --dport 443 -j REJECT", "-s 10.66.128.1/32 -p udp --dport 443 -j RETURN\n-A TRAVERSE-EXIT -s 10.66.128.1/32 -p tcp -j TPROXY --on-port 30250"} {
+		if r := rules(); !strings.Contains(r, x) || strings.Contains(r, "128.2/") {
+			t.Fatal(x, r)
+		}
+	}
+	for _, x := range []string{"10.0.0.5", "127.0.0.1", "::1", "169.254.169.254", "1.1.1.1; rm", "100.64.0.1", "224.0.0.1"} {
+		if c, _ := setPhone(call, dev, `{"dns":"`+x+`"}`); c != 409 {
+			t.Fatal("accepted", x)
+		}
+	}
+	setPhone(call, dev, `{}`)
+	if r := rules(); strings.Contains(r, "DNAT") || strings.Contains(r, "REJECT") || !strings.Contains(r, "--on-port 30200") {
+		t.Fatal(r)
 	}
 	call("POST", "/go?d="+dev+"&to=9.9.9.9", "x")
 	if r := rules(); strings.Contains(r, "TPROXY") || !did("ss -K dst 10.66.128.1") {
@@ -253,4 +275,9 @@ func decode64(t *testing.T, s string) string {
 		t.Fatal(err)
 	}
 	return string(b)
+}
+
+func setPhone(call func(method, path, ua string) *httptest.ResponseRecorder, dev, body string) (int, string) {
+	w := call("POST "+body, "/set?d="+dev, "x")
+	return w.Code, w.Body.String()
 }

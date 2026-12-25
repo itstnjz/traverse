@@ -53,6 +53,7 @@ type App struct {
 	apps  *appStore
 	fixed *fixedLink
 	pin   string // SHA-256 of the panel's own certificate
+	place where  // how the internet sees this server
 }
 
 func notFound(w http.ResponseWriter) { http.Error(w, "404 page not found", 404) }
@@ -120,8 +121,11 @@ func (a *App) configFor(server int64) (M, error) {
 		port = 30080
 	}
 	inside(c, port)
+	if s := sideConf(ins, a.st.Users(), allower(a.st.Groups())); s != nil {
+		c["_side"] = normalize(s)
+	}
 	if v := a.vpnFor(server, ins, time.Now().Unix()); v != nil {
-		if v.has("ikev2") && len(ways) > 0 {
+		if v.has("ikev2") {
 			v.Exits, v.Phones = ways, a.phonesOn(server, a.st.Users(), time.Now().Unix())
 		}
 		b, _ := json.Marshal(v)
@@ -473,7 +477,19 @@ func (a *App) edge() http.Handler {
 
 // public is the panel port. It speaks HTTPS; plain HTTP is only answered for subscription links, and only when enabled.
 func (a *App) public() http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return arvanDoor(func() (string, string) {
+		s := a.st.Settings()
+		if s.ArvanHost == "" {
+			return "", ""
+		}
+		return s.ArvanHost, arvanProof(&Server{TunnelConf: s.TunnelConf}, s.BasePath)
+	}, func() []route { return a.routesFor(0) }, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/s/") {
+			a.serveSub(w, r)
+			return
+		}
+		notFound(w)
+	}), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s := a.st.Settings()
 		if strings.HasPrefix(r.URL.Path, "/s/") && (r.TLS != nil || s.DirectSub) {
 			a.serveSub(w, r)
@@ -488,7 +504,7 @@ func (a *App) public() http.Handler {
 			return
 		}
 		a.panel().ServeHTTP(w, r)
-	})
+	}))
 }
 
 // muxListener accepts TLS and plain HTTP on one port by looking at the first byte.

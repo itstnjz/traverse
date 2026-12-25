@@ -41,6 +41,7 @@ type User struct {
 
 	Apps   map[string]*AppUse `json:"apps,omitempty"` // how they connect, see phone.go
 	Phones []Phone            `json:"phones,omitempty"`
+	app    string             // the kind of Traverse app this copy stands for
 }
 
 // StatusAt explains why a user can or cannot connect.
@@ -122,6 +123,8 @@ type TunnelConf struct {
 	TunnelToken string `json:"tunnelToken,omitempty"`
 	TunnelHost  string `json:"tunnelHost"` // token mode
 	TunnelProto string `json:"tunnelProto"`
+	ArvanHost   string `json:"arvanHost,omitempty"` // a name at ArvanCloud that leads here as well
+	ArvanKey    string `json:"arvanKey,omitempty"`
 }
 
 // Inbound is one way into the server ("connection" in the interface).
@@ -173,12 +176,19 @@ var kinds = map[string]kindInfo{
 	"openvpn-udp":    {"system", "raw", false, false},
 	"openvpn-tcp":    {"system", "raw", false, false},
 	"ikev2":          {"system", "raw", false, false},
+	"ss":             {"shadowsocks", "raw", false, false},
+	"vmess-tcp":      {"vmess", "raw", false, false},
+	"wireguard":      {"wireguard", "raw", false, false},
+	"proxy":          {"mixed", "raw", false, false},
+	"tuic":           {"vless", "raw", false, false}, // these three as Xray sees them, behind the second program
+	"anytls":         {"vless", "raw", false, false},
+	"mieru":          {"vless", "raw", false, false},
 }
 
 // uses reports which transports the public port occupies, so TCP and UDP can share a number.
 func (i *Inbound) uses() (tcp, udp bool) {
-	udpOnly := i.Kind == "hysteria2" || i.Kind == "openvpn-udp" || i.Kind == "ikev2"
-	return !udpOnly, udpOnly || i.Kind == "ss2022" || i.Kind == "flux"
+	udpOnly := i.Kind == "hysteria2" || i.Kind == "openvpn-udp" || i.Kind == "ikev2" || i.Kind == "wireguard" || i.Kind == "tuic"
+	return !udpOnly, udpOnly || i.Kind == "ss2022" || i.Kind == "ss" || i.Kind == "flux"
 }
 func (i *Inbound) clash(o *Inbound) bool {
 	t, u := i.ports()

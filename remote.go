@@ -58,6 +58,7 @@ type syncRes struct {
 	App       string              `json:"app"` // Traverse version, empty before 2.2
 	Tunnel    TunnelStatus        `json:"tunnel"`
 	Sys       M                   `json:"sys"`
+	IP        string              `json:"ip"` // how the internet sees that server, empty before 2.18
 }
 
 // joinCode carries what the panel needs to trust and reach an agent.
@@ -205,6 +206,7 @@ func (a *App) syncRemote(id int64, renew, restart bool) error {
 			return err
 		}
 		st.Routes, st.Tunnel = a.routesFor(id), v.TunnelConf
+		st.Tunnel.ArvanKey = "" // only the panel needs it
 	} else if st.Config, err = buildConfig(a.st.Settings(), nil, nil, nil, nil, a.xr.apiPort, 0); err != nil {
 		return err
 	}
@@ -302,7 +304,7 @@ func (a *App) serversView() []M {
 	for _, v := range a.st.Servers() {
 		m := M{"id": v.ID, "name": v.Name, "country": strings.ToUpper(v.Country), "city": v.City, "addr": v.Addr, "enabled": v.Enabled, "bridge": v.Bridge, "exit": v.Exit, "connections": conns[v.ID],
 			"activeUsers": users[v.ID], "up": rate[v.ID].Up, "down": rate[v.ID].Down, "tunnel": a.tunnelStatus(v),
-			"tunnelMode": v.TunnelMode, "tunnelHost": v.TunnelHost, "tunnelProto": v.TunnelProto, "hasTunnelToken": v.TunnelToken != ""}
+			"tunnelMode": v.TunnelMode, "tunnelHost": v.TunnelHost, "tunnelProto": v.TunnelProto, "hasTunnelToken": v.TunnelToken != "", "arvanHost": v.ArvanHost, "hasArvanKey": v.ArvanKey != "", "port": v.Port}
 		if v.ID == 0 {
 			on, since := a.xr.Running()
 			up := int64(0)
@@ -337,6 +339,7 @@ type Agent struct {
 	xr   *Xray
 	tun  *Tunnel
 	sys  Sys
+	here where
 
 	mu     sync.Mutex
 	state  nodeState
@@ -480,7 +483,7 @@ func (g *Agent) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		up = int64(time.Since(since).Seconds())
 	}
 	reply(w, 200, syncRes{Error: g.errMsg, Seq: seq, Secs: max(int64(out.reads)*10, 1), Users: out.Users, Inbounds: out.Inbounds, IPs: g.ips,
-		Running: on, Uptime: up, Version: g.xr.Version(), App: version, Tunnel: g.tun.Status(g.tunnelSettings()), Sys: g.sys.view()})
+		Running: on, Uptime: up, Version: g.xr.Version(), App: version, Tunnel: g.tun.Status(g.tunnelSettings()), Sys: g.sys.view(), IP: g.here.get()})
 }
 
 func initAgent(dir, addr string, port int) (joinCode, error) {
@@ -538,7 +541,15 @@ func serveAgent(dir, bin string) error {
 	fail := make(chan error, 2)
 	routes := func() []route { g.mu.Lock(); defer g.mu.Unlock(); return g.state.Routes }
 	go func() {
-		fail <- newServer(g).Serve(newMux(ln, &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS13, NextProtos: []string{"http/1.1"}}))
+		fail <- newServer(arvanDoor(func() (string, string) {
+			g.mu.Lock()
+			defer g.mu.Unlock()
+			t := g.state.Tunnel
+			if t.ArvanHost == "" {
+				return "", ""
+			}
+			return t.ArvanHost, arvanProof(&Server{Token: g.conf.Join.Token, TunnelConf: t}, "")
+		}, routes, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { notFound(w) }), g)).Serve(newMux(ln, &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12, NextProtos: []string{"http/1.1"}}))
 	}()
 	go func() {
 		where := func() home { g.mu.Lock(); defer g.mu.Unlock(); return g.state.Home }
@@ -549,6 +560,7 @@ func serveAgent(dir, bin string) error {
 	defer stop()
 	go every(ctx, 10*time.Second, g.collect)
 	go every(ctx, 2*time.Second, g.sys.sample)
+	go every(ctx, 30*time.Minute, g.here.look)
 	go every(ctx, 5*time.Second, func() { g.mu.Lock(); s := g.tunnelSettings(); g.mu.Unlock(); g.tun.Poll(s) })
 	select {
 	case err = <-fail:
