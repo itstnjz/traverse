@@ -209,6 +209,8 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths"></meta-data>
         </provider>
+        <service android:name=".Keeper" android:process=":keep" android:exported="false" />
+
         <!-- The emoji library that comes with AndroidX gets its font from Google Play services. Android ends every app that uses
              them when they update themselves, and the VPN with it. The page draws its emoji without that library. -->
         <provider android:name="androidx.startup.InitializationProvider" android:authorities="${applicationId}.androidx-startup" android:exported="false" tools:node="merge">

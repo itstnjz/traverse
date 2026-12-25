@@ -43,8 +43,9 @@ public class TunnelService extends VpnService {
     @Override
     public int onStartCommand(Intent intent, int flags, int id) {
         String action = intent == null ? STOP : intent.getAction();
-        // Android ended the app while the VPN was on, and starts this service again by itself: go on as before.
-        boolean back = START.equals(action) && config == null;
+        // Android ended the app while the VPN was on, and Keeper started it again: go on as before.
+        boolean back = START.equals(action) && intent.getBooleanExtra("back", false);
+        if (back && running) return START_NOT_STICKY;
         if (back && !recall()) action = STOP;
         if (START.equals(action)) starts++;
         else { worked = false; Card.warn(this, ""); } // the person ended it, so there is nothing to tell
@@ -55,23 +56,44 @@ public class TunnelService extends VpnService {
         } else {
             work.execute(() -> end(null, id));
         }
-        return START.equals(action) ? START_REDELIVER_INTENT : START_NOT_STICKY;
+        return START_NOT_STICKY;
     }
 
-    private java.io.File kept() { return new java.io.File(getNoBackupFilesDir(), "tunnel.json"); }
+    private final android.os.Binder life = new android.os.Binder();
+    private boolean held;
+    private final android.content.ServiceConnection hold = new android.content.ServiceConnection() {
+        @Override public void onServiceConnected(android.content.ComponentName n, android.os.IBinder b) { }
+        @Override public void onServiceDisconnected(android.content.ComponentName n) { }
+    };
+
+    private void keep(boolean on) {
+        if (on == held) return;
+        held = on;
+        android.os.Bundle b = new android.os.Bundle();
+        b.putBinder(Keeper.LIFE, life);
+        try {
+            if (on) bindService(new Intent(this, Keeper.class).putExtras(b), hold, BIND_AUTO_CREATE | BIND_IMPORTANT);
+            else unbindService(hold);
+        } catch (RuntimeException ignored) { }
+    }
 
     /** What this connection was started with, for the case that Android ends the app. Readable by this app only. */
     private void remember() {
-        try (java.io.FileOutputStream o = new java.io.FileOutputStream(kept())) {
+        try (java.io.FileOutputStream o = new java.io.FileOutputStream(Keeper.kept(this))) {
             o.write(new org.json.JSONObject().put("config", config).put("title", title).put("appsMode", appsMode).put("apps", apps).put("ipv6", ipv6).toString().getBytes("UTF-8"));
         } catch (Exception ignored) { }
     }
 
     private boolean recall() {
-        try (java.io.FileInputStream i = new java.io.FileInputStream(kept())) {
+        try (java.io.FileInputStream i = new java.io.FileInputStream(Keeper.kept(this))) {
             java.util.Scanner s = new java.util.Scanner(i, "UTF-8").useDelimiter("\\A");
             org.json.JSONObject o = new org.json.JSONObject(s.next());
             if (VpnService.prepare(this) != null) return false; // another VPN is in use now
+            android.content.SharedPreferences p = getSharedPreferences("back", MODE_PRIVATE);
+            long now = System.currentTimeMillis(), from = p.getLong("from", 0);
+            int n = now - from < 300000 && now >= from ? p.getInt("n", 0) + 1 : 1;
+            p.edit().putInt("n", n).putLong("from", n == 1 ? now : from).commit();
+            if (n > 4) { Keeper.kept(this).delete(); return false; } // it keeps ending, so something else is wrong
             config = o.getString("config"); title = o.optString("title"); appsMode = o.optString("appsMode", "off"); apps = o.optString("apps", "[]"); ipv6 = o.optBoolean("ipv6");
             return true;
         } catch (Exception e) { return false; }
@@ -209,6 +231,7 @@ public class TunnelService extends VpnService {
             running = true;
             since = System.currentTimeMillis();
             self = this;
+            keep(true);
             note();
             watch();
             tell(true, null);
@@ -257,7 +280,8 @@ public class TunnelService extends VpnService {
         quiet();
         rest();
         if (id != last) return; // a newer request has come in the meantime, and it is not told that it stopped
-        kept().delete();
+        Keeper.kept(this).delete();
+        keep(false);
         stopForeground(STOP_FOREGROUND_REMOVE);
         stopSelfResult(id);
         if (was && (error != null || taken)) { // told only if nothing starts it again right away
