@@ -13,5 +13,5 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - run: |
-          npm ci > /dev/null 2>&1; node node_modules/electron/install.js; curl -fsSL -o A.exe https://raw.githubusercontent.com/itstnjz/traverse/apps/AcclineVPN-win-x64.exe; ls -la A.exe; X=0
+          npm ci > /dev/null 2>&1; node node_modules/electron/install.js; curl -fsSL https://raw.githubusercontent.com/itstnjz/traverse/apps/AcclineVPN-win-x64.exe.part-aa https://raw.githubusercontent.com/itstnjz/traverse/apps/AcclineVPN-win-x64.exe.part-ab > A.exe; ls -la A.exe; X=0
           npx electron test/big-fetch.cjs A.exe || X=1; DEAD=1 npx electron test/big-fetch.cjs A.exe || X=1; exit $X
