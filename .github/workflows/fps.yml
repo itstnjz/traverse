@@ -12,4 +12,5 @@ jobs:
         with: { node-version: 22 }
       - run: npm ci > /dev/null; npm i --no-save playwright-core@1.58 && npx playwright-core install --with-deps webkit > /dev/null; npm run build
         env: { ELECTRON_SKIP_BINARY_DOWNLOAD: 1 }
-      - run: node fps.mjs en light 390 844
+      - run: |
+          node fps.mjs en light 390 844; echo "FPS ---- released"; cp fps.mjs /tmp/; git fetch -q --depth 1 origin main; git checkout -q -f FETCH_HEAD; cp /tmp/fps.mjs .; npm run build; node fps.mjs en light 390 844
