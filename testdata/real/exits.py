@@ -118,6 +118,9 @@ secrets {{ eap-x {{ id={val('AuthName')}
     sh(f"iptables -I OUTPUT -d {PHONE} -p udp --sport 4500 -j DROP; iptables -I OUTPUT -d {PHONE} -p udp --sport 500 -j DROP"); call("POST", f"{site}/off?d={dev}", {}); time.sleep(2); sh(f"iptables -D OUTPUT -d {PHONE} -p udp --sport 4500 -j DROP; iptables -D OUTPUT -d {PHONE} -p udp --sport 500 -j DROP")
     ok("Disconnect on a bad network", until(lambda: not up(), 12), swan("--list-sas"))
     swan("--initiate --child net", True); w = subprocess.Popen(["stdbuf", "-oL", "swanctl", "--monitor-sa", "--raw"], stdout=subprocess.PIPE, text=True); time.sleep(1); curl(); call("POST", f"{site}/off?d={dev}", {}); time.sleep(3); w.terminate(); print("    ", w.stdout.read()[:1500])
+    # the screen goes off and the phone sleeps: for almost four minutes nothing it is sent arrives, and it sends nothing
+    swan("--initiate --child net", True); a = re.search(r"#(\d+), ESTABLISHED", swan("--list-sas"))[1]; block = [f"INPUT -s {PHONE}", f"OUTPUT -d {PHONE}"]; [sh(f"iptables -I {x} -j DROP") for x in block]; time.sleep(225); [sh(f"iptables -D {x} -j DROP") for x in block]
+    ok("still connected after the phone slept", curl("/", 5) in (LOC, MAIN) and re.search(r"#(\d+), ESTABLISHED", swan("--list-sas"))[1] == a, [curl(), swan("--list-sas"), sh("swanctl --list-sas")])
     time.sleep(12); u = api("GET", "/users")[0]["apps"]; ok("booked as the iPhone app", u["ios"]["down"] > 30000000 and not u.get("vpn", {}).get("down") and not u.get("v2ray", {}).get("down"), u); print("    ", json.dumps(u))
 except Exception as e:
     import traceback; traceback.print_exc(); bad += 1
