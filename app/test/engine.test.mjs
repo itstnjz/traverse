@@ -155,3 +155,8 @@ test("Flux through ArvanCloud", () => {
   assert.equal(l.filter((d) => d.found).length, 3); assert.ok(l.filter((d) => d.found).every((d) => d.via === "a.trycloudflare.com")); // Cloudflare's own addresses never lead to it
   const only = parseLink("flux://id@9.9.9.9:443?tcp=443&sni=a.com&pbk=x&sid=y&path=%2Fabc&arvan=cdn.example.com#DE"); assert.equal(only.doors.length, 2);
 });
+
+test("WireGuard's check needs no name", () => {
+  const wg = parseSubscription("wireguard://" + encodeURIComponent("a".repeat(43) + "=") + "@1.2.3.4:51820?publickey=" + encodeURIComponent("b".repeat(43) + "=") + "&address=10.0.0.2/32#US").servers, c = buildConfig(wg, { platform: "android", ports: [1, 2, 3] });
+  assert.equal(c.outbounds[0].protocol, "wireguard"); assert.match(c.observatory.probeURL, /^https:\/\/[\d.]+\//); assert.equal(c.outbounds[0].targetStrategy, "UseIPv4");
+});

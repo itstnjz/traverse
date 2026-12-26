@@ -28,7 +28,9 @@ try {
     const big = await get(l, "/n20000000"), small = await udp(l, 100), full = await udp(l, 1100), t = (await race.trips(c.ports[2], "secret", ["px-0"], A, 8))[0];
     ok(s.name.replace(/.*\| ?/, "") + " " + s.kind, a.t === "hello" && big.n === 20000000 && small && full && t?.ms > 0, JSON.stringify({ web: a.t, big: big.n, small, full, t }) + "\n" + c.log()); 
     if (process.env.NET) { // a site by its name, on the real internet: this is what the app's own check asks for
-      const by = await new Promise((r) => { const q = http.request({ host: "127.0.0.1", port: l, path: "http://www.gstatic.com/generate_204", headers: { host: "www.gstatic.com" }, timeout: 9000 }, (a) => { a.resume(); r(a.statusCode); }); q.on("error", (e) => r(e.message)); q.on("timeout", () => q.destroy(new Error("timeout"))); q.end(); }); ok("   by name " + s.kind, by === 204, by + c.log()); }
+      const by = await new Promise((r) => { const q = http.request({ host: "127.0.0.1", port: l, path: "http://www.gstatic.com/generate_204", headers: { host: "www.gstatic.com" }, timeout: 9000 }, (a) => { a.resume(); r(a.statusCode); }); q.on("error", (e) => r(e.message)); q.on("timeout", () => q.destroy(new Error("timeout"))); q.end(); }); ok("   by name " + s.kind, by === 204, by + c.log());
+      // and the check that decides whether the app says "connected", exactly as the app has it
+      const d = await start(doors, { probe: undefined }); let m; for (let i = 0; i < 24 && !(m?.best >= 0); i++) { await wait(500); m = await fetch(`http://127.0.0.1:${d.ports[1]}/debug/vars`).then((r) => r.json()).then(readMetrics).catch(() => null); } ok("   the app's own check " + s.kind, m?.best >= 0, JSON.stringify(m?.delays) + d.log()); d.end(); }
     c.end(); await wait(150);
   }
   // Game mode: many ways at once, the shortest found by measuring
