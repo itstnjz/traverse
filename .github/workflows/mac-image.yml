@@ -1,0 +1,21 @@
+name: Mac disk images
+# The Mac apps can be built without a Mac (branch mac-built), but only a Mac can hide a file in a disk image. This puts the
+# same signed apps into new images. Pushing to the branch mac-image starts it.
+on:
+  push: { branches: [mac-image] }
+permissions: { contents: write }
+jobs:
+  images:
+    runs-on: macos-26-intel
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          set -e; git fetch -q --depth 1 origin mac-built:mac-built; mkdir $RUNNER_TEMP/b $RUNNER_TEMP/n; git archive mac-built | tar -x -C $RUNNER_TEMP/b
+          for a in arm64 x64; do cat $RUNNER_TEMP/b/AcclineVPN-mac-$a.dmg.part-* > $RUNNER_TEMP/$a.dmg; hdiutil attach -quiet -readonly -nobrowse -mountpoint $RUNNER_TEMP/m $RUNNER_TEMP/$a.dmg
+            bash app/scripts/dmg.sh $RUNNER_TEMP/m/AcclineVPN.app $RUNNER_TEMP/n/AcclineVPN-mac-$a.dmg AcclineVPN; hdiutil detach -quiet -force $RUNNER_TEMP/m
+            hdiutil attach -quiet -readonly -noautoopen $RUNNER_TEMP/n/AcclineVPN-mac-$a.dmg; codesign --verify --deep --strict -v /Volumes/AcclineVPN/AcclineVPN.app; ls -laO /Volumes/AcclineVPN
+            open /Volumes/AcclineVPN; sleep 14; screencapture -x -t jpg s.jpg; sips -Z 1500 s.jpg >/dev/null; base64 -i s.jpg | fold -w 800 | sed "s/^/IMG $a /"; sleep 2; hdiutil detach -quiet -force /Volumes/AcclineVPN
+            (cd $RUNNER_TEMP/b; rm AcclineVPN-mac-$a.dmg.part-*; split -b 80m -a 2 $RUNNER_TEMP/n/AcclineVPN-mac-$a.dmg AcclineVPN-mac-$a.dmg.part-); done
+          cd $RUNNER_TEMP/b; ls -la; git init -q -b mac-built; git add -A; git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -qm "Mac installers, images made on a Mac"
+          git push -q --force "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY" mac-built

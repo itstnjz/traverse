@@ -27,4 +27,4 @@ with DSStore.open(folder + "/.DS_Store", "w+") as d:
     d["."]["vSrn"] = ("long", 1)
     d["AcclineVPN.app"]["Iloc"] = (154, 192)
     d["Applications"]["Iloc"] = (506, 192)
-    d["Traverse.app"]["Iloc"] = (154, int(os.environ.get("OLD_Y", 192)) % 2**32)
+    d["Traverse.app"]["Iloc"] = (154, int(os.environ.get("OLD_Y", 2600)) % 2**32)
