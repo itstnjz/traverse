@@ -77,6 +77,7 @@ jobs:
           git clone -q --depth 1 https://github.com/amnezia-vpn/amneziawg-go /tmp/awg && (cd /tmp/awg && GOTOOLCHAIN=auto go build -o /tmp/amneziawg-go . && sudo cp /tmp/amneziawg-go /usr/local/bin/) || true
           sudo env "PATH=$PATH" python3 -u testdata/real/wg.py /tmp/panel /tmp/x
   every:
+    strategy: { fail-fast: false, matrix: { time: [1, 2, 3, 4] } }
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:

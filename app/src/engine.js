@@ -94,7 +94,8 @@ export function parseLink(link) {
       } else if (scheme === "wireguard") {
         if (!q.publickey || !q.address) return null;
         r.kind = "WireGuard"; r.udp = true;
-        const way = (at) => ({ protocol: "wireguard", settings: { secretKey: id, address: q.address.split(","), mtu: +q.mtu || 1280, noKernelTun: true, peers: [{ publicKey: q.publickey, endpoint: u.hostname + ":" + at, keepAlive: 25, allowedIPs: ["0.0.0.0/0", "::/0"] }] } });
+        // Left alone, it asks 1.1.1.1 for names by itself, unencrypted and through the tunnel, and stands still where that gets no answer.
+        const way = (at) => ({ protocol: "wireguard", targetStrategy: "UseIPv4", settings: { secretKey: id, address: q.address.split(","), mtu: +q.mtu || 1280, noKernelTun: true, peers: [{ publicKey: q.publickey, endpoint: u.hostname + ":" + at, keepAlive: 25, allowedIPs: ["0.0.0.0/0", "::/0"] }] } });
         r.out = way(port);
         // The second door carries the same thing, made to look like noise: many networks drop WireGuard as soon as they recognise it.
         if (+q.hidden > 0 && q.mask) r.doors = [{ route: "udp", udp: true, host, port: +q.hidden, out: { ...way(+q.hidden), streamSettings: { finalmask: { udp: [{ type: "salamander", settings: { password: q.mask } }] } } } }, { route: "udp", udp: true, host, port, out: r.out }];
@@ -265,6 +266,8 @@ export function buildConfig(servers, opts) {
   if (whole && o.appsMode === "only" && o.apps.length) rules.push({ type: "field", inboundTag: ["tun"], process: o.apps, ...to }, { type: "field", inboundTag: ["tun"], network: "tcp,udp", outboundTag: "direct" });
   rules.push({ type: "field", network: "tcp,udp", ...to });
   const dns = { servers: [remote], queryStrategy: o.ip === "both" ? "UseIP" : o.ip === "prefer4" ? "UseIP" : "UseIPv4", disableFallbackIfMatch: true, tag: "dns" };
+  // A name server that is itself known by a name: that one name is asked for at an address, or the question would wait for its own answer.
+  const asked = /^https:\/\/([^\s/:]+)/.exec(remote)?.[1]; if (asked && !ipRe.test(asked)) dns.servers.push({ address: DNS.cloudflare.doh, domains: ["full:" + asked], skipFallback: true });
   if (o.bypass) dns.servers.push({ address: local, domains: irDomains, skipFallback: true });
   const c = {
     log: { loglevel: "warning", access: "none" }, stats: {}, policy: { system: { statsOutboundUplink: true, statsOutboundDownlink: true } },
