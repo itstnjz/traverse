@@ -40,6 +40,7 @@ func TestCheck(t *testing.T) {
 		"key file":    {`"protocol":"vless"`, `"protocol":"vless","x":{"certificateFile":"/etc/shadow"}`},
 		"list file":   {`regexp:\\.ir$`, `ext:/etc/shadow:x`},
 		"public":      {`"listen":"127.0.0.1:`, `"listen":"0.0.0.0:`},
+		"adapter":     {`"noKernelTun":true`, `"noKernelTun":false`},
 		"kind":        {`"protocol":"mixed"`, `"protocol":"dokodemo-door"`},
 	} {
 		b := strings.Replace(g, bad[0], bad[1], 1)

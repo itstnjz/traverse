@@ -11,9 +11,10 @@ import (
 var (
 	sections  = []string{"log", "stats", "policy", "metrics", "inbounds", "dns", "outbounds", "routing", "observatory"}
 	inKinds   = []string{"mixed", "tun"}
-	outKinds  = []string{"vless", "vmess", "trojan", "shadowsocks", "hysteria", "freedom", "blackhole", "dns"}
+	outKinds  = []string{"vless", "vmess", "trojan", "shadowsocks", "hysteria", "wireguard", "freedom", "blackhole", "dns"}
 	ruleKeys  = []string{"type", "domain", "ip", "port", "network", "inboundTag", "outboundTag", "balancerTag", "process", "user", "protocol"}
 	routeKeys = []string{"domainStrategy", "rules", "balancers"}
+	wgKeys    = []string{"secretKey", "address", "mtu", "noKernelTun", "peers"}
 	tunKeys   = []string{"name", "mtu", "gateway", "dns", "autoSystemRoutingTable", "autoOutboundsInterface", "autoSystemWfpBlockLeak"}
 )
 
@@ -53,6 +54,15 @@ func check(raw json.RawMessage) error {
 		o, _ := x.(map[string]any)
 		if p, _ := o["protocol"].(string); !slices.Contains(outKinds, p) {
 			return refused("outbound " + p)
+		} else if s, _ := o["settings"].(map[string]any); p == "wireguard" {
+			if s["noKernelTun"] != true { // or Xray would make a network adapter of its own
+				return refused("adapter")
+			}
+			for k := range s {
+				if !slices.Contains(wgKeys, k) {
+					return refused(k)
+				}
+			}
 		}
 	}
 	r, _ := c["routing"].(map[string]any)

@@ -1,4 +1,7 @@
 // Prints a whole-computer configuration, for the helper's own tests: node test/config.mjs [darwin|win32]
 import { parseLink, buildConfig } from "../src/engine.js";
 const id = "bbe44117-15ee-4d33-a6ff-31efc106ba0e", s = parseLink(`vless://${id}@1.2.3.4:443?encryption=none&flow=xtls-rprx-vision&fp=firefox&pbk=KEY&security=reality&sid=ab12&sni=www.asus.com&type=tcp#US`);
-process.stdout.write(JSON.stringify(buildConfig([s, s], { platform: process.argv[2] || "darwin", whole: true, geo: false, appsMode: "skip", apps: ["/Applications/Telegram.app/"], sitesDirect: ["example.org"], ports: [23455, 23456], race: { port: 23457, pass: "x" } })));
+// One link of every protocol an app can use: the helper must let each of them through.
+const all = [`vless://${id}@1.2.3.4:443?security=tls&type=ws&path=/x&host=a.com&sni=a.com#US`, `trojan://${id}@1.2.3.4:443?type=ws&path=/x&sni=a.com#US`, `vmess://${Buffer.from(JSON.stringify({ ps: "US", add: "1.2.3.4", port: "443", id, net: "tcp", tls: "" })).toString("base64")}`, `ss://${Buffer.from("aes-256-gcm:pass").toString("base64url")}@1.2.3.4:443#US`, `hysteria2://${id}@1.2.3.4:443?sni=a.com&obfs=salamander&obfs-password=x&pinSHA256=ab#US`, "wireguard://a2V5@1.2.3.4:51820?publickey=a2V5&address=10.80.0.8%2F32&mtu=1280&hidden=2408&mask=x#US"].map(parseLink);
+const every = [s, s, ...all.flatMap((x) => x.doors || [x])], kinds = new Set(every.map((x) => x.out.protocol)); if (kinds.size !== 6) throw new Error("not every protocol: " + [...kinds]);
+process.stdout.write(JSON.stringify(buildConfig(every, { platform: process.argv[2] || "darwin", whole: true, geo: false, appsMode: "skip", apps: ["/Applications/Telegram.app/"], sitesDirect: ["example.org"], ports: [23455, 23456], race: { port: 23457, pass: "x" } })));
