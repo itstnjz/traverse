@@ -195,9 +195,9 @@ function App() {
     if (!xr.length && (base.length || bridge.clip)) return connectNative([...base].sort((a, b) => ms(a) - ms(b))[0] || { native: "ikev2" });
     const id = ++run.current, live = () => run.current === id; setSt("connecting"); await stopNative().catch(() => {}); if (!live()) return; setSeek(lost ? 2 : 1); setErr(""); setStat({ up: 0, down: 0, best: -1 }); prev.current = null;
     const rest = () => lost || (o.whole && o.kill) || bridge.stop().catch(() => {}); // between two tries the normal internet works, unless it is to stay blocked
-    const servers = preferRoute(xr, o.route), any = !game && o.route !== "auto" && servers.some((s, i) => s !== xr[i]), players = game && kind === "auto" ? inPlace(all, to).filter((s) => !s.native) : servers, title = placeName(to) + (kind === "auto" ? "" : " · " + kind);
+    const game = !!bridge.trips && GAMES[o.game], servers = preferRoute(xr, o.route), any = !game && o.route !== "auto" && servers.some((s, i) => s !== xr[i]), players = game && kind === "auto" ? inPlace(all, to).filter((s) => !s.native) : servers, title = placeName(to) + (kind === "auto" ? "" : " · " + kind);
     let geo = o.ads || o.bypass;
-    const pass = Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2), game = !!bridge.trips && GAMES[o.game], turbo = !game && o.turbo && !!bridge.race;
+    const pass = Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2), turbo = !game && o.turbo && !!bridge.race;
     const attempt = async (doors, wait, backup = [], more = {}) => {
       const start = async () => { const ports = await bridge.ports(o.port); if (!live()) throw new Error("replaced"); if (o.port && ports[0] !== o.port) toast(t("Port {0} is in use by another program, so {1} is used now.", o.port, ports[0])); restart(); return bridge.start(buildConfig(doors, { ...o, platform: bridge.platform, free: bridge.free, ports, geo, backup, ...more, race: more.race && ports[2] ? { port: ports[2], pass } : null }), title, { ...o, dnsIp: dnsIp(o), fresh: !lost }); };
       try { await start(); } catch (e) { if (!live() || e.code === "DENIED" || !geo) throw e; geo = false; await start(); toast(t("Some lists could not be loaded, so ads and Iranian sites are handled normally.")); }
