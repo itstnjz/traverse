@@ -5,11 +5,12 @@ const raw = (() => { try { return require("original-fs"); } catch { return requi
 const fs = raw, path = require("node:path"), crypto = require("node:crypto"), { spawn, execFile } = require("node:child_process"), fetchFile = require("./fetch.cjs"), patch = require("./patch.cjs"), { hash } = fetchFile;
 const compare = (a, b) => { const x = a.split(".").map(Number), y = b.split(".").map(Number); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0); return 0; };
 const run = (f, a) => new Promise((ok, no) => execFile(f, a, { timeout: 300000, windowsHide: true }, (e, o, s) => (e ? no(new Error(String(s || e.message).trim().split("\n").pop())) : ok(String(o)))));
-const NAMES = { "win32-x64": "win", "darwin-arm64": "mac-arm64", "darwin-x64": "mac-x64" }, LS = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister";
+// Apps up to 2.21 put "win-patch" in place with a script that opened terminal windows, so that name is not used any more.
+const PATCH = process.platform === "win32" ? "-files" : "-patch", NAMES = { "win32-x64": "win", "darwin-arm64": "mac-arm64", "darwin-x64": "mac-x64" }, LS = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister";
 const valid = (f) => f && /^\d+\.\d+\.\d+$/.test(f.version) && /^[\w.-]+$/.test(f.name) && /^[0-9a-f]{64}$/.test(f.sha256) && f.size > 0 && Array.isArray(f.parts) && f.parts.every((p) => /^[\w.-]+$/.test(p));
 
 /** get(url, vpn, ms, options, lane) fetches directly, or through the VPN; say(state) tells the window. */
-module.exports = ({ dir, version, exe, get, vpnOn, say, key, target = NAMES[process.platform + "-" + process.arch], fetching = {} }) => {
+module.exports = ({ dir, version, exe, get, vpnOn, say, key, target = NAMES[process.platform + "-" + process.arch], fetching = {}, persian = () => false }) => {
   const conf = path.join(dir, "update.json"), box = path.join(dir, "update"), mac = process.platform === "darwin", root = mac ? path.resolve(exe, "../../..") : path.dirname(exe);
   let pem = key; if (!pem) try { pem = require("node:fs").readFileSync(path.join(__dirname, "update-key.pem"), "utf8"); } catch {}
   let c = {}; try { c = JSON.parse(fs.readFileSync(conf, "utf8")); } catch {}
@@ -18,6 +19,7 @@ module.exports = ({ dir, version, exe, get, vpnOn, say, key, target = NAMES[proc
   const file = (f) => path.join(box, f.sha256.slice(0, 16) + "-" + f.name), here = (f) => !!f && fs.existsSync(file(f)) && fs.statSync(file(f)).size === f.size;
   const clean = (...keep) => { const names = keep.filter(Boolean).map((f) => path.basename(file(f))); try { for (const f of fs.readdirSync(box)) if (!names.some((k) => f === k || f === k + ".part" || f === k + ".map")) fs.rmSync(path.join(box, f), { recursive: true, force: true }); } catch {} };
   async function check(sources, auto) {
+    ended();
     if (sources) c.sources = sources.filter((u) => /^https?:\/\//.test(u)); if (auto !== undefined) c.auto = !!auto;
     fs.writeFileSync(conf, JSON.stringify(c));
     if ((work && !s.paused) || s.state === "installing") return view();
@@ -26,15 +28,15 @@ module.exports = ({ dir, version, exe, get, vpnOn, say, key, target = NAMES[proc
     for (const vpn of vpnOn() ? [false, true] : [false]) { if (answered) break; for (const u of c.sources || []) try {
       const r = await get(u + "latest.json", vpn, 15000); if (r.status !== 200) continue;
       const m = JSON.parse(await r.text()); if (!crypto.verify("sha256", Buffer.from(m.data, "utf8"), pem, Buffer.from(m.sig, "base64"))) continue;
-      answered = true; const d = JSON.parse(m.data); if (Array.isArray(d.support?.links) && (d.support.at || 0) > (c.support?.at || 0)) { c.support = d.support; fs.writeFileSync(conf, JSON.stringify(c)); } const f = d.files[target], p = d.files[target + "-patch"];
-      if (valid(f) && compare(f.version, best) > 0) { best = f.version; got = f; home = u; less = valid(p) && p.version === best && p.size < f.size * 0.6 ? p : null; notes = d.notes || ""; }
+      answered = true; const d = JSON.parse(m.data); if (Array.isArray(d.support?.links) && (d.support.at || 0) > (c.support?.at || 0)) { c.support = d.support; fs.writeFileSync(conf, JSON.stringify(c)); } const f = d.files[target], p = d.files[target + PATCH];
+      if (valid(f) && compare(f.version, best) > 0) { best = f.version; got = f; home = u; less = valid(p) && p.version === best && c.whole !== best && p.size < f.size * 0.6 ? p : null; notes = d.notes || ""; }
     } catch {} }
     if (work && (!answered || got?.sha256 === pick?.sha256)) return view();
     if (!answered) { if (["none", "error"].includes(s.state)) set({ state: "error", error: "The update server did not answer. Try again later." }); return view(); }
     if (!got) { pick = small = null; clean(); set({ state: "none", version: "" }); return view(); }
     if (pick?.sha256 !== got.sha256) { pick = got; small = less; } if (home) c.sources = [home, ...c.sources.filter((u) => u !== home)]; // the first is asked again when the pieces do not fit together
     clean(pick, small); const have = here(pick) || (here(small) && fits());
-    set({ state: have ? "ready" : "found", version: best, notes }); if (!have && c.auto !== false) download(); // carries on by itself
+    set({ state: have ? "ready" : "found", version: best, notes, error: c.failed === best ? "The update could not be installed. Try again." : "" }); if (!have && c.auto !== false) download(); // carries on by itself
     return view();
   }
   /** Whether the installed app has everything that the small download leaves out. */
@@ -59,17 +61,30 @@ module.exports = ({ dir, version, exe, get, vpnOn, say, key, target = NAMES[proc
     set({ state: "installing" });
     try {
       const x = f === small ? patch.read(file(f)) : null;
-      if (mac) await onMac(x, file(f), again); else if (x) await onWindows(x, again); else spawn(file(f), ["--updated", "/S", ...(again ? ["--force-run"] : [])], { detached: true, stdio: "ignore" }).unref();
+      if (mac) await onMac(x, file(f), again); else await onWindows(x, file(f), again);
       return true;
     } catch (e) { console.error("update:", e.message); if (f === small) { small = null; fs.rmSync(file(f), { force: true }); set({ state: "found" }); return install(again); } set({ state: "ready" }); throw e; } // then the complete one
   }
-  /** Puts the changed files over the installed ones. If one of them stays locked, all go back to what they were. */
-  async function onWindows(x, again) {
-    const at = path.join(box, "new"), back = path.join(box, "back"), bat = path.join(box, "apply.cmd"); for (const d of [at, back]) fs.rmSync(d, { recursive: true, force: true }); fs.mkdirSync(at, { recursive: true }); fs.mkdirSync(back);
-    patch.stage(x, root, at); const walk = (d) => { for (const e of fs.readdirSync(path.join(at, d), { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) walk(p); else if (fs.existsSync(path.join(root, p))) { fs.mkdirSync(path.dirname(path.join(back, p)), { recursive: true }); fs.copyFileSync(path.join(root, p), path.join(back, p)); } } }; walk("");
-    const reg = await run("reg", ["query", "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall", "/s", "/d", "/f", root]).catch(() => ""), k = (reg.match(/^HKEY_CURRENT_USER\\.*Uninstall\\[^\r\n]+/m) || [""])[0].trim();
-    fs.writeFileSync(bat, ["@echo off", ":wait", 'tasklist /NH /FI "PID eq %~1" 2>nul | find " %~1 " >nul && (ping -n 1 -w 250 192.0.2.1 >nul & goto wait)', 'robocopy "%~2" "%~4" /E /IS /IT /R:20 /W:1 >nul', 'if errorlevel 8 (robocopy "%~3" "%~4" /E /IS /IT /R:20 /W:1 >nul) else if not "%~5"=="" (reg add "%~5" /v DisplayVersion /d "%~6" /f >nul & reg add "%~5" /v DisplayName /d "AcclineVPN %~6" /f >nul)', 'rmdir /s /q "%~2" "%~3"', 'if "%~7"=="1" start "" "%~8"', ""].join("\r\n"));
-    const q = (v) => `"${v}"`; spawn("cmd.exe", ["/d", "/s", "/c", `"${[bat, process.pid, at, back, root, k, x.version, again ? 1 : 0, exe].map(q).join(" ")}"`], { detached: true, stdio: "ignore", windowsHide: true, windowsVerbatimArguments: true, cwd: dir }).unref();
+  /**
+   * On Windows a small program of our own does it (apply/main.go), from a copy next to the download: it waits until the app has
+   * closed, puts the changed files in place or runs the complete installer, takes everything back if that fails, and opens
+   * the app. No script does this, because each tool that a script calls opens a terminal window of its own.
+   */
+  async function onWindows(x, f, again) {
+    const at = path.join(box, "new"), tool = path.join(box, "acclinevpn-apply.exe"), order = path.join(box, "job.json"); for (const p of [at, result]) fs.rmSync(p, { recursive: true, force: true });
+    if (x) { fs.mkdirSync(at, { recursive: true }); patch.stage(x, root, at); }
+    const go = (cmd, args) => new Promise((ok, no) => { const p = spawn(cmd, args, { detached: true, stdio: "ignore", cwd: box }); p.once("error", no); p.once("spawn", () => { p.unref(); ok(); }); });
+    if (!x && c.failed === pick.version) return go(f, []); // silently it did not work, so the installer opens with its window
+    try {
+      fs.copyFileSync(path.join(root, "resources/bin/acclinevpn-apply.exe"), tool);
+      fs.writeFileSync(order, JSON.stringify({ pid: process.pid, from: x ? at : "", installer: x ? "" : f, root, exe, version: x ? x.version : pick.version, open: !!again, persian: !!persian(), box })); await go(tool, [order]);
+    } catch (e) { if (x) throw e; await go(f, ["--updated", "/S", ...(again ? ["--force-run"] : [])]); } // a virus scanner took it away: the installer can do it alone
+  }
+  const result = path.join(box, "result.json");
+  /** How the last update ended. After one that failed, the complete installer is used for that version, and that is said. */
+  function ended() {
+    let r = null; try { r = JSON.parse(fs.readFileSync(result, "utf8")); } catch { return; } fs.rmSync(result, { force: true });
+    if (r.ok || compare(String(r.version), version) <= 0) { delete c.whole; delete c.failed; } else { if (r.whole) c.failed = r.version; else c.whole = r.version; } try { fs.writeFileSync(conf, JSON.stringify(c)); } catch {}
   }
   /** Puts the new app next to the old one, and lets a small script swap them once this one has closed. */
   async function onMac(x, dmg, again) {

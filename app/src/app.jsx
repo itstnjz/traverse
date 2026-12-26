@@ -109,7 +109,10 @@ function App() {
     (async () => { for (let i = 0; i < 4 && ipRun.current === id; i++) { try { const r = readTrace(await bridge.myIp(st === "on" && !nat.current)); if (ipRun.current !== id) return; if (r) return setIp(r); } catch {} await sleep(1500 * (i + 1)); } })();
   }, [st, net, !!sub]);
   const [up, setUp] = useState(null), [later, setLater] = useState(""), checkUp = (auto) => bridge.update.check(updateSources(sub), auto).then((x) => { learnSupport(x?.support); setUp(x); });
-  useEffect(() => { if (!sub || !bridge.update) return; bridge.update.on(setUp); if (bridge.clip) bridge.clip.onProfile(() => { setSheet(""); setGuide("profile"); }); const go = () => checkUp().catch(() => {}), i = setInterval(go, 6 * 36e5); go(); return () => clearInterval(i); }, [sub?.url]);
+  useEffect(() => { if (!sub || !bridge.update) return; bridge.update.on(setUp); if (bridge.clip) bridge.clip.onProfile(() => { setSheet(""); setGuide("profile"); }); const go = () => checkUp().catch(() => {}), i = setInterval(go, 6 * 36e5); go();
+    // Whoever opens the app again wants to know now, not in a few hours.
+    let last = Date.now(); const back = () => { if (document.visibilityState === "visible" && Date.now() - last > 6e5) { last = Date.now(); go(); } }; document.addEventListener("visibilitychange", back); window.addEventListener("focus", back);
+    return () => { clearInterval(i); document.removeEventListener("visibilitychange", back); window.removeEventListener("focus", back); }; }, [sub?.url]);
   // Fake location. "vpn" follows the server in use; while it reconnects, the last place stays.
   const [geo, setG] = useState(load("geo", { on: false, at: "vpn" })), setGeo = (g) => { setG(g); save("geo", g); }, stay = useRef("");
   const hop = st === "on" ? (nat.current || used.current[Math.max(0, stat.best)]) : null, here = hop ? [hop.c || hop.country, hop.city].filter((x) => x && x !== "??").join("/") : "";

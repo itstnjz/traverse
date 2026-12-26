@@ -10,6 +10,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), SLOW = app.isPackag
 app.commandLine.appendSwitch("disable-features", "IntensiveWakeUpThrottling"); // connecting from the tray must work while the window is hidden
 // The uninstaller asks the app itself to take away what it added to the computer. No window opens for that.
 const cleaning = process.argv.includes("--cleanup");
+// Opened while an update is being put in place (apply/main.go): it opens the app itself when it is done.
+if (process.platform === "win32" && app.isPackaged && !cleaning) try { const at = path.join(app.getPath("userData"), "update"), pid = +fs.readFileSync(path.join(at, "busy"), "utf8"); if (Date.now() - fs.statSync(path.join(at, "busy")).mtimeMs < 6e5 && pid && process.kill(pid, 0)) { fs.writeFileSync(path.join(at, "open"), "1"); app.exit(0); } } catch {}
 if (!cleaning && !app.requestSingleInstanceLock()) app.quit();
 app.on("second-instance", () => show());
 const show = () => { card.quiet(); if (!win) return; win.show(); win.focus(); };
@@ -104,8 +106,8 @@ const side = async (url, vpn, ms, o, pin = "", lane = "") => {
   await s.setProxy(vpn && ports[0] ? { proxyRules: "http://127.0.0.1:" + ports[0] } : { mode: "direct" });
   return s.fetch(url, { cache: "no-store", credentials: "omit", ...o, ...(ms ? { signal: AbortSignal.timeout(ms) } : {}) });
 };
-let told = "";
-const update = require("./update.cjs")({ dir: app.getPath("userData"), version: app.getVersion(), exe: process.execPath, get: (u, vpn, ms, o, lane) => side(u, vpn, ms, o, "", lane === undefined ? "" : "-" + lane), vpnOn: () => !!core, key: process.env.TRAVERSE_UPDATE_KEY && !app.isPackaged ? process.env.TRAVERSE_UPDATE_KEY : undefined, say: (s) => {
+let told = "", fa = null; // whether the app is shown in Persian
+const update = require("./update.cjs")({ dir: app.getPath("userData"), version: app.getVersion(), exe: process.execPath, get: (u, vpn, ms, o, lane) => side(u, vpn, ms, o, "", lane === undefined ? "" : "-" + lane), vpnOn: () => !!core, key: process.env.TRAVERSE_UPDATE_KEY && !app.isPackaged ? process.env.TRAVERSE_UPDATE_KEY : undefined, persian: () => fa ?? app.getLocale().startsWith("fa"), say: (s) => {
   win?.webContents.send("t:update", s);
   if ((s.state === "ready" || (s.state === "found" && !s.auto)) && told !== s.version && !win?.isFocused() && Notification.isSupported()) { told = s.version; const n = new Notification({ title: "AcclineVPN " + s.version, body: update_text[s.state][app.getLocale().startsWith("fa") ? 1 : 0] }); n.on("click", () => (win ? show() : open())); n.show(); }
 } });
@@ -122,7 +124,7 @@ const card = require("./tray.cjs")({ BrowserWindow, screen, path, act: (a) => {
 } });
 // One note about an interrupted connection at a time; without words it goes away again.
 let note = null; api.alert = (a) => { note?.close(); note = null; if (!app.isPackaged && a) globalThis.traverseAlert = a; if (!a?.title || !Notification.isSupported()) return; const n = (note = new Notification({ title: String(a.title).slice(0, 120), body: String(a.body || "").slice(0, 300) })); n.on("click", () => (win ? show() : open())); n.show(); };
-Object.assign(api, { icon: (x) => look.set(x), trayMetrics: () => (card.shown() ? api.metrics() : null), card: (c) => card.set(c), trayReady: () => card.ready(), trayDo: (a) => card.act(a) });
+Object.assign(api, { icon: (x) => look.set(x), trayMetrics: () => (card.shown() ? api.metrics() : null), card: (c) => { if (c) fa = /[\u0600-\u06ff]/.test(JSON.stringify(c)); return card.set(c); }, trayReady: () => card.ready(), trayDo: (a) => card.act(a) });
 const helper = require("./helper.cjs")(app.getPath("userData"), bin), race = require("./race.cjs");
 const native = require("./native.cjs")(app.getPath("userData"), bin, (m) => win?.webContents.send("t:native", m));
 Object.assign(api, { ikev2Start: async (s, all) => { await stop(); return native.ikev2Start(s, all); }, ikev2Stop: () => native.ikev2Stop(), ikev2Install: (s, all) => native.ikev2Install(s, all), ikev2Status: () => native.ikev2Status(), openProfile: (n, t) => native.openProfile(n, t) });
