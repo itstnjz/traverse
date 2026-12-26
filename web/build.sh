@@ -18,6 +18,6 @@ cp src/index.html dist/index.html
 mkdir -p dist/home/flags dist/home/earth; cp dist/assets/vazir.woff2 dist/home/; cp node_modules/country-flag-icons/1x1/??.svg dist/home/flags/; cp ../app/assets/earth/*.png dist/home/earth/
 V=$(node -p 'require("../app/package.json").version')
 node -e 'process.stdout.write(JSON.stringify({version:require("../app/package.json").version,notes:require("../app/RELEASE.json")}))' > dist/home/ver.json
-npx esbuild ../app/src/clip.jsx --bundle --minify --target=es2020,safari15 --jsx-factory=h --jsx-fragment=Fragment --alias:preact=preact-app --alias:@capacitor/core=./src/no-capacitor.js "--define:__VERSION__=\"$V\"" --outfile=dist/home/app.js
+npx esbuild ../app/src/clip.jsx --bundle --minify --target=es2020,safari15 --jsx-factory=h --jsx-fragment=Fragment --alias:preact=preact-app --alias:@capacitor/core=./src/no-capacitor.js --alias:jsqr=./src/no-scan.js "--define:__VERSION__=\"$V\"" --outfile=dist/home/app.js
 npx esbuild ../app/src/app.css --bundle --minify --target=safari15 "--external:*.woff2" --outfile=dist/home/app.css
 printf '%s' '@font-face{font-family:Kalameh;src:url(./kalameh-400.ttf) format("truetype");font-weight:400;font-display:swap;unicode-range:U+0600-06FF,U+0750-077F,U+200C-200E,U+2010-2011,U+FB50-FDFF,U+FE80-FEFC}' >> dist/home/app.css # sent by the panel, see font() in sub.go

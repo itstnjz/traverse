@@ -1,7 +1,8 @@
 // Updates the Windows and Mac apps from the person's own panel, or from GitHub. The list of files is signed; its public
 // key is built into the app (update-key.pem), so neither the panel nor the network can offer anything else.
 // Normally only the files that changed are downloaded (patch.cjs), a few MB; the complete installer is the way out.
-const fs = require("node:fs"), path = require("node:path"), crypto = require("node:crypto"), { spawn, execFile } = require("node:child_process"), fetchFile = require("./fetch.cjs"), patch = require("./patch.cjs"), { hash } = fetchFile;
+const raw = (() => { try { return require("original-fs"); } catch { return require("node:fs"); } })(); // Electron's own fs shows app.asar as a folder
+const fs = raw, path = require("node:path"), crypto = require("node:crypto"), { spawn, execFile } = require("node:child_process"), fetchFile = require("./fetch.cjs"), patch = require("./patch.cjs"), { hash } = fetchFile;
 const compare = (a, b) => { const x = a.split(".").map(Number), y = b.split(".").map(Number); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0); return 0; };
 const run = (f, a) => new Promise((ok, no) => execFile(f, a, { timeout: 300000, windowsHide: true }, (e, o, s) => (e ? no(new Error(String(s || e.message).trim().split("\n").pop())) : ok(String(o)))));
 const NAMES = { "win32-x64": "win", "darwin-arm64": "mac-arm64", "darwin-x64": "mac-x64" }, LS = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister";
@@ -10,7 +11,7 @@ const valid = (f) => f && /^\d+\.\d+\.\d+$/.test(f.version) && /^[\w.-]+$/.test(
 /** get(url, vpn, ms, options, lane) fetches directly, or through the VPN; say(state) tells the window. */
 module.exports = ({ dir, version, exe, get, vpnOn, say, key, target = NAMES[process.platform + "-" + process.arch], fetching = {} }) => {
   const conf = path.join(dir, "update.json"), box = path.join(dir, "update"), mac = process.platform === "darwin", root = mac ? path.resolve(exe, "../../..") : path.dirname(exe);
-  let pem = key; if (!pem) try { pem = fs.readFileSync(path.join(__dirname, "update-key.pem"), "utf8"); } catch {}
+  let pem = key; if (!pem) try { pem = require("node:fs").readFileSync(path.join(__dirname, "update-key.pem"), "utf8"); } catch {}
   let c = {}; try { c = JSON.parse(fs.readFileSync(conf, "utf8")); } catch {}
   let s = { state: "none", version: "", notes: "", p: 0, error: "", paused: false }, pick = null, small = null, work = null, gone = 0;
   const view = () => ({ ...s, auto: c.auto !== false }), set = (n) => { s = { ...s, error: "", paused: false, ...n }; say(view()); };
@@ -60,7 +61,7 @@ module.exports = ({ dir, version, exe, get, vpnOn, say, key, target = NAMES[proc
       const x = f === small ? patch.read(file(f)) : null;
       if (mac) await onMac(x, file(f), again); else if (x) await onWindows(x, again); else spawn(file(f), ["--updated", "/S", ...(again ? ["--force-run"] : [])], { detached: true, stdio: "ignore" }).unref();
       return true;
-    } catch (e) { if (f === small) { small = null; fs.rmSync(file(f), { force: true }); set({ state: "found" }); return install(again); } set({ state: "ready" }); throw e; } // then the complete one
+    } catch (e) { console.error("update:", e.message); if (f === small) { small = null; fs.rmSync(file(f), { force: true }); set({ state: "found" }); return install(again); } set({ state: "ready" }); throw e; } // then the complete one
   }
   /** Puts the changed files over the installed ones. If one of them stays locked, all go back to what they were. */
   async function onWindows(x, again) {

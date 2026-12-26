@@ -48,5 +48,10 @@ test("only changed files travel, and the result is the new version exactly", asy
   for (const from of [0, 1]) { const x = patch.read(d + "/2.patch"); assert.equal(patch.missing(x, v[from]), undefined); patch.build(x, v[from], `${d}/out${from}`); assert.equal(all("out" + from), all("v2")); }
   const x = patch.read(d + "/2.patch"); assert.equal(patch.stage(x, v[1], d + "/st"), 1); assert.deepEqual(fs.readdirSync(d + "/st"), ["new"]);
   fs.appendFileSync(v[0] + "/a/big", "!"); assert.equal(patch.missing(x, v[0]).p, "a/big"); // changed by something else: the complete download is used
+  // A large program file in which a few bytes changed: only those chunks travel, also over two versions at once.
+  const huge = crypto.randomBytes(9 << 20), prog = (i) => { const b = Buffer.from(huge); if (i > 0) b.write("version 1", 5000); if (i > 1) { b.write("version 2", 5000); b.write("sum", 7 << 20); } return b; };
+  for (const i of [0, 1, 2]) { const at = tree("w" + i, { "a.exe": "" }); fs.writeFileSync(at + "/a.exe", prog(i)); execFileSync(process.execPath, ["scripts/patch.mjs", at, `${d}/w${i}.patch`, "3.0." + i, ...(i ? [`${d}/w${i - 1}.patch`] : [])]); }
+  assert.ok(fs.statSync(d + "/w2.patch").size < 700000); for (const from of [0, 1]) { const w = patch.read(d + "/w2.patch"); assert.equal(patch.missing(w, d + "/w" + from), undefined); assert.equal(patch.stage(w, d + "/w" + from, d + "/ws" + from), 1); assert.ok(fs.readFileSync(d + `/ws${from}/a.exe`).equals(prog(2))); }
+  fs.truncateSync(d + "/w0/a.exe", 99); assert.equal(patch.missing(patch.read(d + "/w2.patch"), d + "/w0").p, "a.exe");
   const y = patch.read(d + "/2.patch"); y.files.find((f) => f.p === "new").p = "../../evil"; assert.throws(() => patch.build(y, v[1], d + "/bad"), /path/);
 });
