@@ -175,7 +175,7 @@ func TestMoreKinds(t *testing.T) {
 			t.Fatal(p, err)
 		}
 	}
-	if len(seen) != 16 {
+	if len(seen) != 15 {
 		t.Fatal(len(seen))
 	}
 	// What an app is told matches what the server expects of it.

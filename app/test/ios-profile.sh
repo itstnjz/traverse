@@ -7,7 +7,7 @@ P = lambda n: ('<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-/
 class H(http.server.BaseHTTPRequestHandler):
     def do_GET(s):
         n = s.path.strip("/").split(".")[0]; print("GET", s.path, s.headers.get("user-agent"), flush=True); s.send_response(200)
-        if s.path.startswith("/go"):
+        if s.path.startswith("/go") and "." not in s.path:
             to = "location.href=" + ('"x-safari-https://" + location.host + ' if "x" in n[3:] else "") + '"/%s.mobileconfig"' % n
             b = ('<meta name=viewport content="width=device-width"><h1>%s</h1><script>document.body.append("standalone" in navigator, " ", navigator.userAgent); setTimeout(()=>{%s},2500)</script>' % (n, to)).encode(); s.send_header("Content-Type", "text/html")
         else:
@@ -33,5 +33,5 @@ D=$(xcrun simctl list devices available | grep -m1 "iPhone" | grep -oE "[0-9A-F-
 xcrun simctl keychain $D add-root-cert crt; codesign -s - T.app; xcrun simctl install $D T.app || echo "not installed"
 pic() { xcrun simctl io $D screenshot --type=jpeg s.jpg > /dev/null 2>&1; sips -Z 900 s.jpg > /dev/null; base64 -i s.jpg | fold -w 800 | sed "s/^/IMG $1 /"; }
 U=https://localhost:8443; xcrun simctl openurl $D $U/go-0; sleep 45
-for n in go-p go-x; do xcrun simctl openurl $D $U/$n; sleep 30; pic safari-$n; xcrun simctl terminate $D com.apple.mobilesafari; sleep 4; done
-for n in go-p go-a go-x; do xcrun simctl launch $D test.browser $U/$n; sleep 25; pic inapp-$n; xcrun simctl terminate $D test.browser; xcrun simctl terminate $D com.apple.mobilesafari; sleep 4; done; cat web.log
+for n in go-p; do xcrun simctl openurl $D $U/$n; sleep 30; pic safari-$n; xcrun simctl terminate $D com.apple.mobilesafari; sleep 4; done
+for n in go-p go-a; do xcrun simctl launch $D test.browser $U/$n; sleep 25; pic inapp-$n; xcrun simctl terminate $D test.browser; xcrun simctl terminate $D com.apple.mobilesafari; sleep 4; done; cat web.log

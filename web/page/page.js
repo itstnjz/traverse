@@ -8,7 +8,7 @@ import { cityName } from "../../app/src/cities.js";
 (() => {
   const $ = (id) => document.getElementById(id), ua = navigator.userAgent, base = location.pathname.replace(/\/$/, "");
   const here = /iPhone|iPad|iPod/.test(ua) || (/Mac/.test(navigator.platform) && navigator.maxTouchPoints > 1) ? "ios" : /Android/.test(ua) ? "android" : /Windows/.test(ua) ? "win" : /Mac/.test(ua) ? "mac" : "";
-  const safari = /Version\/[\d.]+.*Safari/.test(ua) && "standalone" in navigator, ios17 = +(/OS (\d+)_/.exec(ua)?.[1] || (here === "ios" ? 17 : 0)) >= 17, toSafari = here === "ios" && ios17 && location.protocol === "https:" ? location.href.split("#")[0].replace(/^https:/, "x-safari-https:") : "", items = D.items || [], vpn = D.vpn || [], page = D.sub || location.href.split("#")[0];
+  const safari = /Version\/[\d.]+.*Safari/.test(ua), ios17 = +(/OS (\d+)_/.exec(ua)?.[1] || (here === "ios" ? 17 : 0)) >= 17, toSafari = here === "ios" && ios17 && location.protocol === "https:" ? location.href.split("#")[0].replace(/^https:/, "x-safari-https:") : "", items = D.items || [], vpn = D.vpn || [], page = D.sub || location.href.split("#")[0];
   const keep = { get() { try { return localStorage.getItem("lang"); } catch { return null; } }, set(v) { try { localStorage.setItem("lang", v); } catch { /* private window */ } } };
   let lang = keep.get() || (/^fa/.test(navigator.language) ? "fa" : "en"), tab = here || "ios";
 
