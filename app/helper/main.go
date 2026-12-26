@@ -43,6 +43,8 @@ type helper struct {
 	out     *tail
 	kill    bool // block everything outside the VPN until told to stop
 	blocked bool
+	gen     int  // counts starts and stops
+	mending bool // between two runs of the same connection
 	seen    map[string]time.Time
 }
 
@@ -109,7 +111,7 @@ func (h *helper) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.stop()
 	case "status":
 		h.mu.Lock()
-		out = map[string]any{"running": h.cmd != nil, "blocked": h.blocked, "error": h.lastErr, "log": h.out.all(), "since": h.since.UnixMilli()}
+		out = map[string]any{"running": h.cmd != nil || h.mending, "blocked": h.blocked, "error": h.lastErr, "log": h.out.all(), "since": h.since.UnixMilli()}
 		h.mu.Unlock()
 	case "ping":
 		var l []target
@@ -156,6 +158,18 @@ func (h *helper) start(raw json.RawMessage, side []sideServer, kill bool, dns st
 		return err
 	}
 	sideErr := h.startSide(side) // the other servers of the same try go on without it
+	h.gen++
+	if err := h.launch(conf, dns, 3); err != nil {
+		return err
+	}
+	if sideErr != nil && h.cmd != nil {
+		h.lastErr = sideErr.Error()
+	}
+	return nil
+}
+
+// launch runs Xray. It is called, and returns, with h.mu held.
+func (h *helper) launch(conf, dns string, tries int) error {
 	name := "xray"
 	if runtime.GOOS == "windows" {
 		name = "xray.exe"
@@ -192,11 +206,52 @@ func (h *helper) start(raw json.RawMessage, side []sideServer, kill bool, dns st
 	}
 	if h.cmd == c {
 		setDNS(h.dir, dns)
-		if sideErr != nil {
-			h.lastErr = sideErr.Error()
-		}
+		go h.mend(c, out, done, conf, dns, tries, h.gen)
 	}
 	return nil
+}
+
+// lostCard is what Xray says when its network adapter went away. Windows takes a moment to remove the adapter of the
+// connection before, and sometimes removes the new one with it, which has the same name. Xray then goes on without
+// carrying anything.
+const lostCard = "no more are read"
+
+// mend starts Xray once more when that happens.
+func (h *helper) mend(c *exec.Cmd, out *tail, done chan struct{}, conf, dns string, tries, gen int) {
+	for !strings.Contains(out.all(), lostCard) {
+		select {
+		case <-done:
+			return
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.cmd != c || h.gen != gen {
+		return
+	}
+	h.cmd, h.mending = nil, true
+	terminate(c.Process)
+	h.mu.Unlock()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		c.Process.Kill()
+		<-done
+	}
+	time.Sleep(1200 * time.Millisecond)
+	h.mu.Lock()
+	h.mending = false
+	if h.gen != gen { // stopped, or started anew, in the meantime
+		return
+	}
+	if tries == 0 {
+		h.lastErr = "The VPN's network adapter disappeared"
+		return
+	}
+	if err := h.launch(conf, dns, tries-1); err != nil {
+		h.lastErr = err.Error()
+	}
 }
 
 func (h *helper) end() {
@@ -221,6 +276,7 @@ func (h *helper) stop() {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.kill = false
+	h.gen++
 	h.end()
 	h.unblock()
 	restoreDNS(h.dir)

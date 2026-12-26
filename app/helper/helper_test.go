@@ -105,6 +105,24 @@ func TestHelper(t *testing.T) {
 	if !slices.Equal(blackholes, []bool{true, false}) {
 		t.Fatal(blackholes)
 	}
+	// Windows takes the network adapter away: the same connection starts again by itself, and counts as running all the time.
+	os.WriteFile(filepath.Join(d, "xray"), []byte("#!/bin/sh\necho run >> \"$(dirname $0)/runs\"\n[ $(wc -l < \"$(dirname $0)/runs\") -lt 3 ] && echo '[Error] proxy/tun: [tun] failed to read a packet, no more are read > Reached the end of the file.'\nexec sleep 60\n"), 0o755)
+	if c, b := call("start", start(true), k, ""); c != 200 {
+		t.Fatal(c, b)
+	}
+	runs := func() int { b, _ := os.ReadFile(filepath.Join(d, "runs")); return strings.Count(string(b), "run") }
+	for i := 0; i < 90 && runs() < 3; i++ {
+		if _, b := call("status", "", k, ""); !strings.Contains(b, `"running":true`) {
+			t.Fatal("while it is mended", b)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	time.Sleep(1500 * time.Millisecond)
+	if _, b := call("status", "", k, ""); runs() != 3 || !strings.Contains(b, `"running":true`) {
+		t.Fatal(runs(), b)
+	}
+	call("stop", "", k, "")
+	os.WriteFile(filepath.Join(d, "xray"), []byte("#!/bin/sh\n[ -f \"$(dirname $0)/bad\" ] && { echo no such adapter; exit 1; }\nexec sleep 60\n"), 0o755)
 	os.WriteFile(filepath.Join(d, "bad"), nil, 0o600)
 	if c, b := call("start", start(false), k, ""); c != 400 || !strings.Contains(b, "no such adapter") {
 		t.Fatal(c, b)
