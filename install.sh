@@ -89,8 +89,9 @@ do_install() {
   fetch_core
   install -m 755 "$prog" "$APP/traverse"
   [ "$HERE/install.sh" -ef "$APP/install.sh" ] || install -m 755 "$HERE/install.sh" "$APP/install.sh"
-  if [ -n "$TOKEN" ]; then (umask 077; printf '%s' "$TOKEN" > "$APP/token.new"); mv "$APP/token.new" "$APP/token"; fi # for "traverse update"
-  ln -sf "$APP/traverse" /usr/local/bin/traverse
+  if [ -n "$TOKEN" ]; then (umask 077; printf '%s' "$TOKEN" > "$APP/token.new"); mv "$APP/token.new" "$APP/token"; fi # for "acclinevpn update"
+  # The command was called traverse until 2.21; that name goes on working for people who know it by heart.
+  ln -sf "$APP/traverse" /usr/local/bin/acclinevpn; ln -sf "$APP/traverse" /usr/local/bin/traverse
 
   cat > "$UNIT" <<U
 [Unit]
@@ -110,7 +111,7 @@ PrivateTmp=true
 [Install]
 WantedBy=multi-user.target
 U
-  # Network tuning for long, lossy routes. Removed again by "traverse uninstall".
+  # Network tuning for long, lossy routes. Removed again by "acclinevpn uninstall".
   modprobe tcp_bbr 2>/dev/null || true
   cat > /etc/sysctl.d/99-traverse.conf <<'N'
 # BBR keeps speed up when packets are lost
@@ -137,7 +138,7 @@ N
   systemctl daemon-reload
   local info; info="$("$APP/traverse" $([ $role = panel ] && echo init || echo init-location) -data "$DATA" ${args[@]+"${args[@]}"})"
   systemctl enable -q traverse; systemctl restart traverse
-  sleep 2; systemctl is-active -q traverse || die "AcclineVPN did not start. See: journalctl -u traverse"
+  sleep 2; systemctl is-active -q traverse || die "AcclineVPN did not start. See: acclinevpn logs"
 
   local port; port="$(printf '%s' "$info" | sed -nE -e 's|.*https://[^/]*:([0-9]+)/.*|\1|p' -e 's|^ *Port +([0-9]+)$|\1|p' | head -1)"
   if command -v ufw >/dev/null && ufw status | grep -q '^Status: active'; then
@@ -153,13 +154,13 @@ N
   printf '\n\033[1mAcclineVPN is running\033[0m\n\n%s\n\n' "$info"
   echo "  Your browser warns about the certificate the first time, because this server made it itself."
   echo "  If the page does not open, allow port $port in your hosting provider's firewall."
-  echo "  Manage from here with: traverse"
+  echo "  Manage from here with: acclinevpn"
 }
 
 do_uninstall() {
   read -rp "Remove AcclineVPN from this server? [y/N] " a </dev/tty; [[ "$a" == [yY]* ]] || exit 0
   systemctl disable -q --now traverse 2>/dev/null || true; systemctl stop traverse-tunnel 2>/dev/null || true
-  rm -f "$UNIT" /usr/local/bin/traverse /etc/sysctl.d/99-traverse.conf; rm -rf "$APP"; systemctl daemon-reload
+  rm -f "$UNIT" /usr/local/bin/acclinevpn /usr/local/bin/traverse /etc/sysctl.d/99-traverse.conf; rm -rf "$APP"; systemctl daemon-reload
   read -rp "Also delete all users, keys and backups in $DATA? [y/N] " a </dev/tty
   if [[ "$a" == [yY]* ]]; then rm -rf "$DATA"; else echo "Kept $DATA"; fi
 }
