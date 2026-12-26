@@ -189,7 +189,7 @@ public class UpdateTest {
         shell("svc wifi disable"); shell("svc data disable"); until(m, "No internet", 40); shell("svc wifi enable"); shell("svc data enable"); until(m, "", 90);
         android.os.Handler h = new android.os.Handler(android.os.Looper.getMainLooper());
         h.post(() -> TunnelService.self.onRevoke()); until(m, "Ended", 15);
-        TunnelService.fresh(c()); assertEquals("", title(m));
+        TunnelService.fresh(c()); until(m, "", 5); // Android takes a moment to remove it
         androidx.core.content.ContextCompat.startForegroundService(c(), new Intent(c(), TunnelService.class).setAction(TunnelService.START));
         Thread.sleep(12000); assertTrue(TunnelService.running);
         c().startService(new Intent(c(), TunnelService.class).setAction(TunnelService.STOP)); Thread.sleep(4000);
