@@ -1,3 +1,4 @@
+import NAMES from "./names.json";
 import { cityName } from "./cities.js";
 export const city = (n) => cityName(n, lang);
 const fa = {
@@ -643,7 +644,8 @@ export const setLang = (l) => { lang = l; save("lang", l); };
 export const loc = () => (lang === "fa" ? "fa-IR" : "en-GB");
 export const t = (s, ...a) => ((lang === "fa" && fa[s]) || s).replace(/\{(\d)\}/g, (_, i) => a[i]);
 export const N = (n, d = 0) => Number(n).toLocaleString(loc(), { minimumFractionDigits: d, maximumFractionDigits: d });
-let rn; export const country = (c) => { if (c === "??") return t("Other"); rn = rn?.l === lang ? rn : { l: lang, f: new Intl.DisplayNames([loc()], { type: "region" }) }; try { return rn.f.of(c); } catch { return c; } };
+// Web engines before 2020 cannot name countries, and old Android phones still have one.
+let rn; export const country = (c) => { if (c === "??") return t("Other"); if (!Intl.DisplayNames) return NAMES[c]?.[lang === "fa" ? 1 : 0] || c; rn = rn?.l === lang ? rn : { l: lang, f: new Intl.DisplayNames([loc()], { type: "region" }) }; try { return rn.f.of(c); } catch { return c; } };
 /** "Berlin", "Germany" or "Fastest", for any choice of place. */
 export const placeName = (at) => { const [area] = at.split("|"), [c, city] = area.split("/"); return at === "auto" ? t("Fastest location") : city ? cityName(city, lang) : country(c); };
 export const size = (b) => { const g = b / 2 ** 30; return "\u2066" + (g >= 1 || !b ? N(g, g < 100 && g % 1 > 0.04 ? 1 : 0) + " GB" : N(b / 2 ** 20) + " MB") + "\u2069"; };
