@@ -547,7 +547,7 @@ var userCSS string
 //go:embed web/dist/page.js
 var userJS string
 var userTpl = template.Must(template.New("u").Parse(userHTML))
-var pageAsset = regexp.MustCompile(`^(icon\.png|vazir\.woff2|earth\.webp|flags/[A-Z]{2}\.svg)$`)
+var pageAsset = regexp.MustCompile(`^(icon\.png|vazir\.woff2|earth\.webp|how[12]-(?:en|fa)\.webp|flags/[A-Z]{2}\.svg)$`)
 
 // subAsset serves the fonts and flags of the customer page, from under the customer's own link.
 func subAsset(w http.ResponseWriter, r *http.Request, name string) {

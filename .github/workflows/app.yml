@@ -35,7 +35,7 @@ jobs:
       # The licensed Persian font: encrypted in this repository, opened with the release key. Without the key Vazirmatn is used.
       - run: bash scripts/font.sh open
         env: { K: "${{ secrets.ANDROID_KEYSTORE }}", P: "${{ secrets.ANDROID_KEYSTORE_PASSWORD }}" }
-      - run: npm ci && npm test && (cd helper && go test ./...) && npm run build
+      - run: node scripts/support.mjs; npm ci && npm test && (cd helper && go test ./...) && npm run build
         env: { ELECTRON_SKIP_BINARY_DOWNLOAD: 1 }
       - name: Add Xray
         run: |
@@ -71,7 +71,7 @@ jobs:
       # The licensed Persian font: encrypted in this repository, opened with the release key. Without the key Vazirmatn is used.
       - run: bash scripts/font.sh open
         env: { K: "${{ secrets.ANDROID_KEYSTORE }}", P: "${{ secrets.ANDROID_KEYSTORE_PASSWORD }}" }
-      - run: npm ci && npm test && npm run build && node scripts/setup.mjs
+      - run: node scripts/support.mjs; npm ci && npm test && npm run build && node scripts/setup.mjs
       - if: needs.key.outputs.pub != ''
         run: node -e "require('fs').writeFileSync('electron/update-key.pem', Buffer.from(process.env.PUB, 'base64'))"
         env: { PUB: "${{ needs.key.outputs.pub }}" }
@@ -117,7 +117,7 @@ jobs:
           if ! ls out/*.dmg; then git archive FETCH_HEAD | tar -x -C out --wildcards 'AcclineVPN-mac-*'; for f in out/*.part-aa; do [ -e "$f" ] || continue; n="${f%.part-aa}"; cat "$n".part-* > "$n"; rm "$n".part-*; done; for f in out/*.dmg out/AcclineVPN-mac-*.patch; do touch "$f.old"; done; fi
           (cd out; sha256sum *.apk *.exe *.dmg *.patch > SHA256SUMS)
           KEY=""; if [ -n "$K" ]; then KEY=$RUNNER_TEMP/key.pem; echo "$K" | base64 -di > $RUNNER_TEMP/k; export Q=$(openssl rand -hex 16); keytool -importkeystore -srckeystore $RUNNER_TEMP/k -srcstorepass:env P -srcalias traverse -destkeystore $RUNNER_TEMP/k12 -deststoretype pkcs12 -deststorepass:env Q; openssl pkcs12 -in $RUNNER_TEMP/k12 -passin env:Q -nocerts -nodes | openssl pkey > $KEY; fi
-          node app/scripts/release.mjs out "$KEY" old.json; [ -z "$KEY" ] || rm $KEY $RUNNER_TEMP/k $RUNNER_TEMP/k12
+          node app/scripts/support.mjs; node app/scripts/release.mjs out "$KEY" old.json; [ -z "$KEY" ] || rm $KEY $RUNNER_TEMP/k $RUNNER_TEMP/k12
           ls -la out; cd out
           echo "Installers built from the main branch." > README.md
           git init -q -b apps; git add -A

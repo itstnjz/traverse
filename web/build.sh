@@ -11,7 +11,7 @@ npx esbuild src/app.jsx --bundle --minify --target=es2020 --jsx-factory=h --jsx-
 npx esbuild src/app.css --bundle --minify --external:*.woff2 --outfile=dist/assets/app.css
 npx esbuild page/page.js --bundle --minify --target=es2020 --outfile=dist/page.js # the customer page
 npx esbuild page/page.css --minify --outfile=dist/page.css
-cp page/earth.webp dist/assets/earth.webp
+cp page/*.webp dist/assets/
 npx esbuild src/qr.js --bundle --minify --target=es2017 --outfile=dist/qr.js
 cp src/index.html dist/index.html
 # The app itself, for the iPhone's Home Screen (home.go). It has its own Preact, the version that the apps are built with.

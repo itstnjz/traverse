@@ -4,6 +4,7 @@ on:
   push: { branches: [style], paths: ["app/assets/setup/**", "app/scripts/setup.mjs", "app/scripts/window.py", "app/scripts/dmg.sh", "app/test/setup-win.ps1", ".github/workflows/setup.yml"] }
   workflow_dispatch:
 permissions: { contents: read }
+env: { XRAY: v26.10.31 }
 jobs:
   windows:
     runs-on: windows-latest
@@ -16,7 +17,7 @@ jobs:
       - uses: actions/setup-go@v5
         with: { go-version: "1.24", cache: false }
       - run: |
-          npm ci && npm run build && node scripts/setup.mjs && bash scripts/helper.sh windows amd64 bin/win-x64
+          npm ci && npm run build && node scripts/setup.mjs && bash scripts/xray.sh windows-64 bin/win-x64 && bash scripts/helper.sh windows amd64 bin/win-x64
           npx electron-builder --publish never -c.compression=store 2>&1 | tail -30
           7z e -y -odist/win-unpacked dist/AcclineVPN-win-x64.exe "Uninstall AcclineVPN.exe" -r | tail -3; ls -la dist dist/win-unpacked
       - run: powershell -NoProfile -ExecutionPolicy Bypass -File test/setup-win.ps1

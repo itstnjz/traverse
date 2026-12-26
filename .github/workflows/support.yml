@@ -1,0 +1,21 @@
+name: Support connection
+# The apps learn from the signed list of updates how a customer on a restricted network can reach the main server to sign in.
+# When the server's connections change, the list is signed again. Nothing else in it changes.
+on:
+  schedule: [{ cron: "23 */3 * * *" }]
+  workflow_dispatch:
+permissions: { contents: write, actions: read }
+concurrency: apps-branch
+jobs:
+  sign:
+    runs-on: ubuntu-latest
+    env: { K: "${{ secrets.ANDROID_KEYSTORE }}", P: "${{ secrets.ANDROID_KEYSTORE_PASSWORD }}", GH_TOKEN: "${{ github.token }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          [ -n "$K" ] || exit 0
+          [ "$(gh run list -w app.yml -s in_progress --json databaseId -q length)" = 0 ] || { echo "a release is on its way"; exit 0; }
+          git clone -q --depth 1 -b apps "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY" out; WAS=$(git -C out rev-parse HEAD)
+          echo "$K" | base64 -di > $RUNNER_TEMP/k; export Q=$(openssl rand -hex 16); keytool -importkeystore -srckeystore $RUNNER_TEMP/k -srcstorepass:env P -srcalias traverse -destkeystore $RUNNER_TEMP/k12 -deststoretype pkcs12 -deststorepass:env Q 2>/dev/null; openssl pkcs12 -in $RUNNER_TEMP/k12 -passin env:Q -nocerts -nodes | openssl pkey > $RUNNER_TEMP/key.pem
+          node app/scripts/support.mjs out/latest.json $RUNNER_TEMP/key.pem; rm $RUNNER_TEMP/k $RUNNER_TEMP/k12 $RUNNER_TEMP/key.pem
+          cd out; git diff --quiet && exit 0; git config user.name github-actions; git config user.email 41898282+github-actions[bot]@users.noreply.github.com; T=$(git log -1 --format=%s); git commit -qam x --amend -m "$T"; git push -q --force-with-lease=apps:$WAS origin HEAD:apps
