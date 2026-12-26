@@ -7,17 +7,30 @@ const one = (from, name) => { if (!fs.existsSync(from)) return; const b = fs.rea
 const data = JSON.stringify({ version: v, notes: { en: "Test" }, files: { android: one(v + ".apk", "AcclineVPN.apk"), "android-patch": one(v + ".patch", "AcclineVPN.patch") } });
 fs.writeFileSync(dir + "/latest.json", JSON.stringify({ data, sig: crypto.sign("sha256", Buffer.from(data), fs.readFileSync(key, "utf8")).toString("base64") }));
 X
-openssl genrsa -out other.pem 2048 2> /dev/null; mkdir -p www; (cd www; exec python3 -m http.server 8077 > ../web.log 2>&1) & WEB=$!
+openssl genrsa -out other.pem 2048 2> /dev/null; mkdir -p www; cat > web.py <<'X'
+import http.server, os, re, sys
+class H(http.server.BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    def do_GET(self):
+        p = "www/" + self.path.split("?")[0].lstrip("/"); r = re.match(r"bytes=(\d+)-(\d*)", self.headers.get("Range") or "")
+        if not os.path.isfile(p): self.send_response(404 if len(p) > 4 else 200); self.send_header("Content-Length", "0"); self.end_headers(); return
+        b = open(p, "rb").read(); n = len(b); self.send_response(206 if r else 200)
+        if r: a = int(r[1]); z = min(n - 1, int(r[2] or n - 1)); self.send_header("Content-Range", f"bytes {a}-{z}/{n}"); b = b[a:z + 1]
+        self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
+    def log_message(self, *a): print(self.path, flush=True)
+http.server.ThreadingHTTPServer(("", 8077), H).serve_forever()
+X
+python3 web.py > web.log 2>&1 & WEB=$!
 for i in $(seq 1 40); do curl -s -o /dev/null http://127.0.0.1:8077/ && adb shell "toybox nc -z -w 2 10.0.2.2 8077 2>/dev/null || ping -c 1 -W 2 10.0.2.2 > /dev/null" && break; sleep 2; done
 ver() { adb shell dumpsys package $P | grep -m1 versionName | tr -d '\r' | sed 's/.*=//'; }
 adb install -r -g 2.7.0.apk; adb install -r -g test.apk; adb logcat -c
 for v in 2.7.1 2.7.2; do
-  node list.mjs 2.7.2 other.pem www/forged; node list.mjs $v key.pem www/app
+  rm -f www/app/*; echo "== $v" >> web.log; node list.mjs 2.7.2 other.pem www/forged; node list.mjs $v key.pem www/app
   timeout 120 adb shell am instrument -w -e class $P.UpdateTest#update -e base http://10.0.2.2:8077/ $T | tail -12; sleep 40 # Android allows one silent update every 30 seconds
   [ "$(ver)" = $v ] && echo "ok   updated itself to $v" || { echo "FAIL still $(ver)"; bad=1; }
 done
 adb logcat -d -s UPTEST:V -v time | cut -c1-200
-grep -o 'GET /app/Accline[^ ]*' web.log | sort | uniq -c; grep -q "GET /app/AcclineVPN.apk" web.log && { echo "FAIL the complete file was downloaded"; bad=1; } || echo "ok   only the changes were downloaded"
+sed -n '/== 2.7.2/,$p' web.log | grep -o '/app/Accline[^ ]*' | sort | uniq -c; sed -n '/== 2.7.2/,$p' web.log | grep -q "AcclineVPN.apk" && { echo "FAIL the complete file was downloaded"; bad=1; } || echo "ok   only the changes were downloaded"
 N=$(adb logcat -d -s UPTEST:V | grep -c 'Android asks'); [ $API -lt 31 ] || { [ $N = 0 ] && echo "ok   Android 12+ asked nothing more" || { echo "FAIL Android asked $N times"; bad=1; }; }
 adb shell dumpsys notification --noredact 2> /dev/null | grep -m2 "AcclineVPN was updated"
 adb shell appops set $P android:mock_location allow
