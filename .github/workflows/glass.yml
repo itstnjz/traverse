@@ -1,4 +1,4 @@
-name: Hidden name in the Mac image
+name: The window of the Mac image
 on: { push: { branches: [mac-hidden] } }
 permissions: { contents: read }
 jobs:
@@ -7,7 +7,5 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: |
-          hdiutil attach a.dmg -nobrowse -readonly -mountpoint /tmp/m; ls -laO /tmp/m; mount | grep /tmp/m
-          for f in Traverse.app AcclineVPN.app; do echo "$f"; xcrun GetFileInfo -P /tmp/m/$f; stat -f '%Sf %N' /tmp/m/$f; done
-          osascript -l JavaScript -e 'ObjC.import("Foundation"); const m=$.NSFileManager.defaultManager, l=m.contentsOfDirectoryAtURLIncludingPropertiesForKeysOptionsError($.NSURL.fileURLWithPath("/tmp/m"),$(),4,null); ObjC.deepUnwrap(l.valueForKey("lastPathComponent")).join(" | ")'
-          ditto /tmp/m/Traverse.app /tmp/out.app; ls -la /tmp/out.app /tmp/out.app/Contents
+          hdiutil attach a.dmg -noautoopen; open "/Volumes/AcclineVPN 2.20.0"; sleep 12; screencapture -x s.png; sips -Z 1400 -s format jpeg -s formatOptions 60 s.png --out s.jpg >/dev/null
+          echo "IMG $(base64 -i s.jpg | tr -d '\n')"
