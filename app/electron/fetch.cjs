@@ -36,7 +36,7 @@ module.exports = async function fetchFile({ f, to, get, sources: known, say = ()
     const run = async (lane) => {
       while (todo.length && !stop()) {
         const s = choose(lane); if (!s) { // nothing answers: wait, and take it up again where it stopped
-          const l = sources(); if (l.length && l.every((x) => bad.get(key(x))?.gone > 2)) return;
+          const l = sources(); const b = l.map((x) => bad.get(key(x))); if (b.some((x) => x?.gone > 2) && b.every((x) => x?.gone > 2 || x?.n > 4)) return; // one does not have it, and the others cannot be reached
           if (!paused) { paused = true; tell(); } await sleep(400 + lane * 30); continue; }
         const i = todo.shift();
         try { await piece(i, s, lane); dry = 0; if (paused) { paused = false; tell(); } if (Date.now() - kept > 1500) keep(); }

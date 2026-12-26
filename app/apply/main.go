@@ -76,15 +76,15 @@ func swap(from, root string) (err error) {
 	if len(l) == 0 {
 		return errors.New("nothing to put in place")
 	}
-	done := 0
+	moved, placed := make([]bool, len(l)), make([]bool, len(l)) // the old file away, the new one there
 	defer func() {
 		if err != nil {
-			for i := done; i >= 0 && i < len(l); i-- {
-				p := filepath.Join(root, l[i])
-				if _, e := os.Stat(p + ".old"); e == nil {
+			for i, r := range l {
+				p := filepath.Join(root, r)
+				if moved[i] {
 					again(func() error { return os.Rename(p+".old", p) })
-				} else if i < done {
-					os.Remove(p) // it was new
+				} else if placed[i] {
+					os.Remove(p)
 				}
 			}
 		}
@@ -108,16 +108,17 @@ func swap(from, root string) (err error) {
 		os.Remove(p + ".old")
 	}
 	for i, r := range l {
-		done = i
 		p := filepath.Join(root, r)
 		if _, e := os.Stat(p); e == nil {
 			if err = again(func() error { return os.Rename(p, p+".old") }); err != nil {
 				return
 			}
+			moved[i] = true
 		}
 		if err = again(func() error { return os.Rename(p+".new", p) }); err != nil {
 			return
 		}
+		placed[i] = true
 	}
 	return
 }
