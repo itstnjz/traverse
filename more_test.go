@@ -192,6 +192,11 @@ func TestMoreKinds(t *testing.T) {
 	if f := string(wgFile(i, u, 5, "9.9.9.9", true)); !strings.Contains(f, "Jc = 5\n") || !strings.Contains(f, "Endpoint = 9.9.9.9:51820\n") {
 		t.Fatal(f)
 	}
+	// An AcclineVPN app signs in there like any other app: the second program knows one login per person.
+	n1, p1 := sideLogin(u)
+	if n2, p2 := sideLogin(u.as("win")); n1 != n2 || p1 != p2 {
+		t.Fatal("a link for our app carries a login that nobody knows")
+	}
 	// The second program knows everyone, and sends each to a door of Xray under their own name.
 	in := []*Inbound{{ID: 3, Kind: "tuic", Port: 443, Enabled: true, Cert: "c", CertKey: "k"}, {ID: 4, Kind: "mieru", Port: 2053, Enabled: true}, {ID: 5, Kind: "anytls", Port: 2083}}
 	c := normalize(sideConf(in, []*User{u}, func(*User, int64) bool { return true }))

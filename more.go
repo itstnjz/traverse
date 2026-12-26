@@ -7,6 +7,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"compress/gzip"
 	"context"
 	"crypto/ecdh"
@@ -250,8 +251,9 @@ var sideSums = map[string][2]string{
 	"arm64": {"arm64", "8ded8c0519e8c10cecdc0e41f1317e798c47947f7337c91a562600ab3ce60925"},
 }
 
-func sideLogin(u *User) (name, pass string) {
-	return u.as("side").UUID, hex.EncodeToString(derive32(u.UUID, "traverse-side"))[:24]
+func sideLogin(u *User) (name, pass string) { // the same for every app: the second program knows one login per person
+	b := &User{UUID: cmp.Or(u.base, u.UUID)}
+	return b.as("side").UUID, hex.EncodeToString(derive32(b.UUID, "traverse-side"))[:24]
 }
 
 // sideConf is its configuration. It lists everyone who has the connection, also those whose plan has ended: Xray turns them

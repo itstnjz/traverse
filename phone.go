@@ -87,7 +87,7 @@ func (u *User) as(kind string) *User {
 	b := m.Sum(nil)[:16]
 	b[6], b[8] = b[6]&0x0f|0x40, b[8]&0x3f|0x80
 	c := *u
-	c.app = kind
+	c.app, c.base = kind, cmp.Or(u.base, u.UUID)
 	c.UUID = fmt.Sprintf("%x-%x-%x-%x-%x", b[:4], b[4:6], b[6:8], b[8:10], b[10:])
 	return &c
 }

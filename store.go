@@ -43,6 +43,7 @@ type User struct {
 	Apps   map[string]*AppUse `json:"apps,omitempty"` // how they connect, see phone.go
 	Phones []Phone            `json:"phones,omitempty"`
 	app    string             // the kind of AcclineVPN app this copy stands for
+	base   string             // and the identity it is made from
 }
 
 // StatusAt explains why a user can or cannot connect.

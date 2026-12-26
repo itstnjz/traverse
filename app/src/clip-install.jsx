@@ -6,7 +6,7 @@ import { I, Logo, LangSeg } from "./ui.jsx";
 import { startGlobe } from "./globe.js";
 import { pick, setPalette } from "./theme.js";
 import { LIGHT, DARK, iconOf } from "./palettes.js";
-const iphone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Mac/.test(navigator.platform) && navigator.maxTouchPoints > 1), safari = /Version\/[\d.]+.*Safari/.test(navigator.userAgent);
+const iphone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Mac/.test(navigator.platform) && navigator.maxTouchPoints > 1), safari = /Version\/[\d.]+.*Safari/.test(navigator.userAgent) && (!isSecureContext || "serviceWorker" in navigator);
 const toSafari = +(/OS (\d+)_/.exec(navigator.userAgent)?.[1] || 17) >= 17 ? () => { location.href = location.href.replace(/^https:/, "x-safari-https:"); } : null;
 export const Steps = ({ list }) => <ol class="how">{list.map(([a, b, x], i) => <li key={i}><span class="n">{N(i + 1)}</span><b>{a}</b><p class="mute">{b}</p>{x}</li>)}</ol>;
 export const Mock = ({ a, on }) => <div class="ioscell" aria-hidden="true"><span>{a}</span><I n={on ? "check" : "next"} /></div>;
