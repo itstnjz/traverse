@@ -27,7 +27,7 @@ export const ELSEWHERE = [
   { k: "AnyTLS", of: ["anytls"], d: "Hides the shape of encrypted traffic", in: ["Karing"] },
   { k: "Mieru", of: ["mieru"], d: "Has no recognisable pattern", in: ["Karing"] },
   { k: "Shadowsocks", of: ["ss-reality", "ss2022", "ss"], d: "Light and simple", in: ["Happ", "Streisand", "V2Box", "Karing"] },
-  { k: "WireGuard", file: "WireGuard", d: "Fast and light, but easy to recognise", in: ["WireGuard", "AmneziaWG"] },
+  { k: "WireGuard", file: "WireGuard", d: "Fast and light, but easy to recognise", in: ["AmneziaWG", "WireGuard"] },
   { k: "OpenVPN", file: "OpenVPN", d: "Opens in the OpenVPN app", in: ["OpenVPN Connect"] },
   { k: "SOCKS5", file: "SOCKS5", d: "Only for Telegram and apps with a proxy setting. Not encrypted", in: [] },
 ];
@@ -46,7 +46,7 @@ async function share(file, toast) {
 const Copy = ({ a, v, toast }) => <div class="cfg"><span class="grow"><span class="mute small">{a}</span><br /><b class="ltr">{v}</b></span><button class="mini" onClick={async () => { try { await navigator.clipboard.writeText(v); toast(t("Copied")); } catch { toast(v); } }}>{t("Copy")}</button></div>;
 
 export function MoreSheet({ p, m, close, toast }) {
-  const [awg, setAwg] = useState(false); if (!p || !m) return <Sheet open={false} close={close} title="" />;
+  const [awg, setAwg] = useState(true); if (!p || !m) return <Sheet open={false} close={close} title="" />;
   const get = (n) => <button key={n} class="btn soft" onClick={() => { location.href = "https://apps.apple.com/app/id" + STORE[n].id; }}><I n="get" />{n}</button>;
   const link = m.sub + "?p=" + p.of?.join(","), files = m.vpn.filter((x) => p.file && x.kind.startsWith(p.file)), last = [t("Connect there"), t("An iPhone uses one VPN at a time, so AcclineVPN switches off by itself. To come back, press the power button here.")];
   return <Sheet open close={close} title={p.k} c="tall"><p class="mute">{t(p.d)}. {p.in.length > 0 && t("Apple lets a page like this one use IKEv2 only, so {0} runs in an app from the App Store.", p.k)}</p>
@@ -54,7 +54,7 @@ export function MoreSheet({ p, m, close, toast }) {
       [t("Add your plan to it"), t("Come back here and tap the app you have."), <div class="apps2">{p.in.map((n) => <button key={n} class="btn soft" onClick={() => { location.href = STORE[n].add(link, `${m.server} ${p.k}`); }}>{n}</button>)}</div>], last]} />
     : p.k === "SOCKS5" ? <>{files.map((x) => <div class="card list" key={x.addr + x.port}><div class="cfg">{spot(x)}<button class="mini" onClick={() => { location.href = x.link; }}>{t("Open in Telegram")}</button></div><Copy a={t("Server")} v={x.addr} toast={toast} /><Copy a={t("Port")} v={String(x.port)} toast={toast} /><Copy a={t("User name")} v={x.login} toast={toast} /><Copy a={t("Password")} v={x.pass} toast={toast} /></div>)}</>
     : <><Steps list={[[t(p.in.length > 1 ? "Get one of these apps" : "Get the app"), p.k === "WireGuard" ? t("AmneziaWG hides WireGuard's handshake, so it gets through more networks.") : "", <div class="apps2">{p.in.map(get)}</div>],
-        [t("Send it a location"), t("Tap a location, then choose the app in the list."), <>{p.k === "WireGuard" && <Seg label="WireGuard" list={[[false, "WireGuard"], [true, "AmneziaWG"]]} on={awg} set={setAwg} />}
+        [t("Send it a location"), t("Tap a location, then choose the app in the list."), <>{p.k === "WireGuard" && <Seg label="WireGuard" list={[[true, "AmneziaWG"], [false, "WireGuard"]]} on={awg} set={setAwg} />}
           <div class="card list">{files.map((x) => { const f = p.k !== "WireGuard" ? x.files[0] : x.files.find((y) => (y.label === "AmneziaWG") === awg); return <button class="row" key={f.file} onClick={() => share(f.file, toast)}>{spot(x)}{p.k === "OpenVPN" && <span class="mute small ltr">{x.kind.split(" ")[1]}</span>}<I n="next" c={"chev" + (lang === "fa" ? " flip" : "")} /></button>; })}</div></>], last]} />
       {p.k === "OpenVPN" && <div class="card list"><Copy a={t("User name")} v={m.login} toast={toast} /><Copy a={t("Password")} v={m.pass} toast={toast} /></div>}</>}</Sheet>;
 }

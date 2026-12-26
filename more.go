@@ -58,7 +58,7 @@ func derive32(uuid, what string) []byte {
 /* ---------- WireGuard ---------- */
 
 // A WireGuard key works on one device at a time, so everyone has several: one for app links and the first file, one for each
-// kind of AcclineVPN app, and two more files.
+// kind of AcclineVPN app, two more files, and one for AmneziaWG.
 const wgSlots, wgMTU = 8, 1280
 
 type wgKey struct{ priv, pub, v4, v6 string }

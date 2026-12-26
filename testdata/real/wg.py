@@ -59,7 +59,7 @@ try:
     api = lambda m, p, b=None: call(m, base + "/api" + p, b); api("POST", "/login", {"name": "admin", "password": pw}); api("PATCH", "/settings", {"directSub": True})
     api("POST", "/users", {"name": "sara", "quota": 0, "enabled": True}); api("POST", "/inbounds", {"name": "WireGuard", "kind": "wireguard", "enabled": True}); time.sleep(3)
     def page(tok): return json.loads(re.search(r"var D=(.*?);</script>", call("GET", f"https://{MAIN}:24443/s/{tok}?f=page", raw=True).decode(), re.S)[1])
-    def files(tok): return [f for v in page(tok)["vpn"] if v["kind"] == "WireGuard" for f in v["files"]]
+    def files(tok): return [f for v in page(tok)["vpn"] if v["kind"] == "WireGuard" for f in sorted(v["files"], key=lambda f: f["label"] == "AmneziaWG")]
     def tunnel(name, conf, where="phone"):
         """what wg-quick does, by hand"""
         g = lambda k: re.search(rf"^{k} = (.*)$", conf, re.M)[1]; open(f"{W}/{name}.conf", "w").write("\n".join(l for l in conf.split("\n") if not re.match(r"(Address|DNS|MTU|Jc|Jmin|Jmax|S1|S2|H1|H2|H3|H4) ", l)))
@@ -105,10 +105,10 @@ try:
         f = next(x for x in l if x["label"] == "AmneziaWG"); c = get(tok, f); g = lambda k: re.search(rf"^{k} = (.*)$", c, re.M)[1]; hx = lambda k: base64.b64decode(g(k)).hex()
         ns("phone", "ip link del wg0", check=False); spawn(["ip", "netns", "exec", "phone", "amneziawg-go", "-f", "awg0"], "awg.log", {"LOG_LEVEL": "verbose"}); time.sleep(2)
         keys = [f"private_key={hx('PrivateKey')}"] + [f"{k.lower()}={g(k)}" for k in ("Jc", "Jmin", "Jmax", "S1", "S2", "H1", "H2", "H3", "H4", "I1")] + [f"public_key={hx('PublicKey')}", f"endpoint={g('Endpoint')}", "persistent_keepalive_interval=25", "allowed_ip=0.0.0.0/0"]
+        cap = subprocess.Popen(["timeout", "14", "tcpdump", "-ni", "br9", "-c", "9", "-X", f"udp and src {PHONE}"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True); time.sleep(1)
         s = socket.socket(socket.AF_UNIX); s.settimeout(5); s.connect("/var/run/amneziawg/awg0.sock"); s.send(("set=1\n" + "\n".join(keys) + "\n\n").encode()); r = s.recv(999).decode(); ok("AmneziaWG takes the file", "errno=0" in r, r)
-        cap = subprocess.Popen(["timeout", "8", "tcpdump", "-ni", "br9", "-c", "9", "-X", f"udp and src {PHONE}"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True); time.sleep(1)
         ns("phone", f"ip addr add {g('Address').split(',')[0]} dev awg0"); ns("phone", "ip link set awg0 mtu 1280 up"); ns("phone", f"ip route replace {SITE}/32 dev awg0")
-        ok("AmneziaWG connects", until(lambda: curl("/", 5) == MAIN, 20), sh(f"tail -20 {W}/awg.log")); d = cap.communicate()[0]; print(re.sub(r"(?m)^\s+0x00[3-9a-f]0:.*\n|^\s+0x0[1-9a-f].*\n", "", d)[:2500]); ok("its first packet looks like a visit to a website", bool(re.search(r"length 1200", d.split("\n")[0] if d else "")), d[:300])
+        ok("AmneziaWG connects", until(lambda: curl("/", 5) == MAIN, 20), sh(f"tail -20 {W}/awg.log")); d = cap.communicate()[0]; print(re.sub(r"(?m)^\s+0x00[3-9a-f]0:.*\n|^\s+0x0[1-9a-f].*\n", "", d)[:2500]); ok("its first packet looks like a visit to a website", "length 1200" in d.split("\n")[0], d[:300])
 except Exception as e:
     import traceback; traceback.print_exc(); bad += 1
 finally:

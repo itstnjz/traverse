@@ -478,6 +478,7 @@ const fa = {
   "Tap the AcclineVPN icon and press the power button.": "آیکن AcclineVPN و بعد دکمهٔ روشن را بزنید.",
   "This plan has no location that works with the iPhone's own VPN.": "این اشتراک لوکیشنی ندارد که با VPN خود آیفون کار کند.",
   "Open this page on an iPhone to add it.": "برای اضافه کردن، این صفحه را با آیفون باز کنید.",
+  "Open in Safari": "باز کردن در سافاری",
   "Open this page in Safari to add it.": "برای اضافه کردن، این صفحه را در سافاری باز کنید.",
   "Your plan and other devices": "اشتراک و دستگاه‌های دیگر",
   "Your link, and the apps for Android, Windows and Mac": "لینک شما و برنامه‌های اندروید، ویندوز و مک",

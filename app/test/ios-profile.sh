@@ -6,7 +6,7 @@ P = lambda n: ('<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-/
 class H(http.server.BaseHTTPRequestHandler):
     def do_GET(s):
         print(s.path, s.headers.get("user-agent"), flush=True); n = s.path.strip("/").split(".")[0]; s.send_response(200)
-        if s.path == "/go": b = b'<meta name=viewport content="width=device-width"><h1>page</h1><script>document.body.append("standalone" in navigator, " ", navigator.userAgent); setTimeout(()=>location.href="/inline.mobileconfig",1500)</script>'; s.send_header("Content-Type", "text/html")
+        if s.path.startswith("/go"): b = b'<meta name=viewport content="width=device-width"><h1>page</h1><script>document.body.append("standalone" in navigator, " ", navigator.userAgent); setTimeout(()=>location.href="/" + location.pathname.slice(4) + ".mobileconfig",1500)</script>'; s.send_header("Content-Type", "text/html")
         else:
             b = P(n); s.send_header("Content-Type", "application/x-apple-aspen-config")
             if n == "attach": s.send_header("Content-Disposition", 'attachment; filename="acclinevpn.mobileconfig"')
@@ -15,4 +15,5 @@ http.server.ThreadingHTTPServer(("127.0.0.1", 8099), H).serve_forever()
 X
 python3 s.py > web.log 2>&1 & sw_vers | tail -2; xcrun simctl list devices available | grep iPhone | head -4; D=$(xcrun simctl list devices available | grep -m1 "iPhone" | grep -oE "[0-9A-F-]{36}"); xcrun simctl boot $D; xcrun simctl bootstatus $D > /dev/null; sleep 20
 pic() { xcrun simctl io $D screenshot --type=jpeg s.jpg > /dev/null 2>&1; sips -Z 900 s.jpg > /dev/null; base64 -i s.jpg | fold -w 800 | sed "s/^/IMG $1 /"; }
-for n in attach plain; do xcrun simctl openurl $D http://127.0.0.1:8099/$n.mobileconfig; sleep 25; pic $n; xcrun simctl terminate $D com.apple.mobilesafari; sleep 3; done; xcrun simctl openurl $D http://127.0.0.1:8099/go; sleep 20; pic go; cat web.log
+xcrun simctl openurl $D http://127.0.0.1:8099/go-none; sleep 45
+for n in attach plain; do xcrun simctl openurl $D http://127.0.0.1:8099/go-$n; sleep 30; pic $n; xcrun simctl terminate $D com.apple.mobilesafari; sleep 5; done; cat web.log

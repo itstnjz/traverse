@@ -789,7 +789,7 @@ func (a *App) vpnFiles(u *User) (list []M) {
 			switch i.Kind {
 			case "wireguard":
 				list = append(list, M{"name": name, "kind": "WireGuard", "server": v.ID, "cc": strings.ToUpper(v.Country), "city": v.City, "addr": v.Addr, "files": []M{
-					{"label": "Device 1", "file": base + "-1.conf"}, {"label": "Device 2", "file": base + "-2.conf"}, {"label": "Device 3", "file": base + "-3.conf"}, {"label": "AmneziaWG", "file": base + "-1a.conf"}}})
+					{"label": "AmneziaWG", "file": base + "-1a.conf"}, {"label": "Device 1", "file": base + "-1.conf"}, {"label": "Device 2", "file": base + "-2.conf"}, {"label": "Device 3", "file": base + "-3.conf"}}})
 			case "proxy":
 				who, pass := userKey(u.ID, ""), proxyPass(u)
 				list = append(list, M{"name": name, "kind": "SOCKS5 and HTTP", "server": v.ID, "cc": strings.ToUpper(v.Country), "city": v.City, "addr": v.Addr, "port": i.Port, "login": who, "pass": pass, "files": []M{},
@@ -837,6 +837,9 @@ func (a *App) vpnFile(u *User, file string) (name, ctype string, body []byte, ok
 		slot, junk := 0, strings.HasSuffix(file, "a.conf")
 		fmt.Sscanf(file, "%d-%d-%d", &sid, &iid, &slot)
 		slot = []int{0, 5, 6}[(slot+2)%3]
+		if junk { // a key of its own, so that it can be used beside the first file
+			slot = 7
+		}
 		// WireGuard names a tunnel after its file, and takes at most 15 letters for it.
 		n := strings.Trim(loginRe.ReplaceAllString(strings.ToLower(cmp.Or(v.City, v.Name, v.Country)), "-"), "-")
 		return cmp.Or(n[:min(len(n), 12)], "vpn") + ".conf", "application/octet-stream", wgFile(in, u, slot, v.Addr, junk), true

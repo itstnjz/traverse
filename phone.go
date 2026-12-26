@@ -104,7 +104,7 @@ func userKey(id int64, kind string) string {
 func clientsFor(i *Inbound, u *User) []M {
 	if i.Kind == "wireguard" {
 		l := []M{}
-		for _, n := range []int{0, 5, 6} {
+		for _, n := range []int{0, 5, 6, 7} {
 			l = append(l, wgPeer(i, u, n, userKey(u.ID, "")))
 		}
 		for _, k := range u.kinds() {
