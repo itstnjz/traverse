@@ -125,6 +125,7 @@ final class Updater {
                             String data = m.getString("data");
                             if (!genuine(c, data, m.getString("sig"))) continue;
                             answered = true;
+                            if (new JSONObject(data).has("support")) prefs(c).edit().putString("support", new JSONObject(data).getString("support")).apply();
                             JSONObject d = new JSONObject(data), f = d.getJSONObject("files").optJSONObject("android");
                             if (f == null || compare(f.getString("version"), best) <= 0) continue;
                             best = f.getString("version");

@@ -6,8 +6,11 @@ const run = (cmd, args, opt = {}) => new Promise((ok) => execFile(cmd, args, { w
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /** The connection's name on this computer. Those from before the app was called AcclineVPN keep theirs, so nobody is asked again. */
 const nameOf = (s, app = "AcclineVPN") => app + " " + String(s.host).replace(/[^A-Za-z0-9.:-]/g, "");
+const thumb = (b) => crypto.createHash("sha1").update(b).digest("hex").toUpperCase(); // how Windows names a certificate
 const der = (s) => Buffer.from(String(s.ca).replace(/-/g, "+").replace(/_/g, "/"), "base64");
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+/** Names of connections that this app made, now or under its first name. */
+const OURS = /^(AcclineVPN|Traverse) \S+$/;
 const fail = (m, code) => Object.assign(new Error(m), { code });
 
 const profileId = (s) => "ac.accountor.traverse.vpn." + crypto.createHash("sha256").update([s.host, s.login, s.pass, s.ca].join("|")).digest("hex").slice(0, 16);
@@ -32,7 +35,8 @@ const win = {
   async ready(name) { return (await run("powershell", ["-NoProfile", "-Command", `if (Get-VpnConnection -AllUserConnection -Name '${name}' -ErrorAction SilentlyContinue) { 'yes' }`])).out.includes("yes"); },
   async setup(s, name, dir) {
     const ps = path.join(dir, "ikev2-setup.ps1"), cer = path.join(dir, "traverse-ca.cer");
-    fs.writeFileSync(cer, der(s));
+    fs.writeFileSync(cer, der(s)); const f = path.join(dir, "ikev2-certs.json"); let ids = []; try { ids = JSON.parse(fs.readFileSync(f, "utf8")); } catch {} // so that deleting the app can take them back
+    fs.writeFileSync(f, JSON.stringify([...new Set([...ids, thumb(der(s))])]));
     fs.writeFileSync(ps, [
       `Import-Certificate -FilePath '${cer}' -CertStoreLocation Cert:\\LocalMachine\\Root | Out-Null`,
       `Remove-VpnConnection -AllUserConnection -Name '${name}' -Force -ErrorAction SilentlyContinue`,
@@ -53,8 +57,22 @@ const win = {
     if ([691, 812, 645].includes(code)) throw fail("The IKEv2 server refused the user name or password. Refresh the subscription and try again.", "LOGIN");
     throw fail("Windows could not connect: " + why.slice(0, 180), "WINDOWS");
   },
-  stop: (name) => run("rasdial", [name, "/disconnect"]),
-  async status(name) { return (await run("rasdial", [])).out.includes(name); },
+  /** Our connections that are on, by name. Windows lists one on each line, between two lines in the person's language. */
+  async on() { return (await run("rasdial", [], { timeout: 15000 })).out.split(/\r?\n/).map((l) => l.trim()).filter((l) => OURS.test(l)); },
+  /**
+   * Switches off every VPN of ours, and returns true once none is left. Windows counts how often a connection was dialed and
+   * ends it only after as many hang-ups, so one request is not always enough: after a reconnect the VPN stayed on.
+   */
+  async stop() {
+    for (let i = 0; i < 12; i++) {
+      const l = await win.on(); if (!l.length) return true;
+      for (const n of l) await run("rasdial", [n, "/disconnect"], { timeout: 20000 });
+      if (i > 3 && (await win.on()).length) await run("rasphone", ["-h", l[0]], { timeout: 8000 }); // Windows' own dialer, should rasdial fail
+      await sleep(250);
+    }
+    return !(await win.on()).length;
+  },
+  async status(name) { return (await win.on()).some((n) => n.toLowerCase() === name.toLowerCase()); },
 };
 
 // macOS keeps IKEv2 out of its command-line tools, but not out of the interface that its own VPN menu uses. The small
@@ -134,7 +152,8 @@ module.exports = (dir, bin, notify, platform = process.platform) => {
         cur = name; host = s.host; ms = asked = 0; return;
       }
       if (!(await sys.ready(name))) { const old = nameOf(s, "Traverse"); if (await sys.ready(old)) name = old; else await sys.setup(s, name, dir, () => notify("approve")); }
-      await sys.start(s, name, dir); if (!live()) { await sys.stop(name); throw fail("stopped"); } cur = name; host = s.host; ms = asked = 0;
+      if (!(await sys.stop())) throw fail("Windows did not end the earlier VPN. Switch it off in Windows Settings, under Network & internet, VPN."); if (!live()) throw fail("stopped");
+      await sys.start(s, name, dir); if (!live()) { await sys.stop(); throw fail("stopped"); } cur = name; host = s.host; ms = asked = 0;
     },
     /** Opens the profile again, for someone who removed it. */
     async ikev2Install(s, all) { if (sys === mac) { const id = ++turn; await mac.setup([s, ...(Array.isArray(all) ? all : []).filter((x) => macName(x) !== macName(s))], s, dir, () => notify("approve"), () => turn === id); } },
@@ -144,7 +163,34 @@ module.exports = (dir, bin, notify, platform = process.platform) => {
         if (!was || !mac.up()) return;
         if (quitting) return mac.off();
         if (!(await mac.off())) { await mac.settings(); notify("switchoff"); }
-      } else if (sys && was) await sys.stop(was);
+      } else if (sys && !(await sys.stop()) && !quitting) throw fail("Windows did not end the VPN. Switch it off in Windows Settings, under Network & internet, VPN.", "STILL");
+    },
+    /** The VPN of ours that is on although this app did not start it, for example before it was opened again: {host}. */
+    async ikev2Found() {
+      if (cur) return { host }; let n = "";
+      if (sys === win) n = (await win.on())[0] || ""; else if (sys === mac) n = mac.up() ? ((await mac.ours()) || []).find((x) => x.state === 2)?.name || "" : "";
+      if (!n || cur) return cur ? { host } : null; cur = n; host = n.split(" ").pop(); ms = asked = 0; return { host };
+    },
+    /**
+     * Before the app is deleted: its VPN entries, their certificate and the background helper go. Those belong to the whole
+     * computer, so Windows asks for permission once, and only when there is something to remove.
+     * On a Mac it returns true when the profile is still there, because some versions let only the person remove it.
+     */
+    async clean() {
+      if (sys === mac) {
+        await mac.off().catch(() => {}); const left = async () => [...new Set((await run("/usr/bin/profiles", ["list"], { timeout: 8000 })).out.match(/ac\.accountor\.traverse\.vpn[\w.]*/g) || [])];
+        for (const id of await left()) await run("/usr/bin/profiles", ["remove", "-type", "configuration", "-identifier", id], { timeout: 15000 });
+        return !!(await left()).length || !!((await mac.ours()) || []).length;
+      }
+      if (sys !== win) return; await win.stop();
+      const mine = String.raw`Where-Object { $_.Name -match '^(AcclineVPN|Traverse) \S+$' }`, find = "$v=@(Get-VpnConnection -AllUserConnection -ErrorAction SilentlyContinue | " + mine + "); $u=@(Get-VpnConnection -ErrorAction SilentlyContinue | " + mine + String.raw`); $c=@(Get-ChildItem Cert:\LocalMachine\Root | Where-Object { $ids -contains $_.Thumbprint })`;
+      let ids = []; try { ids = JSON.parse(fs.readFileSync(path.join(dir, "ikev2-certs.json"), "utf8")); } catch {} const old = path.join(dir, "traverse-ca.cer"); if (fs.existsSync(old)) ids.push(thumb(fs.readFileSync(old)));
+      const list = "$ids=@(" + [...new Set(ids)].filter((x) => /^[0-9A-F]{40}$/.test(x)).map((x) => `'${x}'`).join(",") + "); ";
+      const left = (await run("powershell", ["-NoProfile", "-Command", list + find + "; $h=(Test-Path (Join-Path $env:ProgramFiles 'AcclineVPN Helper')) -or (Test-Path (Join-Path $env:ProgramFiles 'Traverse Helper')); $u | Remove-VpnConnection -Force -ErrorAction SilentlyContinue; if($v.Count -or $c.Count -or $h){'left'}"], { timeout: 60000 })).out.includes("left"); if (!left) return;
+      const ps = path.join(os.tmpdir(), "acclinevpn-remove-" + process.pid + ".ps1"); // removed again below
+      fs.writeFileSync(ps, "\ufeff" + [list + find, "$v | Remove-VpnConnection -AllUserConnection -Force -ErrorAction SilentlyContinue", "$c | Remove-Item -Force -ErrorAction SilentlyContinue",
+        "foreach($n in 'AcclineVPN Helper','Traverse Helper'){ Stop-ScheduledTask -TaskName $n -ErrorAction SilentlyContinue; Unregister-ScheduledTask -TaskName $n -Confirm:$false -ErrorAction SilentlyContinue; $d=Join-Path $env:ProgramFiles $n; if(Test-Path $d){ Get-Process acclinevpn-helper,traverse-helper,xray -ErrorAction SilentlyContinue | Where-Object { $_.Path -like \"$d\\*\" } | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 700; Remove-Item $d -Recurse -Force -ErrorAction SilentlyContinue } }"].join("\r\n"));
+      await run("powershell", ["-NoProfile", "-Command", `try { Start-Process powershell -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList '-NoProfile -ExecutionPolicy Bypass -File "${ps.replace(/'/g, "''")}"' } catch {}`], { timeout: 180000 }); fs.rmSync(ps, { force: true });
     },
     active: () => !!cur,
     /** Bytes through the system's own VPN, in the form that Xray reports its own. */

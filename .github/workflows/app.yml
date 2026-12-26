@@ -71,7 +71,7 @@ jobs:
       # The licensed Persian font: encrypted in this repository, opened with the release key. Without the key Vazirmatn is used.
       - run: bash scripts/font.sh open
         env: { K: "${{ secrets.ANDROID_KEYSTORE }}", P: "${{ secrets.ANDROID_KEYSTORE_PASSWORD }}" }
-      - run: npm ci && npm test && npm run build
+      - run: npm ci && npm test && npm run build && node scripts/setup.mjs
       - if: needs.key.outputs.pub != ''
         run: node -e "require('fs').writeFileSync('electron/update-key.pem', Buffer.from(process.env.PUB, 'base64'))"
         env: { PUB: "${{ needs.key.outputs.pub }}" }
@@ -81,8 +81,10 @@ jobs:
           # With an Apple Developer ID (repository secrets), the Mac app is signed and notarised, so macOS opens it without warnings.
           SIGN=""; [ "$RUNNER_OS" = macOS ] && SIGN="--mac dir --arm64 --x64"; if [ "$RUNNER_OS" = macOS ] && [ -n "$CSC_LINK" ]; then SIGN="$SIGN -c.mac.identity=$APPLE_TEAM_ID -c.mac.hardenedRuntime=true -c.mac.notarize=true"; else unset CSC_LINK; fi
           for n in 1 2 3; do npx electron-builder --publish never $SIGN && break; [ $n = 3 ] && exit 1; sleep 15; rm -rf dist; done
-          if [ "$RUNNER_OS" = macOS ]; then for x in "mac-arm64 arm64" "mac x64"; do set -- $x; bash scripts/dmg.sh dist/$1/AcclineVPN.app dist/AcclineVPN-mac-$2.dmg "AcclineVPN $(node -p "require('./package.json').version")"; done; fi
+          if [ "$RUNNER_OS" = macOS ]; then for x in "mac-arm64 arm64" "mac x64"; do set -- $x; bash scripts/dmg.sh dist/$1/AcclineVPN.app dist/AcclineVPN-mac-$2.dmg AcclineVPN; done; fi
           # What changed since the last release: the files that the updater of an installed app needs
+          # The uninstaller is made with the installer. The updater replaces it like any other file, because it now also takes the VPN out of Windows.
+          if [ "$RUNNER_OS" = Windows ]; then 7z e -y -odist/win-unpacked dist/AcclineVPN-win-x64.exe "Uninstall AcclineVPN.exe" -r; ls -la dist/win-unpacked/Uninst*; fi
           V=$(node -p "require('./package.json').version"); for x in "win-unpacked win-x64" "mac-arm64/AcclineVPN.app mac-arm64" "mac/AcclineVPN.app mac-x64"; do set -- $x; [ -d "dist/$1" ] || continue; bash scripts/before.sh AcclineVPN-$2.patch; node scripts/patch.mjs "dist/$1" dist/AcclineVPN-$2.patch "$V" before/AcclineVPN-$2.patch; done
           ls -la dist
         env:

@@ -7,20 +7,25 @@ import { bridge } from "./bridge.js";
 import { elsewhere } from "./clip-more.jsx";
 import { PROTOCOLS, inPlace, citiesIn } from "./engine.js";
 const Shape = ({ c }) => (maps[c] ? <svg class="map" viewBox="-2 -2 104 104" aria-hidden="true"><path d={maps[c]} /></svg> : <I n="fast" c="map bolt" />);
+/** One scale for every ping in the app. */
+export const tone = (ms) => (ms < 0 ? "no" : ms < 110 ? "good" : ms < 220 ? "fair" : "slow");
 export const Flag = ({ c }) => (c === "auto" || c === "??" ? <span class="fl"><I n="fast" /></span> : <img class="fl" src={`flags/${c}.svg`} alt="" draggable={false} />);
 const TINT = ["violet", "green", "yellow", "blue", "rose"];
-export const Card = ({ c, i = 0, on, st, ms, pick, sub }) => <button class={"place " + TINT[i % 5] + (on ? " on" : "")} aria-pressed={on} onClick={pick}><span class="r"><Flag c={c} />{on && (st === "on" || st === "connecting") ? <span class={"badge " + st}><i />{t(st === "on" ? "Connected" : "Connecting")}</span> : ms ? <span class={"badge " + (ms < 0 ? "no" : ms < 110 ? "good" : ms < 220 ? "fair" : "slow")}><i />{ms < 0 ? t("No answer") : <span class="ltr">{N(ms)} ms</span>}</span> : null}</span><Shape c={c} /><span class="w"><small>{sub || t("Location")}</small><b>{c === "auto" ? t("Fastest") : country(c)}</b></span></button>;
+export const Card = ({ c, flag, i = 0, on, st, ms, pick, sub }) => <button class={"place " + TINT[i % 5] + (on ? " on" : "")} aria-pressed={on} onClick={pick}><span class="r"><Flag c={flag || c} />{on && (st === "on" || st === "connecting") ? <span class={"badge " + st}><i />{t(st === "on" ? "Connected" : "Connecting")}</span> : ms ? <span class={"badge " + tone(ms)}><i />{ms < 0 ? t("No answer") : <span class="ltr">{N(ms)} ms</span>}</span> : null}</span><Shape c={c} /><span class="w"><small>{sub || t("Location")}</small><b>{c === "auto" ? t("Fastest") : country(c)}</b></span></button>;
 
-/** The chosen location on the home screen, as one field. A tap opens the list with search. */
-export function PlaceField({ cur, real, ms, open }) {
-  const auto = cur === "auto", c = auto ? real || "auto" : cur.split("/")[0].split("|")[0], ok = maps[c] || c.length === 2;
-  return <button class="field-at" onClick={open} aria-haspopup="dialog"><Flag c={ok && !auto ? c : "auto"} /><span class="grow"><small>{!auto && cur.includes("/") ? country(c) : t("Location")}</small><b>{auto ? t("Fastest location") : cur.includes("/") ? placeName(cur) : country(c)}</b></span>{auto && real ? <span class="badge">{country(real)}</span> : ms ? <span class={"badge " + (ms < 0 ? "no" : ms < 110 ? "good" : ms < 220 ? "fair" : "slow")}><i />{ms < 0 ? t("No answer") : <span class="ltr">{N(ms)} ms</span>}</span> : null}<I n="next" c={"chev" + (lang === "fa" ? " flip" : "")} /></button>;
+/** The countries that answer, the quickest first. */
+export const quickest = (gs, pings) => gs.map((g) => g.code).filter((c) => pings[c] > 0 && maps[c]).sort((a, b) => pings[a] - pings[b]);
+/** The chosen location on the home screen, as one field: its flag, and at the end the three quickest others. A tap opens the list. */
+export function PlaceField({ cur, real, ms, gs, pings, open }) {
+  const auto = cur === "auto", fast = quickest(gs, pings), c = auto ? real || fast[0] || "auto" : cur.split("/")[0].split("|")[0], next = fast.filter((x) => x !== c).slice(0, 3);
+  return <button class="field-at" onClick={open} aria-haspopup="dialog"><Flag c={c} /><span class="grow"><small>{auto ? (c === "auto" ? t("Location") : country(c)) : cur.includes("/") ? country(c) : t("Location")}</small><b>{auto ? t("Fastest") : cur.includes("/") ? placeName(cur) : country(c)}</b></span>
+    {ms ? <span class={"badge " + tone(ms)}><i />{ms < 0 ? t("No answer") : <span class="ltr">{N(ms)} ms</span>}</span> : null}{next.length > 0 && <span class="trio3" aria-hidden="true">{next.map((x) => <img key={x} src={`flags/${x}.svg`} alt="" />)}</span>}<I n="next" c={"chev" + (lang === "fa" ? " flip" : "")} /></button>;
 }
 
 /* The different servers of a country. Links through Cloudflare or the device's own VPN are other ways into the same ones. */
 const hosts = (g) => [...new Set(g.list.filter((s) => !s.native && !["ws", "httpupgrade", "grpc"].includes(s.out?.streamSettings?.network)).map((s) => s.host))], kinds = (g) => new Set(g.list.map((s) => s.kind)).size;
-function List({ gs, sel, cur, st, pings, choose, sheet, first }) {
-  const [q, setQ] = useState(""), [open, setOpen] = useState(null), ms = (g) => pings[g.code] || 0, w = q.trim().toLowerCase();
+function List({ gs, sel, cur, here, st, pings, choose, sheet, first }) {
+  const [q, setQ] = useState(""), [open, setOpen] = useState(null), ms = (g) => (here && here.startsWith(g.code) && pings[here]) || pings[g.code] || 0, w = q.trim().toLowerCase();
   const hit = (x) => x.toLowerCase().includes(w), cities = (g) => citiesIn(g.list), rank = (v) => (v > 0 ? v : 9e5);
   const l = gs.map((g, i) => ({ g, i: i + 1 })).filter(({ g }) => hit(country(g.code) + g.code) || cities(g).some((c) => hit(c + city(c)))).sort((a, b) => (b.g.code === first) - (a.g.code === first) || rank(ms(a.g)) - rank(ms(b.g)));
   const n = gs.reduce((x, g) => x + cities(g).length, 0), sub = (g) => (cities(g).length > 1 ? t("{0} cities", N(cities(g).length)) : cities(g).length ? city(cities(g)[0]) : hosts(g).length > 1 ? t("{0} servers", N(hosts(g).length)) : kinds(g) > 1 ? t("{0} protocols", N(kinds(g))) : t("1 protocol"));
@@ -31,7 +36,7 @@ function List({ gs, sel, cur, st, pings, choose, sheet, first }) {
   const choices = open && <div class="radios">{[[open.code, cities(open).length > 1 ? t("Fastest city") : t("Fastest in this country"), 0, t("AcclineVPN picks the quickest of these")], ...inside(open)].map(([k, a, v, b]) => <button key={k} class="rad" role="radio" aria-checked={cur === k} aria-pressed={cur === k} onClick={() => { setOpen(null); choose(k); }}><i /><span class="grow"><span class="b">{a}</span>{b && <><br /><span class="mute small one">{b}</span></>}</span>{v !== 0 && <span class={"ms " + (v < 0 ? "no" : v < 110 ? "good" : v < 220 ? "fair" : "slow")}>{v < 0 ? t("No answer") : <span class="ltr">{N(v)} ms</span>}</span>}</button>)}</div>;
   if (sheet && open) return <><button class="backto" onClick={() => setOpen(null)}><I n="next" c={lang === "fa" ? "" : "flip"} />{t("All locations")}</button><div class="inco"><Flag c={open.code} /><b>{country(open.code)}</b></div>{choices}</>;
   return <>{(sheet || gs.length > 5 || n > 8) && <label class="search"><I n="find" /><input type="search" placeholder={t(n ? "Search countries and cities" : "Search countries")} aria-label={t(n ? "Search countries and cities" : "Search countries")} value={q} onInput={(e) => setQ(e.target.value)} /></label>}
-    <div class="grid">{!w && <Card c="auto" on={sel === "auto"} st={st} sub={t("Always the quickest")} pick={() => choose("auto")} />}{l.map(({ g, i }) => <Card key={g.code} c={g.code} i={i} on={sel === g.code} st={st} ms={found(g).length === 1 ? pings[g.code + "/" + found(g)[0]] || ms(g) : ms(g)} sub={found(g).length ? found(g).map(city).join(", ") : sel === g.code && cur.includes("/") ? placeName(cur) : sub(g)} pick={() => (found(g).length === 1 ? choose(g.code + "/" + found(g)[0]) : inside(g).length ? setOpen(g) : choose(g.code))} />)}</div>
+    <div class="grid">{!w && <Card c="auto" flag={sel === "auto" && here ? here.split("/")[0] : quickest(gs, pings)[0]} on={sel === "auto"} st={st} sub={t("Always the quickest")} pick={() => choose("auto")} />}{l.map(({ g, i }) => <Card key={g.code} c={g.code} i={i} on={sel === g.code} st={st} ms={found(g).length === 1 ? pings[g.code + "/" + found(g)[0]] || ms(g) : ms(g)} sub={found(g).length ? found(g).map(city).join(", ") : sel === g.code && cur.includes("/") ? placeName(cur) : sub(g)} pick={() => (found(g).length === 1 ? choose(g.code + "/" + found(g)[0]) : inside(g).length ? setOpen(g) : choose(g.code))} />)}</div>
     {!sheet && <Sheet open={!!open} close={() => setOpen(null)} title={open ? country(open.code) : ""}>{choices}</Sheet>}{!l.length && <p class="mute" style="padding:24px 4px">{t("No match")}</p>}</>;
 }
 export function Places({ cls, test, busy, ...p }) {

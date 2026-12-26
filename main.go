@@ -183,6 +183,9 @@ func serve(dir, bin string) error {
 	go func() { fail <- es.Serve(edge) }()
 	log.Printf("AcclineVPN %s listening on port %d, certificate SHA-256 %s", version, s.PanelPort, fingerprint(cert))
 
+	if s.SupportID == "" {
+		st.edit(func(d *Data) error { d.Settings.SupportID = newUUID(); return nil })
+	}
 	if err := a.Sync(); err != nil {
 		log.Print(err)
 		a.st.Event("core", err.Error())

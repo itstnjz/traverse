@@ -382,6 +382,10 @@ func (a *App) subHeaders(u *User) map[string]string {
 
 func (a *App) serveSub(w http.ResponseWriter, r *http.Request) {
 	token, file, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/s/"), "/")
+	if token == supportFile && file == "" {
+		a.serveSupport(w)
+		return
+	}
 	u, err := a.st.UserByToken(token)
 	if err != nil {
 		notFound(w)

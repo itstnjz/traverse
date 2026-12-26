@@ -19,7 +19,7 @@ export async function check({ st, native, sub, proto, own }, say) {
   const seen = limit(bridge.myIp?.(on && !native), 9000).then((x) => (x ? readTrace(x) : null)), out = bridge.clip ? seen.then((x) => !!x) : limit(bridge.ping([{ host: "1.1.1.1", port: 443, quick: true }, { host: "8.8.8.8", port: 443, quick: true }, ...hosts]), 5000).then((r) => (r || []).some((x) => x > 0));
   const net = (await out) || !!(await seen); put("Internet", net ? "ok" : "bad", net ? t("Works") : t("This device has no internet. Check Wi-Fi or mobile data."));
   let live = on, ms = 0;
-  if (on) { if (native) live = (await limit(bridge.ikev2.status(), 6000)) !== false; else { const m = await limit(bridge.metrics().then(readMetrics), 4000); live = !!m && m.best >= 0; ms = m?.delays[m.best] || 0; } }
+  if (on) { if (native) live = (await limit(bridge.ikev2.status(), 6000)) !== false; else { const m = await limit(bridge.metrics().then(readMetrics), 4000); live = !!m && m.best >= 0; ms = ctx.ping || m?.delays[m.best] || 0; } }
   put("VPN", live ? "ok" : "bad", live ? t("On") + (proto ? t(", ") + proto : "") + (ms > 0 ? t(", ") + N(ms) + " ms" : "") : on ? t("It is on, but no server answers. AcclineVPN is looking for another route.") : t("Off. Press the power button to connect."));
   const ip = await seen, real = own?.ip && ip?.ip === own.ip;
   put("Your address", !on || !ip || real ? "bad" : "ok", !ip ? t("No website answered.") : on && !real ? t("Hidden. Websites see {0}.", "\u2068" + ip.ip + (ip.c ? " (" + country(ip.c) + ")" : "") + "\u2069") : t("Websites see your real address, {0}.", "\u2068" + ip.ip + "\u2069"));

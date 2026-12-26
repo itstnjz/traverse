@@ -8,7 +8,9 @@ let win, tray, look, core = null, since = 0, ports = [0, 0, 0], quitting = false
 const file = (n) => path.join(app.getPath("userData"), n), saved = () => file("proxy.json");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), SLOW = app.isPackaged ? 0 : +process.env.TRAVERSE_SLOW || 0; // tests: changing the system proxy takes time on real computers
 app.commandLine.appendSwitch("disable-features", "IntensiveWakeUpThrottling"); // connecting from the tray must work while the window is hidden
-if (!app.requestSingleInstanceLock()) app.quit();
+// The uninstaller asks the app itself to take away what it added to the computer. No window opens for that.
+const cleaning = process.argv.includes("--cleanup");
+if (!cleaning && !app.requestSingleInstanceLock()) app.quit();
 app.on("second-instance", () => show());
 const show = () => { card.quiet(); if (!win) return; win.show(); win.focus(); };
 
@@ -76,9 +78,18 @@ const api = {
   ping: async (l) => (whole && (await helper.call("ping", l).catch(() => null))) || Promise.all(l.slice(0, 500).map(probe)),
   // A chosen port that another program holds would stop every connection, so a free one is used then.
   ports: async (fixed) => [fixed > 1023 && fixed < 65536 && ((core && ports[0] === fixed) || (await isFree(fixed))) ? fixed : await freePort(), await freePort(), await freePort()], race: (pass, users) => race(ports[2], pass, users), apps: () => require("./apps.cjs")(),
+  /** Deletes the app with everything that it added to this computer. */
+  async wipe() {
+    if (!app.isPackaged) { globalThis.wiped = true; return; }
+    if (process.platform === "win32") { const u = path.join(path.dirname(process.execPath), "Uninstall AcclineVPN.exe"); if (!fs.existsSync(u)) return void shell.openExternal("ms-settings:appsfeatures"); await halt(); spawn(u, ["/S"], { detached: true, stdio: "ignore" }).unref(); quitting = true; return app.quit(); }
+    const at = process.execPath.replace(/\/Contents\/MacOS\/[^/]+$/, ""); if (process.platform !== "darwin" || !at.endsWith(".app")) return;
+    await halt(); const left = await native.clean().catch(() => false); if (helper.installed()) await helper.remove(); app.setLoginItemSettings({ openAtLogin: false }); await shell.trashItem(at); // refused: nothing else is deleted
+    if (left) spawn("/usr/bin/open", ["x-apple.systempreferences:com.apple.Profiles-Settings.extension"], { detached: true, stdio: "ignore" }).unref(); // the profile is removed there, with its minus button
+    spawn("/bin/sh", ["-c", 'sleep 2; rm -rf "$1" "$HOME/Library/Caches/ac.accountor.traverse" "$HOME/Library/Saved Application State/ac.accountor.traverse.savedState"; defaults delete ac.accountor.traverse', "sh", app.getPath("userData")], { detached: true, stdio: "ignore" }).unref(); quitting = true; app.exit(0);
+  },
   login(on) { if (on === undefined) return app.getLoginItemSettings().openAtLogin; app.setLoginItemSettings({ openAtLogin: !!on, args: ["--hidden"] }); return !!on; },
   helperInstalled: () => helper.installed(), helperRemove: async () => { await halt(); await helper.remove(); },
-  start: (cfg, title, o = {}) => inTurn((old) => start(cfg, title, o, old)), stop, status: () => ({ running: !!core, since }), metrics: () => (native.active() ? native.traffic() : vars()), clipboard: () => clipboard.readText(), clipImage: () => { const i = clipboard.readImage(); return i.isEmpty() ? "" : i.toDataURL(); },
+  start: (cfg, title, o = {}) => inTurn((old) => start(cfg, title, o, old)), stop, status: async () => ({ running: !!core, since, native: core ? null : await native.ikev2Found().catch(() => null) }), metrics: () => (native.active() ? native.traffic() : vars()), clipboard: () => clipboard.readText(), clipImage: () => { const i = clipboard.readImage(); return i.isEmpty() ? "" : i.toDataURL(); },
   // Any connection to a network at all, VPNs left out. Whether the internet works behind it is another question.
   online: () => Object.entries(require("node:os").networkInterfaces()).some(([n, l]) => !/^(utun|tun|tap|ipsec|ppp|wintun|xray|AcclineVPN|Traverse|vEthernet|docker|br-|awdl|llw|bridge)/i.test(n) && l.some((a) => !a.internal && a.family === "IPv4" && !a.address.startsWith("169.254."))),
   camera: async () => (process.platform === "darwin" ? require("electron").systemPreferences.askForMediaAccess("camera") : true),
@@ -118,6 +129,9 @@ Object.assign(api, { ikev2Start: async (s, all) => { await stop(); return native
 for (const k in api) ipcMain.handle("t:" + k, async (e, ...a) => { if (!e.senderFrame?.url.startsWith("file:")) throw new Error("refused"); try { return await api[k](...a); } catch (x) { throw /^[A-Z]{4,12}$/.test(x.code || "") && !/^E[A-Z]+$/.test(x.code) ? new Error("[[" + x.code + "]]" + x.message) : x; } }); // only the text of an error crosses over, so its code goes in front
 
 app.whenReady().then(async () => {
+  if (cleaning) {
+    await Promise.race([(async () => { await proxy.restore(saved()).catch(() => {}); await native.clean().catch(() => {}); try { app.setLoginItemSettings({ openAtLogin: false }); } catch {} })(), sleep(200000)]); quitting = true; return app.exit(0);
+  }
   if (process.platform === "win32") app.setAppUserModelId("ac.accountor.traverse"); rename.tidy();
   look = require("./icon.cjs")({ app, nativeImage, shell, fs, path, file, win: () => win, tray: () => tray });
   await proxy.restore(saved()).catch(() => {}); // after a crash the computer must not stay on a dead proxy

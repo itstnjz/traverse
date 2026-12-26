@@ -14,7 +14,7 @@ module.exports = ({ dir, version, exe, get, vpnOn, say, key, target = NAMES[proc
   let pem = key; if (!pem) try { pem = require("node:fs").readFileSync(path.join(__dirname, "update-key.pem"), "utf8"); } catch {}
   let c = {}; try { c = JSON.parse(fs.readFileSync(conf, "utf8")); } catch {}
   let s = { state: "none", version: "", notes: "", p: 0, error: "", paused: false }, pick = null, small = null, work = null, gone = 0;
-  const view = () => ({ ...s, auto: c.auto !== false }), set = (n) => { s = { ...s, error: "", paused: false, ...n }; say(view()); };
+  const view = () => ({ ...s, auto: c.auto !== false, support: c.support || null }), set = (n) => { s = { ...s, error: "", paused: false, ...n }; say(view()); };
   const file = (f) => path.join(box, f.sha256.slice(0, 16) + "-" + f.name), here = (f) => !!f && fs.existsSync(file(f)) && fs.statSync(file(f)).size === f.size;
   const clean = (...keep) => { const names = keep.filter(Boolean).map((f) => path.basename(file(f))); try { for (const f of fs.readdirSync(box)) if (!names.some((k) => f === k || f === k + ".part" || f === k + ".map")) fs.rmSync(path.join(box, f), { recursive: true, force: true }); } catch {} };
   async function check(sources, auto) {
@@ -26,7 +26,7 @@ module.exports = ({ dir, version, exe, get, vpnOn, say, key, target = NAMES[proc
     for (const vpn of vpnOn() ? [false, true] : [false]) { if (answered) break; for (const u of c.sources || []) try {
       const r = await get(u + "latest.json", vpn, 15000); if (r.status !== 200) continue;
       const m = JSON.parse(await r.text()); if (!crypto.verify("sha256", Buffer.from(m.data, "utf8"), pem, Buffer.from(m.sig, "base64"))) continue;
-      answered = true; const d = JSON.parse(m.data), f = d.files[target], p = d.files[target + "-patch"];
+      answered = true; const d = JSON.parse(m.data); if (Array.isArray(d.support?.links) && (d.support.at || 0) > (c.support?.at || 0)) { c.support = d.support; fs.writeFileSync(conf, JSON.stringify(c)); } const f = d.files[target], p = d.files[target + "-patch"];
       if (valid(f) && compare(f.version, best) > 0) { best = f.version; got = f; home = u; less = valid(p) && p.version === best && p.size < f.size * 0.6 ? p : null; notes = d.notes || ""; }
     } catch {} }
     if (work && (!answered || got?.sha256 === pick?.sha256)) return view();

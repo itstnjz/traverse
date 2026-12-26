@@ -31,7 +31,10 @@ final class Ikev2 {
     static Ikev2VpnProfile profile(String host, String login, String pass, String ca) throws Exception {
         byte[] der = Base64.decode(ca, Base64.URL_SAFE | Base64.NO_WRAP | Base64.NO_PADDING);
         X509Certificate cert = (X509Certificate) CertificateFactory.getInstance("X.509").generateCertificate(new ByteArrayInputStream(der));
-        return new Ikev2VpnProfile.Builder(host, login).setAuthUsernamePassword(login, pass, cert).setMaxMtu(1360).build();
+        Ikev2VpnProfile.Builder b = new Ikev2VpnProfile.Builder(host, login).setAuthUsernamePassword(login, pass, cert).setMaxMtu(1360);
+        // Lets Android choose how often a sleeping phone has to speak up so that its network does not forget the VPN.
+        if (android.os.Build.VERSION.SDK_INT >= 34) b.setAutomaticNattKeepaliveTimerEnabled(true).setAutomaticIpVersionSelectionEnabled(true);
+        return b.build();
     }
 
     /** Stores the profile. Returns the question Android wants to ask first, or null. */

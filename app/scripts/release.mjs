@@ -12,5 +12,6 @@ for (const [k, name] of [["android", "AcclineVPN.apk"], ["win", "AcclineVPN-win-
   if (kept && before[k]?.sha256 !== h) continue; // of unknown version, so it is not offered as an update
   files[k] = { version: kept ? before[k].version : version, name, size: b.length, sha256: h, parts };
 }
-if (key) { const data = JSON.stringify({ version, at: Math.floor(Date.now() / 1000), notes: JSON.parse(fs.readFileSync(here("RELEASE.json"))), files }); fs.writeFileSync(path.join(dir, "latest.json"), JSON.stringify({ data, sig: crypto.sign("sha256", Buffer.from(data), fs.readFileSync(key, "utf8")).toString("base64") })); }
+let support = null; try { const x = JSON.parse(fs.readFileSync(here("support.json"))); if (x.links?.length) support = x; } catch {} if (!support) try { support = JSON.parse(JSON.parse(fs.readFileSync(old)).data).support || null; } catch {}
+if (key) { const data = JSON.stringify({ ...(support ? { support } : {}), version, at: Math.floor(Date.now() / 1000), notes: JSON.parse(fs.readFileSync(here("RELEASE.json"))), files }); fs.writeFileSync(path.join(dir, "latest.json"), JSON.stringify({ data, sig: crypto.sign("sha256", Buffer.from(data), fs.readFileSync(key, "utf8")).toString("base64") })); }
 console.log(version, Object.entries(files).map(([k, f]) => `${k} ${f.version} ${f.size}`).join(", "), key ? "signed" : "not signed");

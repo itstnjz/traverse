@@ -31,5 +31,7 @@ Get-ChildItem Cert:\LocalMachine\Root | Where-Object { $_.Subject -notmatch 'VPN
 "authorities now: " + (Get-ChildItem Cert:\LocalMachine\Root).Count
 Restart-Service IKEEXT -Force; Start-Sleep 2
 node test/ikev2-win.mjs $ip ../links
-if ($code -or $code2) { exit 1 }
+"--- deleting the app"
+node test/ikev2-win.mjs $ip ../links clean
+if ($code -or $code2 -or $LASTEXITCODE) { exit 1 }
 exit 0

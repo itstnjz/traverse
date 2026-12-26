@@ -20,7 +20,7 @@ function Card() {
   }, [on]);
   if (!d) return null;
   if (location.hash === "#bye") return <Bye d={d} />;
-  const w = d.words, f = (v) => (!on ? "–" : v >= 100 ? v.toFixed(0) : v.toFixed(1)), ms = m.ms || d.ms, bars = !ms ? 0 : ms < 150 ? 3 : ms < 350 ? 2 : 1;
+  const w = d.words, f = (v) => (!on ? "–" : v >= 100 ? v.toFixed(0) : v.toFixed(1)), ms = d.ms || m.ms, bars = !ms ? 0 : ms < 110 ? 3 : ms < 220 ? 2 : 1;
   return <main {...look(d)} class={d.st}>
     <header>{d.c ? <img src={`flags/${d.c}.svg`} alt="" /> : <span class="any"><svg viewBox="0 0 24 24" dangerouslySetInnerHTML={{ __html: G.fast }} /></span>}<div><h1>{d.title}</h1><p class="addr">{on ? d.proto : w.state}: <span dir="ltr">{d.ip || "…"}</span></p></div><svg class="bars" viewBox="0 0 24 20" aria-hidden="true">{[0, 1, 2].map((i) => <rect key={i} x={2 + i * 7.5} y={12 - i * 5} width="4" height={7 + i * 5} rx="1.2" opacity={i < bars ? 1 : 0.25} />)}</svg></header>
     <p class={"prot" + (on ? " on" : "") + (parseInt(d.colors.ink.slice(1, 3), 16) > 128 ? " lit" : "")}><svg viewBox="0 0 24 24" aria-hidden="true" dangerouslySetInnerHTML={{ __html: on ? G.safe1 : G.unsafe1 }} />{w.safe}</p>

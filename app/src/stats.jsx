@@ -4,14 +4,15 @@ import { useEffect, useState } from "preact/hooks";
 import { t, N, lang, size, mbps, country, placeName } from "./i18n.js";
 import { I, Num, Seg, Sheet } from "./ui.jsx";
 import { recent, listen, shared } from "./usage.js";
+import { tone } from "./places.jsx";
 const loc = () => (lang === "fa" ? "fa-IR-u-ca-persian" : "en"), dayName = (d, long) => d.toLocaleDateString(loc(), { weekday: long ? "long" : "narrow" }), dayDate = (d) => d.toLocaleDateString(loc(), { day: "numeric", month: "long" });
 
 /** The address and the connection, on glass over the sky. A tap opens everything there is to know. */
 export function LinkCard({ st, ip, proto, route, ms, fake, net, tap }) {
-  const on = st === "on", tone = !on ? "" : !ms ? "" : ms < 150 ? "good" : ms < 350 ? "fair" : "slow";
+  const on = st === "on", mood = !on || !ms ? "" : tone(ms);
   return <button class={"link" + (on ? " on" : "")} onClick={tap} aria-haspopup="dialog" aria-label={t("Connection details") + (ip ? ", " + ip.ip : "")}>
     <span class="li">{!net ? <I n="nonet" /> : ip?.c ? <img src={`flags/${ip.c}.svg`} alt={country(ip.c)} /> : <I n="globe" />}<span><small dir="auto">{t(on ? "VPN IP address" : "Your IP address")}</small><b class={net ? "ltr" : ""} dir="auto">{!net ? t("No internet") : ip ? ip.ip : "…"}</b></span></span>
-    <span class="lr"><i class={"dot " + (!net ? "off red" : on ? tone || "good" : st === "connecting" ? "wait" : "off red")} />{!net ? <span dir="auto">{t("Not connected to a network")}</span> : on ? <><span class="one2">{proto || route}</span>{ms > 0 && <span class="ltr">{N(ms)} ms</span>}</> : <span dir="auto">{t(st === "connecting" ? "Connecting" : "Not protected")}</span>}</span>
+    <span class="lr"><i class={"dot " + (!net ? "off red" : on ? mood || "good" : st === "connecting" ? "wait" : "off red")} />{!net ? <span dir="auto">{t("Not connected to a network")}</span> : on ? <><span class="one2">{proto || route}</span>{ms > 0 && <span class="ltr">{N(ms)} ms</span>}</> : <span dir="auto">{t(st === "connecting" ? "Connecting" : "Not protected")}</span>}</span>
     {fake && <span class="lr"><I n="pin" /><span class="one2">{placeName(fake)}</span></span>}</button>;
 }
 

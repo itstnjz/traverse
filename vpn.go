@@ -262,6 +262,7 @@ type vpnMgr struct {
 	log        func(string)
 	last       *vpnConf
 	installing bool
+	tidied     time.Time
 	seen       map[string][2]int64 // session -> bytes in, out last time
 	steered    map[string]int      // address of a phone inside the VPN -> the way it is sent
 	watching   bool
@@ -500,7 +501,9 @@ connections {
     send_cert = always
     fragmentation = yes
     unique = never
-    dpd_delay = 30s
+    # A phone whose screen is off sleeps for minutes and answers nothing. Asking after it would end its VPN, so nobody asks;
+    # what is really left behind is cleared away after half a day (see tidy).
+    dpd_delay = 0s
     local {
       auth = pubkey
       certs = traverse.pem
@@ -515,7 +518,6 @@ connections {
         local_ts = %s
         esp_proposals = %s
         rekey_time = 0s
-        dpd_action = clear
       }
     }
   }
@@ -634,6 +636,26 @@ func parseSAs(out string) (l []session) {
 	return
 }
 
+// asleep is how long a session may be silent before it counts as left behind: a phone overnight on a table is still connected.
+const asleep = 12 * 3600
+
+// stale picks the sessions that nobody will come back to: silent for half a day, or replaced by a newer one of the same phone.
+func stale(l []session) (out []string) {
+	newest := map[string]int64{}
+	for _, s := range l {
+		if n, ok := newest[s.dev]; s.dev != "" && (!ok || s.secs < n) {
+			newest[s.dev] = s.secs
+		}
+	}
+	for _, s := range l {
+		quiet := min(s.idle, s.secs) // a session that never carried anything has been silent since it began
+		if s.kind == "ikev2" && (quiet > asleep || s.dev != "" && s.secs > newest[s.dev] && quiet > 120) {
+			out = append(out, s.kill)
+		}
+	}
+	return
+}
+
 func mgmt(port int, cmd string) (string, error) {
 	c, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)), 2*time.Second)
 	if err != nil {
@@ -678,6 +700,12 @@ func (m *vpnMgr) stats(users, inb map[string]*traffic) {
 	defer m.mu.Unlock()
 	if m.last == nil {
 		return
+	}
+	if time.Since(m.tidied) > 5*time.Minute {
+		m.tidied = time.Now()
+		for _, id := range stale(m.sessions()) {
+			go sysRun("swanctl", "--terminate", "--ike-id", id, "--force")
+		}
 	}
 	email, tag := map[string]string{}, map[string]string{}
 	for _, u := range m.last.Users {

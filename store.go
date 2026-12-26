@@ -239,6 +239,8 @@ type Settings struct {
 	TGChat         string          `json:"tgChat"`
 	TGBackup       bool            `json:"tgBackup"`
 	SetupDone      bool            `json:"setupDone"`
+	SupportID      string          `json:"supportId,omitempty"` // signs in people whose link does not open, see support.go
+	NoSupport      bool            `json:"noSupport"`
 	Sites          string          `json:"sites"` // which sites take the traffic: "" for everyone together, users, off
 }
 

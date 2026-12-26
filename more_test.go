@@ -443,3 +443,70 @@ func TestDays(t *testing.T) {
 		t.Error(got, want)
 	}
 }
+
+// A sleeping phone keeps its VPN; what is left behind goes.
+func TestStaleSessions(t *testing.T) {
+	l := []session{
+		{kind: "ikev2", kill: "1", secs: 40000, idle: 3000},                // screen off for 50 minutes
+		{kind: "ikev2", kill: "2", secs: 90000, idle: 44000},               // gone since yesterday
+		{kind: "ikev2", kill: "3", dev: "iphone-1", secs: 9000, idle: 900}, // before the phone changed networks
+		{kind: "ikev2", kill: "4", dev: "iphone-1", secs: 700, idle: 600},  // its session now
+		{kind: "ikev2", kill: "5", secs: 30, idle: 1 << 30},                // new, nothing sent yet
+		{kind: "openvpn-udp", kill: "kill x", secs: 90000, idle: 90000},    // OpenVPN looks after its own
+	}
+	if got := strings.Join(stale(l), ","); got != "2,3" {
+		t.Fatal(got)
+	}
+}
+
+// The support sign-in reaches this panel through the main server, and nothing else.
+func TestSupport(t *testing.T) {
+	st, _ := openStore(t.TempDir())
+	a := newApp(st, t.TempDir())
+	st.edit(func(d *Data) error {
+		d.Settings.ServerAddr, d.Settings.SupportID = "192.0.2.9", newUUID()
+		d.Servers = []*Server{{ID: 3, Name: "B", Country: "de", Addr: "192.0.2.10", Enabled: true}}
+		d.Users = []*User{{ID: 7, Name: "sara", UUID: newUUID(), Token: "tok", Enabled: true}}
+		for i, x := range []struct {
+			srv  int64
+			kind string
+		}{{0, "reality"}, {3, "reality"}, {0, "wireguard"}, {0, "ss"}} {
+			d.Inbounds = append(d.Inbounds, &Inbound{ID: int64(20 + i), Server: x.srv, Kind: x.kind, Name: "x", Enabled: true, Port: 4000 + i, Target: "example.com", Private: "k", Public: "p", ShortID: "ab"})
+		}
+		return nil
+	})
+	id := st.Settings().SupportID
+	c, err := a.configFor(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal(c["inbounds"])
+	if n := strings.Count(string(b), id); n != 1 {
+		t.Fatal("signed in on", n, "connections")
+	}
+	r := c["routing"].(M)["rules"].([]any)
+	if x, y := r[0].(M), r[1].(M); x["outboundTag"] != "inside" || y["outboundTag"] != "block" || y["user"].([]string)[0] != "u0" {
+		t.Fatal(x, y)
+	}
+	if c, _ = a.configFor(3); func() bool { b, _ := json.Marshal(c); return strings.Contains(string(b), id) }() {
+		t.Fatal("it is on another location")
+	}
+	get := func() (l struct{ Links []string }) {
+		w := httptest.NewRecorder()
+		a.serveSub(w, httptest.NewRequest("GET", "/s/support.json", nil))
+		json.Unmarshal(w.Body.Bytes(), &l)
+		return
+	}
+	if l := get().Links; len(l) != 1 || !strings.Contains(l[0], id+"@192.0.2.9:4000") {
+		t.Fatal(l)
+	}
+	if v, _ := json.Marshal(a.settingsView()); strings.Contains(string(v), id) {
+		t.Fatal("shown in the settings")
+	}
+	st.edit(func(d *Data) error { d.Settings.NoSupport = true; return nil })
+	c, _ = a.configFor(0)
+	b, _ = json.Marshal(c)
+	if strings.Contains(string(b), id) || len(get().Links) != 0 {
+		t.Fatal("still there after it was turned off")
+	}
+}

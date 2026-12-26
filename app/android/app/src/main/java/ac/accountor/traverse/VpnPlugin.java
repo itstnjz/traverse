@@ -125,7 +125,7 @@ public class VpnPlugin extends Plugin {
     // ---- updates ----
 
     private JSObject update() {
-        return new JSObject().put("state", Updater.state).put("version", Updater.version).put("notes", Updater.notes).put("p", Updater.percent).put("paused", Updater.paused).put("error", Updater.error).put("auto", Updater.auto(getContext())).put("allowed", Updater.allowed(getContext()));
+        return new JSObject().put("state", Updater.state).put("version", Updater.version).put("notes", Updater.notes).put("p", Updater.percent).put("paused", Updater.paused).put("error", Updater.error).put("auto", Updater.auto(getContext())).put("allowed", Updater.allowed(getContext())).put("support", Updater.prefs(getContext()).getString("support", ""));
     }
 
     /** Remembers where updates come from, then looks for one. With "auto" it is also downloaded, on Wi-Fi. */
@@ -458,7 +458,8 @@ public class VpnPlugin extends Plugin {
     public void start(PluginCall call) {
         if (Build.VERSION.SDK_INT >= 33 && (Card.wanted(getContext()) || Card.warns(getContext())) && ContextCompat.checkSelfPermission(getContext(), Manifest.permission.POST_NOTIFICATIONS) != 0)
             getActivity().requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS}, 7);
-        Intent ask = VpnService.prepare(getContext());
+        // The support connection serves this app alone. It is no VPN, so Android has nothing to allow.
+        Intent ask = Boolean.TRUE.equals(call.getBoolean("own", false)) ? null : VpnService.prepare(getContext());
         if (ask != null) startActivityForResult(call, ask, "allowed");
         else launch(call);
     }
@@ -473,6 +474,7 @@ public class VpnPlugin extends Plugin {
     private void launch(PluginCall call) {
         TunnelService.config = call.getString("config");
         TunnelService.title = call.getString("title", "");
+        TunnelService.own = Boolean.TRUE.equals(call.getBoolean("own", false));
         TunnelService.appsMode = call.getString("appsMode", "off");
         TunnelService.apps = call.getString("apps", "[]");
         TunnelService.ipv6 = Boolean.TRUE.equals(call.getBoolean("ipv6", false));

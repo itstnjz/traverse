@@ -10,7 +10,8 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "test": "node --test test/engine.test.mjs test/update.test.mjs test/home.test.mjs test/palettes.test.mjs test/ikev2-mac.test.mjs test/usage.test.mjs",
-    "desktop": "npm run build && electron ."
+    "desktop": "npm run build && electron .",
+    "setup": "node scripts/setup.mjs"
   },
   "build": {
     "appId": "ac.accountor.traverse",
@@ -46,7 +47,9 @@
       "perMachine": false,
       "differentialPackage": false,
       "shortcutName": "AcclineVPN",
-      "uninstallDisplayName": "AcclineVPN ${version}"
+      "uninstallDisplayName": "AcclineVPN ${version}",
+      "include": "assets/setup/installer.nsh",
+      "deleteAppDataOnUninstall": true
     },
     "mac": {
       "target": [

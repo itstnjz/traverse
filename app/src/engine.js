@@ -243,7 +243,7 @@ export function buildConfig(servers, opts) {
     outbounds: [...out, ...spare, { tag: "direct", protocol: "freedom", settings: { domainStrategy: o.ip === "v4" ? "UseIPv4" : o.ip === "prefer4" ? "UseIPv4v6" : "AsIs" } }, { tag: "block", protocol: "blackhole" }, ...extra, ...(tun ? [{ tag: "dns-out", protocol: "dns", settings: { nonIPQuery: "skip" } }] : [])],
     routing: { domainStrategy: "AsIs", rules },
     // One probe even for a single server, because it also provides the ping on screen.
-    observatory: { subjectSelector: ["px-", "bk-"], probeURL: PROBE, probeInterval: backup.length ? "1m" : "15s", enableConcurrency: true },
+    observatory: { subjectSelector: ["px-", "bk-"], probeURL: o.probe || PROBE, probeInterval: backup.length ? "1m" : "15s", enableConcurrency: true },
   };
   if (many) c.routing.balancers = [{ tag: "best", selector: ["px-"], strategy: { type: lanes ? "roundRobin" : "leastPing" }, fallbackTag: spare.length ? "bk-0" : "px-0" }];
   return c;

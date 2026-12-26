@@ -1165,6 +1165,7 @@ func (a *App) settingsView() M {
 	ad := a.st.Admin()
 	delete(m, "vpnCAKey")
 	delete(m, "pushKey")
+	delete(m, "supportId")
 	delete(m, "vpnCA")
 	m["hasTunnelToken"], m["hasTgToken"], m["admin"], m["has2fa"] = s.TunnelToken != "", s.TGToken != "", ad.Name, ad.TOTP != ""
 	return m
@@ -1177,9 +1178,9 @@ func validAddr(h string) bool { return net.ParseIP(h) != nil || hostNameRe.Match
 
 func (a *App) patchSettings(r *http.Request) (any, error) {
 	return a.changeSettings(func(n *Settings) error {
-		host, key, push, sites := n.ArvanHost, n.ArvanKey, n.PushKey, n.Sites // these have a request of their own
+		host, key, push, sites, help := n.ArvanHost, n.ArvanKey, n.PushKey, n.Sites, n.SupportID // these have a request of their own
 		err := body(r, n)
-		n.ArvanHost, n.ArvanKey, n.PushKey, n.Sites = host, key, push, sites
+		n.ArvanHost, n.ArvanKey, n.PushKey, n.Sites, n.SupportID = host, key, push, sites, help
 		return err
 	})
 }

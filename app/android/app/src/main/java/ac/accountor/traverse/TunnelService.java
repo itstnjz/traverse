@@ -24,6 +24,7 @@ public class TunnelService extends VpnService {
     static final String START = "start", STOP = "stop";
     static volatile boolean running;
     static volatile long since;
+    static volatile boolean own; // only for this app's own requests, see support.js: Xray runs, but there is no VPN
     static volatile String config, title = "", appsMode = "off", apps = "[]";
     static volatile boolean ipv6;
     static volatile Listener listener;
@@ -46,13 +47,14 @@ public class TunnelService extends VpnService {
         // Android ended the app while the VPN was on, and Keeper started it again: go on as before.
         boolean back = START.equals(action) && intent.getBooleanExtra("back", false);
         if (back && running) return START_NOT_STICKY;
+        if (back) own = false;
         if (back && !recall()) action = STOP;
         if (START.equals(action)) starts++;
         else { worked = false; Card.warn(this, ""); } // the person ended it, so there is nothing to tell
         last = id; // what is still waiting for an older request is skipped
         if (START.equals(action)) {
             try { show(); } catch (RuntimeException e) { if (!back) throw e; } // Android requires the notification within a few seconds
-            work.execute(() -> { if (!back) remember(); begin(id); });
+            work.execute(() -> { if (!back && !own) remember(); begin(id); });
         } else {
             work.execute(() -> end(null, id));
         }
@@ -143,7 +145,7 @@ public class TunnelService extends VpnService {
                     long d = x.optBoolean("alive") ? x.optLong("delay") : 0;
                     if (d > 0 && (best == 0 || d < best)) best = d;
                 }
-                if (best > 0) Card.ping = best;
+                if (best > 0 && Card.data.optLong("ms") <= 0) Card.ping = best; // the app tells the ping that it shows itself
                 if (was > 0 && now > was) {
                     Card.up = Math.max(0, up - lastUp) * 8 / 1000.0 / (now - was);
                     Card.down = Math.max(0, down - lastDown) * 8 / 1000.0 / (now - was);
@@ -207,6 +209,15 @@ public class TunnelService extends VpnService {
                 go.Seq.setContext(getApplicationContext());
                 Libv2ray.initCoreEnv(getFilesDir().getAbsolutePath(), "");
                 ready = true;
+            }
+            if (own) {
+                core = Libv2ray.newCoreController(events);
+                core.startLoop(config, 0);
+                running = true;
+                since = System.currentTimeMillis();
+                self = this;
+                tell(true, null);
+                return;
             }
             // Only IPv4 is configured. Android then blocks IPv6 while the VPN is on, so nothing leaks around it.
             Builder b = new Builder().setSession("AcclineVPN").setMtu(9000).addAddress("172.19.0.1", 30).addRoute("0.0.0.0", 0).addDnsServer("1.1.1.1").addDnsServer("8.8.8.8");
