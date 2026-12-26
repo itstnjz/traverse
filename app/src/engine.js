@@ -90,7 +90,10 @@ export function parseLink(link) {
       } else if (scheme === "wireguard") {
         if (!q.publickey || !q.address) return null;
         r.kind = "WireGuard"; r.udp = true;
-        r.out = { protocol: "wireguard", settings: { secretKey: id, address: q.address.split(","), mtu: +q.mtu || 1280, noKernelTun: true, peers: [{ publicKey: q.publickey, endpoint: u.host, keepAlive: 25, allowedIPs: ["0.0.0.0/0", "::/0"] }] } };
+        const way = (at) => ({ protocol: "wireguard", settings: { secretKey: id, address: q.address.split(","), mtu: +q.mtu || 1280, noKernelTun: true, peers: [{ publicKey: q.publickey, endpoint: u.hostname + ":" + at, keepAlive: 25, allowedIPs: ["0.0.0.0/0", "::/0"] }] } });
+        r.out = way(port);
+        // The second door carries the same thing, made to look like noise: many networks drop WireGuard as soon as they recognise it.
+        if (+q.hidden > 0 && q.mask) r.doors = [{ route: "udp", udp: true, host, port: +q.hidden, out: { ...way(+q.hidden), streamSettings: { finalmask: { udp: [{ type: "salamander", settings: { password: q.mask } }] } } } }, { route: "udp", udp: true, host, port, out: r.out }];
       } else return null;
     }
   } catch { return null; }

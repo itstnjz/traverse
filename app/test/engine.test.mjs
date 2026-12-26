@@ -1,3 +1,4 @@
+import { doorsOf } from "../src/flux.js";
 import test from "node:test"; import assert from "node:assert"; import { parseLink, parseSubscription, buildConfig, readMetrics, groups } from "../src/engine.js";
 const B = (s) => Buffer.from(s).toString("base64"), id = "bbe44117-15ee-4d33-a6ff-31efc106ba0e", n = encodeURIComponent("Accountor.ac | US 🇺🇸 (12.4/50GB)");
 const L = [
@@ -139,6 +140,9 @@ test("cities", () => {
   assert.equal(parseSubscription(B(L[0]), { "traverse-places": "%%%" }).servers[0].country, "US");
 });
 test("WireGuard: read, used only when chosen", () => {
+  const h = parseLink("wireguard://zy37%2BJPuPKBB2UGg%2B%2BK3IqOat%2BhrXSkbzZKL6uzxDX4%3D@9.9.9.9:51820?address=10.80.0.24%2F32&hidden=2408&mask=abc&mtu=1280&publickey=emjiUw6XOGu%2BLZJ889vyaY%2F8U%2F7YozBqgT3MJ1SgZ3s%3D#DE");
+  assert.deepEqual(h.doors.map((d) => [d.port, d.out.settings.peers[0].endpoint, d.out.streamSettings?.finalmask.udp[0].settings.password]), [[2408, "9.9.9.9:2408", "abc"], [51820, "9.9.9.9:51820", undefined]]);
+  assert.equal(doorsOf([h]).length, 2);
   const w = parseLink("wireguard://zy37%2BJPuPKBB2UGg%2B%2BK3IqOat%2BhrXSkbzZKL6uzxDX4%3D@9.9.9.9:51820?address=10.80.0.24%2F32%2Cfd7a%3A76%3A%3A1%3A18%2F128&mtu=1280&publickey=emjiUw6XOGu%2BLZJ889vyaY%2F8U%2F7YozBqgT3MJ1SgZ3s%3D#DE");
   assert.equal(w.kind, "WireGuard"); assert.equal(w.port, 51820);
   assert.deepEqual(w.out.settings.address, ["10.80.0.24/32", "fd7a:76::1:18/128"]); assert.equal(w.out.settings.secretKey, "zy37+JPuPKBB2UGg++K3IqOat+hrXSkbzZKL6uzxDX4="); assert.equal(w.out.settings.peers[0].endpoint, "9.9.9.9:51820");

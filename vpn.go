@@ -808,7 +808,7 @@ func (a *App) vpnFiles(u *User) (list []M) {
 func (a *App) vpnFile(u *User, file string) (name, ctype string, body []byte, ok bool) {
 	if file == iphoneFile {
 		body, ok = a.iphoneProfile(u)
-		return file, "application/x-apple-aspen-config", body, ok
+		return file, profileType, body, ok
 	}
 	s := a.st.Settings()
 	ext := filepath.Ext(file)
@@ -884,7 +884,7 @@ verb 3
 ` + appleVPN(id("v"), label, v.Addr, login, login, pass, ca.Subject.CommonName, "") + `
 </array></dict></plist>
 `)
-		return slug + ".mobileconfig", "application/x-apple-aspen-config", body, true
+		return slug + ".mobileconfig", profileType, body, true
 	case ".sswan":
 		b, _ := json.Marshal(M{"uuid": strings.ToLower(id2(u.UUID + file)), "name": label, "type": "ikev2-eap", "remote": M{"addr": v.Addr, "id": v.Addr, "cert": base64.StdEncoding.EncodeToString(ca.Raw)},
 			"local": M{"eap_id": login}, "ike-proposal": "aes256-sha256-ecp256", "esp-proposal": "aes256gcm16-ecp256"})

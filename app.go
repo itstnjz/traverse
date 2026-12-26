@@ -32,12 +32,13 @@ import (
 )
 
 type App struct {
-	sites *siteStore
-	st    *Store
-	xr    *Xray
-	tun   *Tunnel
-	sys   Sys
-	auth  throttle
+	sites     *siteStore
+	st        *Store
+	xr        *Xray
+	tun       *Tunnel
+	sys       Sys
+	auth      throttle
+	strangers strangers
 
 	syncMu sync.Mutex
 	loginM sync.Mutex
@@ -540,7 +541,11 @@ func (a *App) public() http.Handler {
 		notFound(w)
 	}), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s := a.st.Settings()
-		if strings.HasPrefix(r.URL.Path, "/s/") && (r.TLS != nil || s.DirectSub) {
+		if strings.HasPrefix(r.URL.Path, "/s/") {
+			if r.TLS == nil && !s.DirectSub {
+				a.secureSub(w, r)
+				return
+			}
 			a.serveSub(w, r)
 			return
 		}

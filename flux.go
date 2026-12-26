@@ -30,6 +30,9 @@ func (i *Inbound) ports() (tcp, udp []int) {
 	if i.Kind == "ikev2" {
 		return nil, []int{500, 4500}
 	}
+	if i.Kind == "wireguard" {
+		return nil, append([]int{i.Port}, i.UDP...)
+	}
 	if t, u := i.uses(); !i.Info().Tunnel {
 		if t {
 			tcp = []int{i.Port}
@@ -41,8 +44,14 @@ func (i *Inbound) ports() (tcp, udp []int) {
 	return
 }
 
-// doors splits a Flux connection into the Xray inbounds behind it. Other kinds return themselves.
+// doors splits a Flux connection into the Xray inbounds behind it. WireGuard has a second door that looks like noise, for
+// AcclineVPN apps on networks that recognise WireGuard. Other kinds return themselves.
 func (i *Inbound) doors() []*Inbound {
+	if i.Kind == "wireguard" && len(i.UDP) > 0 && i.ServerKey != "" {
+		h := *i
+		h.Port, h.sub = i.UDP[0], "-udp"
+		return []*Inbound{i, &h}
+	}
 	if i.Kind != "flux" {
 		return []*Inbound{i}
 	}
@@ -218,7 +227,7 @@ func fitPorts(c M) M {
 			keep = append(keep, v)
 			continue
 		}
-		udp := in["protocol"] == "hysteria"
+		udp := in["protocol"] == "hysteria" || in["protocol"] == "wireguard"
 		free := func(addr string) (ok []string) {
 			for _, p := range strings.Split(s, ",") {
 				if bindable(addr, p, udp) {

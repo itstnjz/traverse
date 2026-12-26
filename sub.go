@@ -121,7 +121,11 @@ func (a *App) endpoints(u *User, flux bool) []Endpoint {
 				out = append(out, Endpoint{name, v.Addr, i.Port, i, host, u, v.ID, s.Fingerprint, v.Bridge, v.ArvanHost})
 				continue
 			}
-			for _, i := range i.doors() {
+			doors := i.doors()
+			if i.Kind == "wireguard" { // the hidden door is part of the same link
+				doors = doors[:1]
+			}
+			for _, i := range doors {
 				if !i.Info().Tunnel {
 					out = append(out, Endpoint{name, v.Addr, i.Port, i, "", u, v.ID, s.Fingerprint, v.Bridge, v.ArvanHost})
 					continue
@@ -388,8 +392,15 @@ func (a *App) serveSub(w http.ResponseWriter, r *http.Request) {
 	}
 	u, err := a.st.UserByToken(token)
 	if err != nil {
-		notFound(w)
-		return
+		clean := cleanToken(token)
+		if u, err = a.st.UserByToken(clean); err != nil {
+			a.deadLink(w, r, clean)
+			return
+		}
+		if to := (&url.URL{Path: "/s/" + clean, RawQuery: r.URL.RawQuery}); file == "" && strings.Contains(r.Header.Get("Accept"), "text/html") {
+			http.Redirect(w, r, to.String(), http.StatusFound) // so that the address they keep is the right one
+			return
+		}
 	}
 	if name, ok := strings.CutPrefix(file, "app/"); ok {
 		a.apps.serve(w, r, name)
@@ -409,11 +420,17 @@ func (a *App) serveSub(w http.ResponseWriter, r *http.Request) {
 	if file != "" { // IKEv2 and OpenVPN profiles
 		name, ct, b, ok := a.vpnFile(u, file)
 		if !ok {
+			if !u.CanConnect(time.Now().Unix()) {
+				sorry(w, r, "ended")
+				return
+			}
 			notFound(w)
 			return
 		}
 		w.Header().Set("Content-Type", ct)
-		w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
+		if ct != profileType { // Safari offers to install a profile, unless it is told that it is a file to keep
+			w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
+		}
 		w.Header().Set("Cache-Control", "no-store")
 		w.Write(b)
 		return

@@ -89,6 +89,48 @@ func wgPeer(i *Inbound, u *User, slot int, email string) M {
 	return M{"email": email, "level": 0, "publicKey": k.pub, "allowedIPs": []string{k.v4 + "/32", k.v6 + "/128"}}
 }
 
+// wgHidden gives a WireGuard connection its second door, on a port that nothing else there uses.
+func (a *App) wgHidden(i *Inbound, srv *Server) {
+	if i.ServerKey == "" {
+		i.ServerKey = randHex(12)
+	}
+	used := map[int]bool{i.Port: true, srv.Port: true, 500: true, 4500: true, 443: true, 53: true}
+	for _, o := range a.st.Inbounds() {
+		if o.ID != i.ID && o.Server == i.Server {
+			_, u := o.ports()
+			for _, p := range u {
+				used[p] = true
+			}
+		}
+	}
+	if len(i.UDP) == 1 && !used[i.UDP[0]] {
+		return
+	}
+	i.UDP = nil
+	for _, p := range []int{2408, 8443, 3478, 2083, 1701, 20000 + int(randBytes(1)[0])*39, 20001 + int(randBytes(1)[0])*39} {
+		if !used[p] && (i.Server != 0 || portFree(p, true)) {
+			i.UDP = []int{p}
+			return
+		}
+	}
+}
+
+// hideWG does that for connections made by an older version.
+func (a *App) hideWG() {
+	for _, i := range a.st.Inbounds() {
+		if i.Kind != "wireguard" || len(i.UDP) > 0 && i.ServerKey != "" {
+			continue
+		}
+		if srv, err := a.st.Server(i.Server); err == nil {
+			a.wgHidden(i, srv)
+			a.st.PutInbound(i)
+			if len(i.UDP) > 0 {
+				a.notify("core", fmt.Sprintf("%s now has a hidden way for AcclineVPN apps. Open port %d (UDP) in the firewall of %s's hosting provider.", i.Name, i.UDP[0], srv.Name))
+			}
+		}
+	}
+}
+
 func newWGKeys() (priv, pub string) {
 	a, b := newRealityKeys()
 	x, _ := base64.RawURLEncoding.DecodeString(a)
@@ -101,7 +143,8 @@ func newWGKeys() (priv, pub string) {
 func wgFile(i *Inbound, u *User, slot int, addr string, junk bool) []byte {
 	k, x := wgFor(i, u, slot), ""
 	if junk {
-		x = "Jc = 5\nJmin = 50\nJmax = 700\nS1 = 0\nS2 = 0\nH1 = 1\nH2 = 2\nH3 = 3\nH4 = 4\n"
+		x = "Jc = 5\nJmin = 50\nJmax = 700\nS1 = 0\nS2 = 0\nH1 = 1\nH2 = 2\nH3 = 3\nH4 = 4\n" +
+			"I1 = <b 0xc00000000108><r 8><b 0x0000449e><r 600><r 582>\n" // looks like the first packet of a visit to a website over QUIC
 	}
 	return []byte(fmt.Sprintf("[Interface]\nPrivateKey = %s\nAddress = %s/32, %s/128\nDNS = 1.1.1.1, 8.8.8.8\nMTU = %d\n%s\n[Peer]\nPublicKey = %s\nAllowedIPs = 0.0.0.0/0, ::/0\nEndpoint = %s\nPersistentKeepalive = 25\n",
 		k.priv, k.v4, k.v6, wgMTU, x, i.Public, net.JoinHostPort(addr, strconv.Itoa(i.Port))))
@@ -514,7 +557,11 @@ func (e Endpoint) moreLink() string {
 		return "vmess://" + base64.StdEncoding.EncodeToString(b)
 	case "wireguard":
 		k := wgFor(i, u, 0)
-		return "wireguard://" + url.QueryEscape(k.priv) + "@" + hp + "?" + url.Values{"publickey": {i.Public}, "address": {k.v4 + "/32," + k.v6 + "/128"}, "mtu": {strconv.Itoa(wgMTU)}}.Encode() + tag
+		q := url.Values{"publickey": {i.Public}, "address": {k.v4 + "/32," + k.v6 + "/128"}, "mtu": {strconv.Itoa(wgMTU)}}
+		if u.app != "" && len(i.doors()) > 1 {
+			q["hidden"], q["mask"] = []string{strconv.Itoa(i.UDP[0])}, []string{i.ServerKey}
+		}
+		return "wireguard://" + url.QueryEscape(k.priv) + "@" + hp + "?" + q.Encode() + tag
 	case "tuic":
 		return "tuic://" + name + ":" + pass + "@" + hp + "?" + url.Values{"congestion_control": {"bbr"}, "alpn": {"h3"}, "sni": {i.SNI}, "udp_relay_mode": {"native"}, "allow_insecure": {"1"}, "insecure": {"1"}}.Encode() + tag
 	case "anytls":

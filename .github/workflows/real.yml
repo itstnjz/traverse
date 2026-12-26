@@ -62,7 +62,7 @@ jobs:
           TRAVERSE_REAL=/tmp/x TRAVERSE_SITE=45.77.12.7 go test -count=1 -v -run TestReal .
   wireguard:
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -72,4 +72,5 @@ jobs:
       - run: |
           sudo apt-get install -y -qq wireguard-tools > /dev/null; sudo modprobe wireguard; sh web/build.sh > /dev/null; CGO_ENABLED=0 go build -o /tmp/panel .
           (cd app; bash scripts/xray.sh linux-64 /tmp/x > /dev/null; npm ci > /dev/null 2>&1)
+          git clone -q --depth 1 https://github.com/amnezia-vpn/amneziawg-go /tmp/awg && (cd /tmp/awg && GOTOOLCHAIN=auto go build -o /tmp/amneziawg-go . && sudo cp /tmp/amneziawg-go /usr/local/bin/) || true
           sudo env "PATH=$PATH" python3 -u testdata/real/wg.py /tmp/panel /tmp/x

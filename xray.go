@@ -75,6 +75,9 @@ func buildInbound(i *Inbound, clients []M) M {
 	switch i.Kind {
 	case "wireguard":
 		settings = M{"secretKey": i.Private, "address": []string{"10.79.255.1", "fd7a:76::1"}, "mtu": wgMTU, "peers": clients}
+		if i.sub != "" {
+			stream["finalmask"] = M{"udp": []M{{"type": "salamander", "settings": M{"password": i.ServerKey}}}}
+		}
 	case "proxy":
 		settings = M{"auth": "password", "accounts": clients, "udp": false}
 	}
@@ -163,6 +166,9 @@ func buildConfig(s Settings, ins []*Inbound, users []*User, allow allowFunc, rel
 					continue
 				}
 				in["port"] = portList(l)
+			}
+			if d.Kind == "wireguard" && d.sub != "" {
+				in["port"] = strconv.Itoa(d.Port) // as a list, so Xray also starts when another program holds this one
 			}
 			inb = append(inb, in)
 		}

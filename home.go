@@ -111,7 +111,7 @@ func (a *App) serveHome(w http.ResponseWriter, r *http.Request, u *User, file st
 	switch file {
 	case homeFile, "traverse.mobileconfig":
 		if !u.CanConnect(time.Now().Unix()) {
-			notFound(w)
+			sorry(w, r, "ended")
 			return true
 		}
 		dev, known := devOf(r), false // an update keeps the phone's name, and with it the location and settings
@@ -130,8 +130,7 @@ func (a *App) serveHome(w http.ResponseWriter, r *http.Request, u *User, file st
 			return true
 		}
 		a.phoneOf(u.ID, dev, func(*Phone) {})
-		h.Set("Content-Type", "application/x-apple-aspen-config")
-		h.Set("Content-Disposition", `attachment; filename="`+homeFile+`"`)
+		h.Set("Content-Type", profileType) // and nothing that says "attachment": Safari would keep it as a file
 		h.Set("Cache-Control", "no-store")
 		w.Write(b)
 	case "home": // icons from before 2.16 open this address

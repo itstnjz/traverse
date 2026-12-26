@@ -76,7 +76,7 @@ function App() {
   /** The time to each place: the one ping of this app, shown in the list, on the home screen, in the details and in the speed test. */
   const measure = async (servers) => {
     // A server counts as reachable if any of its direct ports opens.
-    const l = servers.filter((x) => !x.native).flatMap((x) => (x.doors ? x.doors.filter((d) => d.route === "tcp").slice(0, 3) : [x]).map((d) => ({ host: d.host, port: d.port, udp: !!d.udp, c: x.country || "??", city: x.city, more: !!x.doors })));
+    const l = servers.filter((x) => !x.native).flatMap((x) => (x.doors?.some((d) => d.route === "tcp") ? x.doors.filter((d) => d.route === "tcp").slice(0, 3) : [x]).map((d) => ({ host: d.host, port: d.port, udp: !!d.udp, c: x.country || "??", city: x.city, more: !!x.doors })));
     const r = await bridge.ping(l.map(({ host, port, udp }) => ({ host, port, udp }))), o = {}; l.forEach(({ c, city, udp, more }, i) => { const v = r[i]; for (const k of city ? [c, c + "/" + city] : [c]) if (v > 0) o[k] = o[k] > 0 ? Math.min(o[k], v) : v; else if (!udp && !more && !(k in o)) o[k] = -1; }); return o;
   };
   const test = useCallback(async (s = sub) => {

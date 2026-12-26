@@ -699,13 +699,22 @@ func (a *App) bulk(r *http.Request) (any, error) {
 			for _, u := range b.IDs {
 				a.sites.forget(u)
 			}
-			d.Users = slices.DeleteFunc(d.Users, func(u *User) bool { return slices.Contains(b.IDs, u.ID) })
+			d.Users = slices.DeleteFunc(d.Users, func(u *User) bool {
+				out := slices.Contains(b.IDs, u.ID)
+				if out {
+					d.retire(u, "gone")
+				}
+				return out
+			})
 			return nil
 		}
 		for _, u := range d.Users {
 			if slices.Contains(b.IDs, u.ID) && b.Action == "group" {
 				u.Groups, u.Inbounds = []int64{b.Group}, nil
 			} else if slices.Contains(b.IDs, u.ID) {
+				if b.Action == "new-link" {
+					d.retire(u, "new")
+				}
 				if err := act(u, b.Action, b.Days, b.Bytes); err != nil {
 					return err
 				}
@@ -936,6 +945,9 @@ func (a *App) prepare(i *Inbound) error {
 	if i.Kind == "wireguard" && i.Private == "" {
 		i.Private, i.Public = newWGKeys()
 	}
+	if i.Kind == "wireguard" {
+		a.wgHidden(i, srv)
+	}
 	if i.ServerKey == "" {
 		switch i.Kind {
 		case "ss2022":
@@ -1002,6 +1014,9 @@ func portInfo(i *Inbound) M {
 	}
 	if i.Kind == "flux" {
 		return M{"id": i.ID, "port": strings.ReplaceAll(portList(i.TCP), ",", ", ") + " TCP, " + strings.ReplaceAll(portList(i.UDP), ",", ", "), "net": "UDP", "name": i.Name}
+	}
+	if i.Kind == "wireguard" && len(i.UDP) > 0 {
+		return M{"id": i.ID, "port": fmt.Sprintf("%d, %d", i.Port, i.UDP[0]), "net": "UDP", "name": i.Name}
 	}
 	return M{"id": i.ID, "port": i.Port, "net": strings.Join(n, "/"), "name": i.Name}
 }

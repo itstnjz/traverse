@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """As root on Linux: a real panel and the original WireGuard with the files that a customer downloads. Usage: wg.py PANEL XRAY_FOLDER"""
-import base64, glob, http.cookiejar, json, os, re, shutil, ssl, subprocess, sys, tempfile, threading, time, urllib.parse, urllib.request
+import base64, glob, socket, http.cookiejar, json, os, re, shutil, ssl, subprocess, sys, tempfile, threading, time, urllib.parse, urllib.request
 panel, xray = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2]); W = tempfile.mkdtemp(); procs = []; bad = 0
 MAIN, PHONE, LOC, WEB, SITE = "203.0.113.1", "203.0.113.2", "203.0.113.3", "203.0.113.4", "45.77.12.7"
 def sh(c, check=True, t=60): r = subprocess.run(c, shell=True, text=True, capture_output=True, timeout=t); assert not check or r.returncode == 0, c + "\n" + r.stdout + r.stderr; return (r.stdout + r.stderr).strip()
@@ -87,7 +87,28 @@ try:
         open(W + "/l", "w").write(links); print("    ", [x[:40] for x in links.split("\n") if x.startswith("wireguard")])
         js = "import{parseLink,buildConfig}from'" + os.path.abspath("app/src/engine.js") + "';import fs from'fs';const s=fs.readFileSync(process.argv[1],'utf8').split('\\n').map(parseLink).filter(x=>x&&x.kind==='WireGuard');const c=buildConfig(s,{platform:'linux',ports:[17890,17891],geo:false,bypass:false,ads:false,probe:'http://" + SITE + "/'});c.log.loglevel='debug';console.log(JSON.stringify(c))"
         open(W + "/app.json", "w").write(sh(f'cd {W} && node --input-type=module -e "{js}" {W}/l')); shutil.copytree(xray, W + "/x"); spawn(["ip", "netns", "exec", "web", W + "/x/xray", "run", "-c", W + "/app.json"], "app.log"); time.sleep(4)
-        r = ns("web", f"curl -s -m 10 -x http://127.0.0.1:17890 http://{SITE}/", check=False); ok("the AcclineVPN app connects", r == MAIN, [r, sh(f"tail -25 {W}/app.log")])
+        app = lambda: ns("web", f"curl -s -m 10 -x http://127.0.0.1:17890 http://{SITE}/", check=False)
+        r = app(); ok("the AcclineVPN app connects", r == MAIN, [r, sh(f"tail -25 {W}/app.log")])
+        ok("its link has a hidden door", "hidden=" in links and "mask=" in links)
+        # A network that recognises WireGuard: every handshake and data packet of it is dropped on the way in.
+        for b in ("01", "02", "04"): sh(f"iptables -I INPUT -p udp -m string --algo bm --from 28 --to 32 --hex-string '|{b}000000|' -j DROP")
+        tunnel("wg0", conf); ok("the ordinary program is blocked there", curl("/", 5) == "", curl("/", 5))
+        def again(js2, log):
+            procs[-1].terminate(); time.sleep(2); open(W + "/app.json", "w").write(sh(f'cd {W} && node --input-type=module -e "{js2}" {W}/l')); spawn(["ip", "netns", "exec", "web", W + "/x/xray", "run", "-c", W + "/app.json"], log); time.sleep(5)
+        both = js.replace("import fs from'fs';", "import{doorsOf}from'" + os.path.abspath("app/src/flux.js") + "';import fs from'fs';").replace("buildConfig(s,", "buildConfig(doorsOf(s),"); again(both, "app2.log")
+        ok("the AcclineVPN app gets through by itself", until(lambda: app() == MAIN, 25), sh(f"tail -25 {W}/app2.log"))
+        n = ns("web", f"curl -s -m 60 -x http://127.0.0.1:17890 http://{SITE}/n30000000 | wc -c", check=False); ok("with a large download", n == "30000000", n)
+        again(both.replace("doorsOf(s)", "doorsOf(s).slice(1)"), "app3.log"); ok("and without the hidden door it would not", app() == "", app())
+        sh("iptables -F INPUT"); again(both.replace("doorsOf(s)", "doorsOf(s).slice(0,1)"), "app4.log"); ok("the hidden door works alone on an open network", until(lambda: app() == MAIN, 25), sh(f"tail -25 {W}/app4.log"))
+    # AmneziaWG, the original program, with its own file
+    if shutil.which("amneziawg-go"):
+        f = next(x for x in l if x["label"] == "AmneziaWG"); c = get(tok, f); g = lambda k: re.search(rf"^{k} = (.*)$", c, re.M)[1]; hx = lambda k: base64.b64decode(g(k)).hex()
+        ns("phone", "ip link del wg0", check=False); spawn(["ip", "netns", "exec", "phone", "amneziawg-go", "-f", "awg0"], "awg.log", {"LOG_LEVEL": "verbose"}); time.sleep(2)
+        keys = [f"private_key={hx('PrivateKey')}"] + [f"{k.lower()}={g(k)}" for k in ("Jc", "Jmin", "Jmax", "S1", "S2", "H1", "H2", "H3", "H4", "I1")] + [f"public_key={hx('PublicKey')}", f"endpoint={g('Endpoint')}", "persistent_keepalive_interval=25", "allowed_ip=0.0.0.0/0"]
+        s = socket.socket(socket.AF_UNIX); s.settimeout(5); s.connect("/var/run/amneziawg/awg0.sock"); s.send(("set=1\n" + "\n".join(keys) + "\n\n").encode()); r = s.recv(999).decode(); ok("AmneziaWG takes the file", "errno=0" in r, r)
+        cap = subprocess.Popen(["timeout", "8", "tcpdump", "-ni", "br9", "-c", "9", "-X", f"udp and src {PHONE}"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True); time.sleep(1)
+        ns("phone", f"ip addr add {g('Address').split(',')[0]} dev awg0"); ns("phone", "ip link set awg0 mtu 1280 up"); ns("phone", f"ip route replace {SITE}/32 dev awg0")
+        ok("AmneziaWG connects", until(lambda: curl("/", 5) == MAIN, 20), sh(f"tail -20 {W}/awg.log")); d = cap.communicate()[0]; print(re.sub(r"(?m)^\s+0x00[3-9a-f]0:.*\n|^\s+0x0[1-9a-f].*\n", "", d)[:2500]); ok("its first packet looks like a visit to a website", bool(re.search(r"length 1200", d.split("\n")[0] if d else "")), d[:300])
 except Exception as e:
     import traceback; traceback.print_exc(); bad += 1
 finally:

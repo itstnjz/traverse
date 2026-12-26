@@ -273,6 +273,7 @@ type Data struct {
 	Inbounds []*Inbound         `json:"inbounds"`
 	Groups   []*Group           `json:"groups"`
 	Servers  []*Server          `json:"servers"`
+	Retired  []*Retired         `json:"retired,omitempty"` // links that no longer work, see dead.go
 	Sessions map[string]int64   `json:"sessions"`
 	Tokens   []*APIToken        `json:"tokens"`
 	Events   []Event            `json:"events"`
@@ -494,6 +495,9 @@ func (s *Store) EditUser(id int64, f func(u *User) error) error {
 					return fmt.Errorf("a user named %q already exists", n.Name)
 				}
 			}
+			if n.Token != u.Token {
+				d.retire(u, "new")
+			}
 			*u = *n
 			return nil
 		}
@@ -504,6 +508,7 @@ func (s *Store) DeleteUser(id int64) error {
 	return s.edit(func(d *Data) error {
 		for i, u := range d.Users {
 			if u.ID == id {
+				d.retire(u, "gone")
 				d.Users = append(d.Users[:i:i], d.Users[i+1:]...)
 				return nil
 			}
