@@ -18,6 +18,7 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    packaging { jniLibs { useLegacyPackaging true } } // libside.so is a program, and Android runs only what it has unpacked
     signingConfigs {
         release {
             if (System.getenv("KEYSTORE")) {

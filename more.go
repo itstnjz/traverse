@@ -563,7 +563,7 @@ func (e Endpoint) moreLink() string {
 		}
 		return "wireguard://" + url.QueryEscape(k.priv) + "@" + hp + "?" + q.Encode() + tag
 	case "tuic":
-		return "tuic://" + name + ":" + pass + "@" + hp + "?" + url.Values{"congestion_control": {"bbr"}, "alpn": {"h3"}, "sni": {i.SNI}, "udp_relay_mode": {"native"}, "allow_insecure": {"1"}, "insecure": {"1"}}.Encode() + tag
+		return "tuic://" + name + ":" + pass + "@" + hp + "?" + url.Values{"congestion_control": {"bbr"}, "alpn": {"h3"}, "sni": {i.SNI}, "udp_relay_mode": {"native"}, "allow_insecure": {"1"}, "insecure": {"1"}, "pin": {certPin(i.Cert)}}.Encode() + tag
 	case "anytls":
 		return "anytls://" + pass + "@" + hp + "?" + url.Values{"security": {"tls"}, "sni": {i.SNI}, "fp": {e.FP}, "insecure": {"1"}, "allowInsecure": {"1"}, "hpkp": {certPin(i.Cert)}}.Encode() + tag
 	case "mieru":

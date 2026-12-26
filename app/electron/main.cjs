@@ -33,27 +33,39 @@ let turn = 0, line = Promise.resolve();
 const inTurn = (f) => { const n = ++turn, r = line.then(() => { if (n !== turn) throw new Error("replaced"); return f(() => n !== turn); }); line = r.catch(() => {}); return r; };
 const stop = () => { const r = line.then(halt); ++turn; line = r.catch(() => {}); return r; };
 
+let beside = null; // the small program for TUIC, AnyTLS and Mieru
+const endSide = () => { const s = beside; beside = null; if (s && s.exitCode === null) s.kill(); fs.rmSync(file("side.json"), { force: true }); };
+/** Starts it and waits until its doors are open. If it ends by itself later, the connection counts as lost. */
+async function startSide(list) {
+  endSide(); if (!list?.length) return;
+  fs.writeFileSync(file("side.json"), JSON.stringify(list), { mode: 0o600 }); let said = "";
+  const s = (beside = spawn(path.join(bin, "acclinevpn-side" + (process.platform === "win32" ? ".exe" : "")), [file("side.json")], { windowsHide: true, stdio: ["pipe", "pipe", "pipe"] }));
+  s.stdin.on("error", () => {}); s.stderr.on("data", (d) => (said = (said + d).slice(-600)));
+  await new Promise((ok, no) => { const t = setTimeout(() => no(new Error("The program for this protocol did not start")), 6000); s.once("error", (e) => { clearTimeout(t); no(e); }); s.stdout.once("data", () => { clearTimeout(t); ok(); }); s.once("exit", () => { clearTimeout(t); no(new Error(said.trim().split("\n").pop() || "The program for this protocol stopped")); if (beside === s) { beside = null; core?.kill?.(); } }); });
+}
 async function halt() {
   const c = core; core = null; clearInterval(watch);
   if (whole) { whole = false; await helper.call("stop").catch(() => {}); }
+  endSide();
   await proxy.restore(saved()).catch(() => {}); if (SLOW) await sleep(SLOW);
   if (c && c.exitCode === null) { c.kill(); await Promise.race([new Promise((r) => c.once("exit", r)), sleep(2500)]); }
   fs.rmSync(file("run.json"), { force: true });
 }
 /** The whole computer: Xray runs in the helper. A new configuration replaces the old one without lifting the kill switch. */
-async function startWhole(cfg, o, old) {
+async function startWhole(cfg, side, o, old) {
   if (core && !whole) await halt();
   if (!(await helper.ready())) { win?.webContents.send("t:native", "helper"); await helper.install(); } if (old()) throw new Error("replaced");
   clearInterval(watch); whole = true; const me = (core = { whole: true });
-  await helper.call("start", { config: cfg, kill: !!o.kill, dns: o.dnsIp });
+  await helper.call("start", { config: cfg, side, kill: !!o.kill, dns: o.dnsIp });
   for (let i = 0; ; i++) { if (core !== me || old()) throw new Error("stopped"); try { await vars(); break; } catch { await sleep(120); } if (i > 60) throw new Error((await helper.call("status")).error || "Xray did not start"); }
   since = Date.now();
   watch = setInterval(async () => { const s = await helper.call("status").catch(() => null); if (core === me && s && !s.running) { clearInterval(watch); core = null; whole = s.blocked; win?.webContents.send("t:state", { running: false, error: "core" }); } }, 2000);
 }
 async function start(cfg, title, o, old) {
   const at = (t) => cfg.inbounds.find((i) => i.tag === t)?.port || 0; ports = [at("local"), +cfg.metrics.listen.split(":")[1], at("race")];
-  if (o.whole) return startWhole(cfg, o, old);
+  const side = cfg.side || []; delete cfg.side; if (o.whole) return startWhole(cfg, side, o, old);
   await halt(); if (old()) throw new Error("replaced");
+  await startSide(side).catch((e) => console.error(e.message)); if (old()) { endSide(); throw new Error("replaced"); }
   fs.writeFileSync(file("run.json"), JSON.stringify(cfg), { mode: 0o600 });
   // Once the person has allowed AcclineVPN, macOS should not stop its own Xray as a separate download.
   if (process.platform === "darwin") try { require("node:child_process").execFileSync("/usr/bin/xattr", ["-dr", "com.apple.quarantine", bin], { stdio: "ignore" }); } catch {}
@@ -79,7 +91,7 @@ const api = {
   // While the whole computer is covered, only the helper can still see the real network.
   ping: async (l) => (whole && (await helper.call("ping", l).catch(() => null))) || Promise.all(l.slice(0, 500).map(probe)),
   // A chosen port that another program holds would stop every connection, so a free one is used then.
-  ports: async (fixed) => [fixed > 1023 && fixed < 65536 && ((core && ports[0] === fixed) || (await isFree(fixed))) ? fixed : await freePort(), await freePort(), await freePort()], race: (pass, users) => race(ports[2], pass, users), apps: () => require("./apps.cjs")(),
+  ports: async (fixed) => [fixed > 1023 && fixed < 65536 && ((core && ports[0] === fixed) || (await isFree(fixed))) ? fixed : await freePort(), await freePort(), await freePort(), ...(await Promise.all([...Array(8)].map(() => freePort())))], trips: (pass, users, host) => (/^[a-z0-9.-]+\.amazonaws\.com$/.test(host) ? race.trips(ports[2], pass, users, host) : []), race: (pass, users) => race(ports[2], pass, users), apps: () => require("./apps.cjs")(),
   /** Deletes the app with everything that it added to this computer. */
   async wipe() {
     if (!app.isPackaged) { globalThis.wiped = true; return; }

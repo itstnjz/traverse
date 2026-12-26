@@ -42,10 +42,10 @@ launchctl bootout system/$L 2>/dev/null || true
 launchctl bootout system/ac.accountor.traverse.helper 2>/dev/null || true
 rm -rf '/Library/Application Support/Traverse Helper' /Library/LaunchDaemons/ac.accountor.traverse.helper.plist
 rm -rf "$D"; mkdir -p "$D"
-cp ${["acclinevpn-helper", "xray", "geoip.dat", "geosite.dat"].map((f) => q(path.join(bin, f))).join(" ")} "$D/"
+cp ${["acclinevpn-helper", "acclinevpn-side", "xray", "geoip.dat", "geosite.dat"].map((f) => q(path.join(bin, f))).join(" ")} "$D/"
 cp ${q(file)} "$D/token"
 xattr -cr "$D" || true
-chown -R root:wheel "$D"; chmod 755 "$D" "$D/acclinevpn-helper" "$D/xray"; chmod 644 "$D/"*.dat; chmod 600 "$D/token"
+chown -R root:wheel "$D"; chmod 755 "$D" "$D/acclinevpn-helper" "$D/acclinevpn-side" "$D/xray"; chmod 644 "$D/"*.dat; chmod 600 "$D/token"
 cat > "$P" <<'X'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -63,11 +63,11 @@ launchctl bootstrap system "$P"
       fs.writeFileSync(ps, "\ufeff" + [
         `try{$ErrorActionPreference='Stop'`, `$D=Join-Path $env:ProgramFiles 'AcclineVPN Helper'; $T='AcclineVPN Helper'`,
         `Unregister-ScheduledTask -TaskName $T -Confirm:$false -ErrorAction SilentlyContinue`, `$O=Join-Path $env:ProgramFiles 'Traverse Helper'; Unregister-ScheduledTask -TaskName 'Traverse Helper' -Confirm:$false -ErrorAction SilentlyContinue`,
-        `Get-Process acclinevpn-helper,traverse-helper,xray -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$D\\*" -or $_.Path -like "$O\\*" } | Stop-Process -Force; Start-Sleep -Milliseconds 700; if(Test-Path $O){Remove-Item $O -Recurse -Force}`,
+        `Get-Process acclinevpn-helper,acclinevpn-side,traverse-helper,xray -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$D\\*" -or $_.Path -like "$O\\*" } | Stop-Process -Force; Start-Sleep -Milliseconds 700; if(Test-Path $O){Remove-Item $O -Recurse -Force}`,
         `if(Test-Path $D){Remove-Item $D -Recurse -Force}; New-Item -ItemType Directory $D | Out-Null`,
         // Only Windows itself and administrators may see or change anything in here.
         `icacls $D /inheritance:r /grant '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' | Out-Null`,
-        `foreach($f in 'acclinevpn-helper.exe','xray.exe','wintun.dll','geoip.dat','geosite.dat'){Copy-Item (Join-Path ${q(bin)} $f) $D}`, `Copy-Item ${q(file)} (Join-Path $D 'token')`,
+        `foreach($f in 'acclinevpn-helper.exe','acclinevpn-side.exe','xray.exe','wintun.dll','geoip.dat','geosite.dat'){Copy-Item (Join-Path ${q(bin)} $f) $D}`, `Copy-Item ${q(file)} (Join-Path $D 'token')`,
         `$a=New-ScheduledTaskAction -Execute (Join-Path $D 'acclinevpn-helper.exe'); $w=New-ScheduledTaskTrigger -AtStartup; $p=New-ScheduledTaskPrincipal -UserId 'S-1-5-18' -LogonType ServiceAccount -RunLevel Highest`,
         `$s=New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 99 -RestartInterval (New-TimeSpan -Minutes 1)`,
         `Register-ScheduledTask -TaskName $T -Action $a -Trigger $w -Principal $p -Settings $s -Force | Out-Null; Start-ScheduledTask -TaskName $T`, `}catch{$_.Exception.Message | Out-File ${q(log)}; exit 3}`,

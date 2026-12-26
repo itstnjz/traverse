@@ -6,10 +6,10 @@ import { I, Sheet } from "./ui.jsx";
 import { bridge } from "./bridge.js";
 import { elsewhere } from "./clip-more.jsx";
 import { PROTOCOLS, inPlace, citiesIn } from "./engine.js";
-const Shape = ({ c }) => (maps[c] ? <svg class="map" viewBox="-2 -2 104 104" aria-hidden="true"><path d={maps[c]} /></svg> : <I n="fast" c="map bolt" />);
+const Shape = ({ c }) => (maps[c] ? <svg class="map" viewBox="-2 -2 104 104" aria-hidden="true"><path d={maps[c]} /></svg> : <I n="bolt" c="map bolt" />);
 /** One scale for every ping in the app. */
 export const tone = (ms) => (ms < 0 ? "no" : ms < 110 ? "good" : ms < 220 ? "fair" : "slow");
-export const Flag = ({ c }) => (c === "auto" || c === "??" ? <span class="fl"><I n="fast" /></span> : <img class="fl" src={`flags/${c}.svg`} alt="" draggable={false} />);
+export const Flag = ({ c }) => (c === "auto" || c === "??" ? <span class="fl"><I n="bolt" /></span> : <img class="fl" src={`flags/${c}.svg`} alt="" draggable={false} />);
 const TINT = ["violet", "green", "yellow", "blue", "rose"];
 export const Card = ({ c, flag, i = 0, on, st, ms, pick, sub }) => <button class={"place " + TINT[i % 5] + (on ? " on" : "")} aria-pressed={on} onClick={pick}><span class="r"><Flag c={flag || c} />{on && (st === "on" || st === "connecting") ? <span class={"badge " + st}><i />{t(st === "on" ? "Connected" : "Connecting")}</span> : ms ? <span class={"badge " + tone(ms)}><i />{ms < 0 ? t("No answer") : <span class="ltr">{N(ms)} ms</span>}</span> : null}</span><Shape c={c} /><span class="w"><small>{sub || t("Location")}</small><b>{c === "auto" ? t("Fastest") : country(c)}</b></span></button>;
 

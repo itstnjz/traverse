@@ -43,6 +43,10 @@ function hysteria(address, port, auth, sni, pin, obfs) {
   return out;
 }
 
+/** TUIC, AnyTLS and Mieru run in a small program next to Xray (see ../side). Only an app that has it takes such links. */
+let beside = false; export const setSide = (v) => { beside = v; };
+const viaSide = (r, side, udp) => ({ ...r, udp, side: { host: r.host, port: r.port, user: "", secret: "", sni: "", pin: "", fp: "", ...side }, out: { protocol: "socks", settings: { servers: [{ address: "127.0.0.1", port: 0, users: [{ user: "a", pass: "" }] }] } } });
+
 /** Returns {name, kind, host, port, udp, country, out} or null when the link is not supported. */
 export function parseLink(link) {
   link = link.trim();
@@ -94,6 +98,14 @@ export function parseLink(link) {
         r.out = way(port);
         // The second door carries the same thing, made to look like noise: many networks drop WireGuard as soon as they recognise it.
         if (+q.hidden > 0 && q.mask) r.doors = [{ route: "udp", udp: true, host, port: +q.hidden, out: { ...way(+q.hidden), streamSettings: { finalmask: { udp: [{ type: "salamander", settings: { password: q.mask } }] } } } }, { route: "udp", udp: true, host, port, out: r.out }];
+      } else if (beside && scheme === "tuic") {
+        const [uuid, pass] = user.split(":").map(dec); if (!uuid || !pass) return null;
+        r = viaSide({ ...r, kind: "TUIC" }, { kind: "tuic", user: uuid, secret: pass, sni: q.sni || "", pin: q.pin || "" }, true);
+      } else if (beside && scheme === "anytls") {
+        r = viaSide({ ...r, kind: "AnyTLS" }, { kind: "anytls", secret: id, sni: q.sni || "", pin: q.hpkp || "", fp: q.fp || "" }, false);
+      } else if (beside && scheme === "mierus") {
+        const [login, pass] = user.split(":").map(dec); if (!login || !pass || !(+q.port > 0) || (q.protocol || "TCP") !== "TCP") return null;
+        r = viaSide({ ...r, port: +q.port, kind: "Mieru" }, { kind: "mieru", user: login, secret: pass }, false);
       } else return null;
     }
   } catch { return null; }
@@ -121,11 +133,13 @@ export function parseSubscription(text, headers = {}) {
 /** Identifies one server in a subscription, even as the traffic in its name changes. */
 export const skey = (s) => (s.country || "??") + "|" + s.kind + "|" + s.host + ":" + s.port;
 
+/** Tried only when they are chosen: the others start faster and are enough on most networks. */
+const ASKED = ["WireGuard", "TUIC", "AnyTLS", "Mieru"];
 /** Every protocol, in the order they are offered. `core` ones are shown even when a subscription lacks them. */
 export const PROTOCOLS = [
   { k: "Flux", d: "Finds an open route by itself. Best choice", core: 1 }, { k: "REALITY", d: "Fast, looks like a normal website", core: 1 }, { k: "Hysteria2", d: "For weak or mobile internet", core: 1 },
   { k: "XHTTP", d: "For networks that cut long connections" }, { k: "Shadowsocks", d: "Light and simple" }, { k: "VLESS", d: "Usually through Cloudflare" }, { k: "Trojan", d: "Usually through Cloudflare" }, { k: "VMess", d: "Usually through Cloudflare" },
-  { k: "WireGuard", d: "Fast and light, but easy to recognise" },
+  { k: "WireGuard", d: "Fast and light, but easy to recognise" }, { k: "TUIC", d: "Like Hysteria2, light on phones" }, { k: "AnyTLS", d: "Looks like ordinary secure websites" }, { k: "Mieru", d: "Has no pattern that filters could learn" },
   { k: "IKEv2", d: "This device's own VPN", core: 1, vpn: 1 }, { k: "OpenVPN UDP", d: "Opens in the OpenVPN app", core: 1, vpn: 1 }, { k: "OpenVPN TCP", d: "Opens in the OpenVPN app", core: 1, vpn: 1 },
 ];
 /** Servers of a place: "auto", a country ("DE"), a city in it ("DE/Berlin"), or one address in it ("DE|1.2.3.4"). */
@@ -135,7 +149,7 @@ export const countryIn = (at) => at.split(/[|/]/)[0];
 export const citiesIn = (l) => [...new Set(l.map((s) => s.city).filter(Boolean))];
 /** The servers to use for a place and a protocol. A protocol the place does not have counts as automatic. */
 export function choice(all, at, proto) {
-  const here = inPlace(all, at), plain = here.filter((s) => s.kind !== "WireGuard"), base = plain.length ? plain : here, l = proto === "WireGuard" ? here.filter((s) => s.kind === proto) : proto === "auto" ? [] : base.filter((s) => s.kind === proto);
+  const here = inPlace(all, at), plain = here.filter((s) => !ASKED.includes(s.kind)), base = plain.length ? plain : here, l = ASKED.includes(proto) ? here.filter((s) => s.kind === proto) : proto === "auto" ? [] : base.filter((s) => s.kind === proto);
   return l.length ? { list: l, proto } : { list: base, proto: "auto" };
 }
 /** Saved choices of versions before 2.5 named one server: "DE|IKEv2|1.2.3.4:500". */
@@ -160,7 +174,11 @@ export const DNS = {
 export const LOCAL_DNS = { isp: { n: "Your internet provider", ip: "localhost" }, shecan: { n: "Shecan", ip: "178.22.122.100" }, electro: { n: "Electro", ip: "78.157.42.100" }, radar: { n: "Radar", ip: "10.202.10.10" }, begzar: { n: "Begzar", ip: "185.55.226.26" } };
 export const DEFAULTS = { ads: false, bypass: true, route: "auto", dns: "cloudflare", dnsVia: "doh", dnsCustom: "", local: "isp", localCustom: "", ip: "v4", quic: false, fragment: false, mux: false, lan: false, port: 0, sysProxy: true, appsMode: "off", apps: [],
   // turbo: choose routes by measured speed and use several at once. whole: every program on a computer, not only those that follow the system proxy.
-  turbo: true, whole: false, kill: false, sitesVpn: [], sitesDirect: [], auto: false, login: false, again: true };
+  turbo: true, whole: false, kill: false, sitesVpn: [], sitesDirect: [], auto: false, login: false, again: true,
+  // game: "" or a region of GAMES. Then the way with the shortest measured round trip to that region is used, and nothing that adds delay.
+  game: "" };
+/** Where the servers of online games stand, and an address there that answers a tiny question at once: name, address. */
+export const GAMES = { eu: ["Europe", "dynamodb.eu-central-1.amazonaws.com"], me: ["Middle East", "dynamodb.me-central-1.amazonaws.com"], in: ["India", "dynamodb.ap-south-1.amazonaws.com"], as: ["East Asia", "dynamodb.ap-southeast-1.amazonaws.com"], us: ["North America", "dynamodb.us-east-1.amazonaws.com"] };
 const ipRe = /^(\d{1,3}\.){3}\d{1,3}$|^[0-9a-f:]+$/i;
 /** The address Xray uses for one name server, or "" if what was typed is not usable. */
 export function dnsAddress(o) {
@@ -195,13 +213,20 @@ export function buildConfig(servers, opts) {
   const o = { ...DEFAULTS, ...opts }, { platform, ports, backup = [], race, lanes } = o, ios = platform === "ios", geo = o.geo !== false && !ios, android = platform === "android", inApp = ios && o.free, desk = ["win32", "darwin", "linux"].includes(platform), whole = desk && !!o.whole, phone = android || (ios && !inApp), tun = phone || whole;
   // An iPhone gives a VPN about 50 MB of memory, so it goes without the large site lists and the local proxy.
   const out = servers.map((s, i) => ({ ...structuredClone(s.out), tag: "px-" + i })), spare = backup.map((s, i) => ({ ...structuredClone(s.out), tag: "bk-" + i }));
+  // Each server that Xray does not speak to itself gets a door on this device, behind which the small program stands.
+  const sides = [], word = () => Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
+  [...servers, ...backup].forEach((s, i) => {
+    if (!s.side) return; const x = i < out.length ? out[i] : spare[i - out.length], listen = ports[3 + sides.length], pass = word();
+    if (!listen) { x.protocol = "blackhole"; x.settings = {}; return; }
+    x.settings.servers[0].port = listen; x.settings.servers[0].users[0].pass = pass; sides.push({ listen, pass, ...s.side });
+  });
   const many = out.length > 1 || spare.length > 0, to = many ? { balancerTag: "best" } : { outboundTag: "px-0" }, extra = [];
   for (const x of [...out, ...spare]) {
     const ss = x.streamSettings;
     // Splitting the TLS greeting hides the site name from filters that read it. REALITY and QUIC do not need it.
-    if (o.fragment && ss?.security === "tls" && ss.network !== "hysteria") ss.sockopt = { ...ss.sockopt, dialerProxy: "frag" };
+    if (o.fragment && !o.game && ss?.security === "tls" && ss.network !== "hysteria") ss.sockopt = { ...ss.sockopt, dialerProxy: "frag" };
     // Several requests share one connection: fewer handshakes through Cloudflare. Vision cannot be shared.
-    if (o.mux && ["ws", "httpupgrade", "grpc"].includes(ss?.network) && ["vless", "vmess", "trojan"].includes(x.protocol)) x.mux = { enabled: true, concurrency: 8, xudpConcurrency: 16, xudpProxyUDP443: "reject" };
+    if (o.mux && !o.game && ["ws", "httpupgrade", "grpc"].includes(ss?.network) && ["vless", "vmess", "trojan"].includes(x.protocol)) x.mux = { enabled: true, concurrency: 8, xudpConcurrency: 16, xudpProxyUDP443: "reject" };
   }
   if (o.fragment) extra.push({ tag: "frag", protocol: "freedom", settings: { fragment: { packets: "tlshello", length: "100-200", interval: "10-20" } } });
   const sniffing = { enabled: true, destOverride: ["http", "tls", "quic"], routeOnly: true };
@@ -220,6 +245,7 @@ export function buildConfig(servers, opts) {
     inbounds.push({ tag: "race", listen: "127.0.0.1", port: race.port, protocol: "mixed", settings: { auth: "password", accounts: out.map((x) => ({ user: x.tag, pass: race.pass })), udp: false } });
     for (const x of out) rules.push({ type: "field", inboundTag: ["race"], user: [x.tag], outboundTag: x.tag });
   }
+  if (whole && sides.length) rules.push({ type: "field", inboundTag: ["tun"], process: ["acclinevpn-side"], outboundTag: "direct" }); // its own connections must not come back in
   if (tun) rules.push({ type: "field", inboundTag: ["tun"], port: "53", outboundTag: "dns-out" });
   if ((ios || whole) && o.ip !== "both") rules.push({ type: "field", ip: ["::/0"], outboundTag: "block" }); // or IPv6 would slip past the VPN
   const sites = (l) => (l || []).map(site).filter(Boolean).map((d) => "domain:" + d), sv = sites(o.sitesVpn), sd = sites(o.sitesDirect);
@@ -248,6 +274,7 @@ export function buildConfig(servers, opts) {
     // One probe even for a single server, because it also provides the ping on screen.
     observatory: { subjectSelector: ["px-", "bk-"], probeURL: o.probe || PROBE, probeInterval: backup.length ? "1m" : "15s", enableConcurrency: true },
   };
+  if (sides.length) c.side = sides; // taken out again before Xray sees it
   if (many) c.routing.balancers = [{ tag: "best", selector: ["px-"], strategy: { type: lanes ? "roundRobin" : "leastPing" }, fallbackTag: spare.length ? "bk-0" : "px-0" }];
   return c;
 }

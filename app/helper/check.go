@@ -11,7 +11,7 @@ import (
 var (
 	sections  = []string{"log", "stats", "policy", "metrics", "inbounds", "dns", "outbounds", "routing", "observatory"}
 	inKinds   = []string{"mixed", "tun"}
-	outKinds  = []string{"vless", "vmess", "trojan", "shadowsocks", "hysteria", "wireguard", "freedom", "blackhole", "dns"}
+	outKinds  = []string{"vless", "vmess", "trojan", "shadowsocks", "hysteria", "wireguard", "socks", "freedom", "blackhole", "dns"}
 	ruleKeys  = []string{"type", "domain", "ip", "port", "network", "inboundTag", "outboundTag", "balancerTag", "process", "user", "protocol"}
 	routeKeys = []string{"domainStrategy", "rules", "balancers"}
 	wgKeys    = []string{"secretKey", "address", "mtu", "noKernelTun", "peers"}
@@ -65,6 +65,18 @@ func check(raw json.RawMessage) error {
 			}
 		}
 	}
+	for _, x := range list(c["outbounds"]) { // only the doors of acclinevpn-side, on this computer
+		o, _ := x.(map[string]any)
+		if o["protocol"] != "socks" {
+			continue
+		}
+		s, _ := o["settings"].(map[string]any)
+		for _, v := range list(s["servers"]) {
+			if m, _ := v.(map[string]any); m["address"] != "127.0.0.1" {
+				return refused("socks")
+			}
+		}
+	}
 	r, _ := c["routing"].(map[string]any)
 	for k := range r {
 		if !slices.Contains(routeKeys, k) {
@@ -115,6 +127,29 @@ func walk(key string, v any) error {
 		}
 		if (key == "address" || key == "listen" || key == "dest" || key == "redirect") && (strings.HasPrefix(x, "/") || strings.HasPrefix(x, "@")) {
 			return refused(x)
+		}
+	}
+	return nil
+}
+
+// sideServer is what acclinevpn-side is told. Reading it into this and writing it out again leaves nothing else in it.
+type sideServer struct {
+	Listen int    `json:"listen"`
+	Pass   string `json:"pass"`
+	Kind   string `json:"kind"`
+	Host   string `json:"host"`
+	Port   int    `json:"port"`
+	User   string `json:"user"`
+	Secret string `json:"secret"`
+	SNI    string `json:"sni"`
+	Pin    string `json:"pin"`
+	FP     string `json:"fp"`
+}
+
+func checkSide(l []sideServer) error {
+	for _, s := range l {
+		if !slices.Contains([]string{"tuic", "anytls", "mieru"}, s.Kind) || s.Listen < 1024 || s.Listen > 65535 || s.Port < 1 || s.Port > 65535 || s.Pass == "" || s.Host == "" || strings.ContainsAny(s.Host, "/@ ") {
+			return refused("side " + s.Kind)
 		}
 	}
 	return nil

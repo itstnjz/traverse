@@ -20,4 +20,21 @@ function lane(port, user, pass, ms, cap) {
     const stop0 = setTimeout(() => { if (!first) end(); }, 2500);
   });
 }
+/** Round trips through one route to `host`, in milliseconds: the middle one, how much they vary, and how many never came back. */
+function trip(port, user, pass, host, n) {
+  return new Promise((done) => {
+    const s = net.connect(port, "127.0.0.1"), l = []; let open = false, sent = 0, t = 0, buf = "", lost = 0, over = false; s.setNoDelay(true);
+    const end = () => { if (over) return; over = true; clearTimeout(stop); s.destroy(); if (l.length < 3) return done(null); const o = [...l].sort((a, b) => a - b), ms = o[o.length >> 1]; done({ ms: Math.max(1, Math.round(ms)), jitter: Math.round(l.reduce((a, b) => a + Math.abs(b - ms), 0) / l.length), lost }); };
+    let stop = setTimeout(end, 5000); const next = () => { if (sent++ > n) return end(); clearTimeout(stop); stop = setTimeout(() => { lost++; end(); }, 1500); buf = ""; t = process.hrtime.bigint(); s.write(`GET /ping HTTP/1.1\r\nHost: ${host}\r\nConnection: keep-alive\r\n\r\n`); };
+    s.once("error", end); s.once("close", end);
+    s.write(`CONNECT ${host}:80 HTTP/1.1\r\nHost: ${host}:80\r\nProxy-Authorization: Basic ${Buffer.from(user + ":" + pass).toString("base64")}\r\n\r\n`);
+    s.on("data", (d) => {
+      buf += d.toString("latin1"); const i = buf.indexOf("\r\n\r\n"); if (i < 0) return;
+      if (!open) { if (!/^HTTP\/1\.[01] 200/.test(buf)) return end(); open = true; return next(); }
+      const len = +(/content-length: *(\d+)/i.exec(buf)?.[1] || 0); if (buf.length < i + 4 + len) return;
+      if (sent > 1) l.push(Number(process.hrtime.bigint() - t) / 1e6); if (/connection: *close/i.test(buf)) return end(); next(); // the first also opens the way to the host
+    });
+  });
+}
 module.exports = async (port, pass, users, { ms = 1100, cap = 8e6 } = {}) => { const out = []; for (const u of users) out.push(await lane(port, u, pass, ms, cap)); return out; };
+module.exports.trips = (port, pass, users, host, n = 8) => Promise.all(users.map((u) => trip(port, u, pass, host, n)));

@@ -314,14 +314,83 @@ public class VpnPlugin extends Plugin {
 
     @PluginMethod
     public void ports(PluginCall call) {
-        try (ServerSocket a = new ServerSocket(0, 1, InetAddress.getLoopbackAddress()); ServerSocket b = new ServerSocket(0, 1, InetAddress.getLoopbackAddress()); ServerSocket c = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
-            proxyPort = a.getLocalPort();
-            metricsPort = b.getLocalPort();
-            racePort = c.getLocalPort();
-            call.resolve(new JSObject().put("ports", new JSArray().put(proxyPort).put(metricsPort).put(racePort)));
+        List<ServerSocket> l = new ArrayList<>();
+        try { // the last eight are for the servers that Side takes
+            JSArray a = new JSArray();
+            for (int i = 0; i < 11; i++) { ServerSocket x = new ServerSocket(0, 1, InetAddress.getLoopbackAddress()); l.add(x); a.put(x.getLocalPort()); }
+            proxyPort = l.get(0).getLocalPort();
+            metricsPort = l.get(1).getLocalPort();
+            racePort = l.get(2).getLocalPort();
+            call.resolve(new JSObject().put("ports", a));
         } catch (Exception e) {
             call.reject(e.toString());
+        } finally {
+            for (ServerSocket x : l) try { x.close(); } catch (Exception ignored) { }
         }
+    }
+
+    /** Game mode: round trips through each route, all at once, to an address where game servers stand. */
+    @PluginMethod
+    public void trips(PluginCall call) {
+        pool.execute(() -> {
+            ExecutorService p = Executors.newCachedThreadPool();
+            try {
+                String host = call.getString("host", ""), pass = call.getString("pass", "");
+                if (!host.matches("[a-z0-9.-]+\\.amazonaws\\.com")) throw new IllegalArgumentException("host");
+                JSONArray users = new JSONArray(call.getString("users", "[]")), out = new JSONArray();
+                List<Future<JSONObject>> l = new ArrayList<>();
+                for (int i = 0; i < Math.min(users.length(), 16); i++) { String u = users.getString(i); l.add(p.submit(() -> trip(u, pass, host, 8))); }
+                for (Future<JSONObject> f : l) { JSONObject r = null; try { r = f.get(12, java.util.concurrent.TimeUnit.SECONDS); } catch (Exception ignored) { } out.put(r == null ? JSONObject.NULL : r); }
+                call.resolve(new JSObject().put("result", out.toString()));
+            } catch (Exception e) {
+                call.reject(e.toString());
+            } finally {
+                p.shutdownNow();
+            }
+        });
+    }
+
+    private static JSONObject trip(String user, String pass, String host, int n) throws Exception {
+        List<Double> l = new ArrayList<>();
+        int lost = 0;
+        try (Socket s = new Socket()) {
+            s.connect(new InetSocketAddress(InetAddress.getLoopbackAddress(), racePort), 1000);
+            s.setTcpNoDelay(true);
+            s.setSoTimeout(5000);
+            String auth = android.util.Base64.encodeToString((user + ":" + pass).getBytes("UTF-8"), android.util.Base64.NO_WRAP);
+            s.getOutputStream().write(("CONNECT " + host + ":80 HTTP/1.1\r\nHost: " + host + ":80\r\nProxy-Authorization: Basic " + auth + "\r\n\r\n").getBytes("UTF-8"));
+            InputStream in = new java.io.BufferedInputStream(s.getInputStream());
+            if (!head(in).matches("(?s)HTTP/1\\.[01] 200.*")) return null;
+            byte[] ask = ("GET /ping HTTP/1.1\r\nHost: " + host + "\r\nConnection: keep-alive\r\n\r\n").getBytes("UTF-8");
+            for (int i = 0; i <= n; i++) {
+                if (i == 1) s.setSoTimeout(1500);
+                long t = System.nanoTime();
+                s.getOutputStream().write(ask);
+                String h = head(in).toLowerCase(java.util.Locale.ROOT);
+                java.util.regex.Matcher m = java.util.regex.Pattern.compile("content-length: *(\\d+)").matcher(h);
+                for (int left = m.find() ? Math.min(65536, Integer.parseInt(m.group(1))) : 0; left > 0; left--) if (in.read() < 0) break;
+                if (i > 0) l.add((System.nanoTime() - t) / 1e6); // the first also opens the way to the host
+                if (h.contains("connection: close")) break;
+            }
+        } catch (java.net.SocketTimeoutException e) {
+            lost++;
+        } catch (java.io.IOException ignored) { }
+        if (l.size() < 3) return null;
+        List<Double> o = new ArrayList<>(l);
+        java.util.Collections.sort(o);
+        double mid = o.get(o.size() / 2), off = 0;
+        for (double x : l) off += Math.abs(x - mid);
+        return new JSONObject().put("ms", Math.max(1, Math.round(mid))).put("jitter", Math.round(off / l.size())).put("lost", lost);
+    }
+
+    private static String head(InputStream in) throws java.io.IOException {
+        StringBuilder b = new StringBuilder();
+        for (int c; b.length() < 8192; ) {
+            if ((c = in.read()) < 0) throw new java.io.EOFException();
+            b.append((char) c);
+            if (c == '\n' && b.length() > 3 && b.charAt(b.length() - 2) == '\r' && b.charAt(b.length() - 3) == '\n') break;
+        }
+        return b.toString();
     }
 
     /** Turbo: bytes per second through each route, measured one after the other with a short download. */

@@ -1,7 +1,7 @@
 name: Side program
 on:
   push: { branches: [style], paths: ["app/side/**", "app/scripts/side.sh", ".github/workflows/side.yml"] }
-permissions: { contents: read }
+permissions: { contents: write }
 jobs:
   build:
     runs-on: ubuntu-24.04
@@ -11,6 +11,8 @@ jobs:
       - uses: actions/setup-go@v5
         with: { go-version: "1.24", cache: false }
       - run: |
-          cd app; bash scripts/side.sh linux amd64 out/side-linux && for x in "windows amd64" "darwin arm64" "android arm64" "linux arm"; do set -- $x; bash scripts/side.sh $1 $2 out/side-$1-$2; done; gzip -9k out/*; ls -la out
-      - uses: actions/upload-artifact@v4
-        with: { name: side, path: app/out/side-linux }
+          cd app; for x in "linux amd64 linux" "windows amd64 win-x64.exe" "darwin arm64 mac-arm64" "darwin amd64 mac-x64" "android arm64 arm64-v8a.so" "linux arm armeabi-v7a.so"; do set -- $x; bash scripts/side.sh $1 $2 out/side-$3; done
+          (cat side/main.go scripts/side.sh | sha256sum | cut -c1-16) > out/source; cd out; sha256sum side-* > SHA256SUMS; cat SHA256SUMS
+          # The Mac apps are put together on another computer, which takes the program from this branch.
+          git init -q -b side-built; git add -A; git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -qm "Side program from ${GITHUB_SHA::7}"
+          git push -q --force "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY" side-built

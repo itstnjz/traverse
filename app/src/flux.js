@@ -40,6 +40,18 @@ export function doorsOf(servers, { edges = 0, rnd } = {}) {
   return l.filter((d) => { const k = keyOf(d); return !seen.has(k) && seen.add(k); });
 }
 
+/** For games: the nearest places first, and of each the ways that carry UDP as UDP before those that wrap it, never through a CDN. */
+export function gameDoors(servers, pings = {}, max = 16) {
+  const at = (d) => pings[d.country + "/" + d.city] ?? pings[d.country] ?? 0, per = new Map(), out = [], seen = new Set(), all = doorsOf(servers).filter((d) => d.route !== "cdn");
+  for (const d of all.sort((a, b) => (at(a) > 0 ? at(a) : 9e5) - (at(b) > 0 ? at(b) : 9e5) || (a.udp ? 0 : 1) - (b.udp ? 0 : 1))) {
+    const place = d.country + "/" + (d.city || "") + "/" + d.host, k = place + "/" + d.kind + "/" + d.route, n = per.get(place) || 0; if (seen.has(k) || n > 4) continue;
+    seen.add(k); per.set(place, n + 1); out.push(d); if (out.length === max) break;
+  }
+  return out;
+}
+/** Which measured way feels best in a game: a short round trip that also stays the same. */
+export const feel = (x) => (x && x.ms > 0 ? x.ms + x.jitter + x.lost * 60 : Infinity);
+
 /** Takes turns between servers and kinds of route, so one blocked server or protocol cannot fill a whole try. */
 export function mix(doors, max) {
   const q = new Map(), out = [];
@@ -53,7 +65,7 @@ export function mix(doors, max) {
  * Yields sets of doors to try. The first needs no testing: what worked here lately, then the usual ports.
  * Meanwhile the search runs, and later sets use what it found.
  */
-export async function* tries(servers, { ping, memory = {}, pings = {}, rnd, rounds = 3, wide: WIDE = 16 }) {
+export async function* tries(servers, { ping, memory = {}, pings = {}, rnd, rounds = 3, wide: WIDE = 16, first: ask = null }) {
   const near = [...servers].sort((a, b) => (pings[a.country] > 0 ? pings[a.country] : 9e5) - (pings[b.country] > 0 ? pings[b.country] : 9e5));
   const used = new Set(), take = (l) => { l.forEach((d) => used.add(keyOf(d))); return l; };
   const plain = doorsOf(near), known = plain.concat(remembered(near, memory)).filter((d) => memory[keyOf(d)]).sort((a, b) => memory[keyOf(b)] - memory[keyOf(a)]);
@@ -62,7 +74,7 @@ export async function* tries(servers, { ping, memory = {}, pings = {}, rnd, roun
     let ms = []; try { ms = await ping(tcp.map(({ host, port }) => ({ host, port, quick: true }))); } catch {}
     return [...tcp.map((d, i) => ({ d, ms: ms[i] || -1 })).filter((x) => x.ms > 0).sort((a, b) => a.ms - b.ms).map((x) => x.d), ...udp];
   };
-  const first = [...new Map([...known.slice(0, 6), ...mix(plain, WIDE)].map((d) => [keyOf(d), d])).values()].slice(0, WIDE);
+  const first = ask?.length ? ask : [...new Map([...known.slice(0, 6), ...mix(plain, WIDE)].map((d) => [keyOf(d), d])).values()].slice(0, WIDE);
   take(first); let next = search(24); next.catch(() => {});
   yield first;
   for (let i = 1; i < rounds; i++) {

@@ -36,6 +36,7 @@ type helper struct {
 
 	mu      sync.Mutex
 	cmd     *exec.Cmd
+	side    *exec.Cmd // for TUIC, AnyTLS and Mieru
 	done    chan struct{}
 	since   time.Time
 	lastErr string
@@ -97,11 +98,12 @@ func (h *helper) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "start":
 		var q struct {
 			Config json.RawMessage `json:"config"`
+			Side   []sideServer    `json:"side"`
 			Kill   bool            `json:"kill"`
 			DNS    string          `json:"dns"`
 		}
 		if err = json.Unmarshal(body, &q); err == nil {
-			err = h.start(q.Config, q.Kill, q.DNS)
+			err = h.start(q.Config, q.Side, q.Kill, q.DNS)
 		}
 	case "stop":
 		h.stop()
@@ -127,8 +129,11 @@ func (h *helper) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // start replaces whatever runs. With the kill switch on, the block is in place before the old connection ends, so
 // nothing slips out in between.
-func (h *helper) start(raw json.RawMessage, kill bool, dns string) error {
+func (h *helper) start(raw json.RawMessage, side []sideServer, kill bool, dns string) error {
 	if err := check(raw); err != nil {
+		return err
+	}
+	if err := checkSide(side); err != nil {
 		return err
 	}
 	if ip := net.ParseIP(dns); ip == nil || ip.IsLoopback() || ip.IsPrivate() {
@@ -150,6 +155,7 @@ func (h *helper) start(raw json.RawMessage, kill bool, dns string) error {
 	if err := os.WriteFile(conf, raw, 0o600); err != nil {
 		return err
 	}
+	sideErr := h.startSide(side) // the other servers of the same try go on without it
 	name := "xray"
 	if runtime.GOOS == "windows" {
 		name = "xray.exe"
@@ -186,6 +192,9 @@ func (h *helper) start(raw json.RawMessage, kill bool, dns string) error {
 	}
 	if h.cmd == c {
 		setDNS(h.dir, dns)
+		if sideErr != nil {
+			h.lastErr = sideErr.Error()
+		}
 	}
 	return nil
 }
@@ -193,6 +202,7 @@ func (h *helper) start(raw json.RawMessage, kill bool, dns string) error {
 func (h *helper) end() {
 	c, done := h.cmd, h.done
 	h.cmd = nil
+	h.endSide()
 	if c == nil {
 		return
 	}
@@ -215,6 +225,77 @@ func (h *helper) stop() {
 	h.unblock()
 	restoreDNS(h.dir)
 	os.Remove(filepath.Join(h.dir, "run.json"))
+}
+
+// startSide runs the small program that speaks what Xray does not, and waits until its doors are open.
+func (h *helper) startSide(l []sideServer) error {
+	h.endSide()
+	if len(l) == 0 {
+		return nil
+	}
+	conf := filepath.Join(h.dir, "side.json")
+	b, _ := json.Marshal(l)
+	if err := os.WriteFile(conf, b, 0o600); err != nil {
+		return err
+	}
+	name := "acclinevpn-side"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	said := &tail{}
+	c := exec.Command(filepath.Join(h.dir, name), conf)
+	c.Dir, c.Stderr = h.dir, said
+	quiet(c)
+	in, err := c.StdinPipe() // it ends when this closes, so it never outlives the helper
+	if err != nil {
+		return err
+	}
+	out, err := c.StdoutPipe()
+	if err != nil {
+		return err
+	}
+	if err := c.Start(); err != nil {
+		return err
+	}
+	up := make(chan bool, 1)
+	go func() {
+		n, _ := out.Read(make([]byte, 16))
+		up <- n > 0
+	}()
+	select {
+	case ok := <-up:
+		if !ok {
+			c.Wait()
+			return fmt.Errorf("%s", said.last())
+		}
+	case <-time.After(6 * time.Second):
+		c.Process.Kill()
+		c.Wait()
+		return fmt.Errorf("the program for this protocol did not start")
+	}
+	h.side = c
+	go func() {
+		c.Wait()
+		in.Close()
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		if h.side == c { // it ended by itself: without it the connection is dead
+			h.side = nil
+			if h.cmd != nil {
+				h.cmd.Process.Kill()
+			}
+		}
+	}()
+	return nil
+}
+
+func (h *helper) endSide() {
+	c := h.side
+	h.side = nil
+	if c != nil {
+		c.Process.Kill()
+	}
+	os.Remove(filepath.Join(h.dir, "side.json"))
 }
 
 // The kill switch is a pair of routes that lead nowhere. The VPN's own routes are more specific, so they win while it

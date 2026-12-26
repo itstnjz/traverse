@@ -210,9 +210,14 @@ public class TunnelService extends VpnService {
                 Libv2ray.initCoreEnv(getFilesDir().getAbsolutePath(), "");
                 ready = true;
             }
+            org.json.JSONObject conf = new org.json.JSONObject(config);
+            org.json.JSONArray side = conf.optJSONArray("side");
+            conf.remove("side");
+            String xray = side == null ? config : conf.toString();
+            try { Side.start(this, side); } catch (Exception e) { android.util.Log.w("AcclineVPN", "side: " + e.getMessage()); } // the other servers of the same try go on without it
             if (own) {
                 core = Libv2ray.newCoreController(events);
-                core.startLoop(config, 0);
+                core.startLoop(xray, 0);
                 running = true;
                 since = System.currentTimeMillis();
                 self = this;
@@ -237,7 +242,7 @@ public class TunnelService extends VpnService {
             tun = b.establish();
             if (tun == null) throw new IllegalStateException("The VPN permission was withdrawn");
             core = Libv2ray.newCoreController(events);
-            core.startLoop(config, tun.getFd());
+            core.startLoop(xray, tun.getFd());
             follow();
             running = true;
             since = System.currentTimeMillis();
@@ -269,6 +274,7 @@ public class TunnelService extends VpnService {
     }
 
     private void release() {
+        Side.stop();
         if (core != null) {
             try { core.stopLoop(); } catch (Exception ignored) { }
             core = null;

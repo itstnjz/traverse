@@ -1,8 +1,8 @@
 import { h, Fragment } from "preact";
 import { useState, useEffect } from "preact/hooks";
-import { t, N, lang } from "./i18n.js";
+import { t, N, lang, load, save } from "./i18n.js";
 import { I, Seg, Sheet } from "./ui.jsx";
-import { DNS, LOCAL_DNS, dnsAddress, parseLink, countryOf, site } from "./engine.js";
+import { GAMES, DNS, LOCAL_DNS, dnsAddress, parseLink, countryOf, site } from "./engine.js";
 import { bridge } from "./bridge.js";
 import { LIGHT, DARK, colors } from "./palettes.js";
 
@@ -15,7 +15,7 @@ const desktop = () => ["win32", "darwin", "linux"].includes(bridge.platform), ph
 export const ROUTES = () => [["auto", t("Fastest"), t("AcclineVPN chooses, and prefers direct REALITY")], ["tcp", t("Direct"), "VLESS + REALITY"], ["udp", "UDP", "Hysteria2"], ["cdn", t("Through a CDN"), t("Cloudflare or ArvanCloud. Slower, but hard to block")]];
 export const summary = {
   sites: (o) => { const a = o.sitesVpn.length, b = o.sitesDirect.length; return a + b ? t("{0} always through the VPN, {1} never", N(a), N(b)) : t("Choose sites that always or never use the VPN"); },
-  conn: (o) => bridge.clip ? [o.turbo && "Turbo", o.auto && t("Connects by itself"), o.ads && t("No ads"), o.quic && t("No QUIC")].filter(Boolean).join(", ") || t("Start, speed and ads") : [o.whole && t("Whole computer"), o.kill && o.whole && t("Kill switch"), o.turbo && bridge.race && "Turbo", ROUTES().find((r) => r[0] === o.route)?.[1], o.quic && t("No QUIC"), o.fragment && t("Split greeting"), o.mux && "Mux"].filter(Boolean).join(", "),
+  conn: (o) => bridge.clip ? [o.turbo && "Turbo", o.auto && t("Connects by itself"), o.ads && t("No ads"), o.quic && t("No QUIC")].filter(Boolean).join(", ") || t("Start, speed and ads") : [o.whole && t("Whole computer"), o.kill && o.whole && t("Kill switch"), o.game ? t("Game mode") : o.turbo && bridge.race && "Turbo", ROUTES().find((r) => r[0] === o.route)?.[1], o.quic && t("No QUIC"), o.fragment && t("Split greeting"), o.mux && "Mux"].filter(Boolean).join(", "),
   dns: (o) => bridge.clip ? (o.ads ? "AdGuard" : o.dns === "custom" ? o.dnsCustom || t("Custom") : DNS[o.dns]?.n) : (o.dns === "custom" ? o.dnsCustom || t("Custom") : DNS[o.dns]?.n) + " · " + { doh: "DoH", udp: "UDP", tcp: "TCP" }[o.dnsVia],
   apps: (o) => (o.appsMode === "off" || !o.apps.length ? t("Every app uses the VPN") : o.appsMode === "skip" ? t("{0} apps skip the VPN", N(o.apps.length)) : t("Only {0} apps use the VPN", N(o.apps.length))),
 };
@@ -29,6 +29,15 @@ function ClipConn({ open, close, o, set, direct }) {
     <p class="mute small hint">{t("The whole iPhone always uses the VPN. Choosing single apps or websites, a kill switch and a fake location need an app from the App Store.")}</p></Sheet>;
 }
 
+/** What the connection is best at: downloads, games, or neither. */
+export function ModeSheet({ open, close, o, set, play }) {
+  const m = o.game ? "game" : o.turbo ? "turbo" : "";
+  return <Sheet open={open} close={close} title={t("Mode")}>
+    <Radios list={[["turbo", "Turbo", t("The fastest downloads: the quickest route, and several connections at once")], ["game", t("Game mode"), t("The lowest ping: every route is measured, and the shortest one is used")], ["", t("Normal"), t("One steady route")]]} on={m} set={(v) => set(v === "game" ? { game: o.game || load("gameAt", "eu") } : { game: "", turbo: v === "turbo" })} />
+    {o.game && <Group title={t("Where is the game's server?")} hint={t("Choose the region you pick in the game. With Fastest as your location, AcclineVPN also compares your locations.")}><Radios list={Object.entries(GAMES).map(([k, [n]]) => [k, t(n)])} on={o.game} set={(v) => { save("gameAt", v); set({ game: v }); }} /></Group>}
+    {o.game && play && <div class="card gameres"><I n="game" /><span class="grow"><b><bdi>{N(play.ms)} ms</bdi></b><small>{play.was ? t("Measured to that region. The usual route has {0} ms.", N(play.was)) : t("Measured to that region. This is already your shortest route.")}</small></span></div>}</Sheet>;
+}
+
 /** Connection options. */
 export function ConnSheet({ open, close, o, set }) {
   const [login, setLogin] = useState(false), [helper, setHelper] = useState(false);
@@ -39,7 +48,7 @@ export function ConnSheet({ open, close, o, set }) {
       <Toggle v={o.whole} set={set("whole")} a={t("Protect the whole computer")} b={t("Every app and game, not only browsers")} />
       <Toggle v={o.whole && o.kill} set={(v) => { if (v) set("whole")(true); set("kill")(v); }} a={t("Kill switch")} b={t("If the VPN drops, the internet stays blocked until it is back")} />
       {helper && !o.whole && <button class="sw" onClick={() => bridge.helperRemove().then(() => setHelper(false))}><span class="grow"><span class="b">{t("Remove the background helper")}</span><br /><span class="mute small">{t("It is used only to protect the whole computer")}</span></span></button>}</div></Group>}
-    {bridge.race && <Group title={t("Speed")}><div class="card list"><Toggle v={o.turbo} set={set("turbo")} a="Turbo" b={t("Measures each route with a short download, takes the fastest and uses several connections at once. Uses up to 30 MB of data every few hours.")} /></div></Group>}
+    {bridge.race && !bridge.trips && <Group title={t("Speed")}><div class="card list"><Toggle v={o.turbo} set={set("turbo")} a="Turbo" b={t("Measures each route with a short download, takes the fastest and uses several connections at once. Uses up to 30 MB of data every few hours.")} /></div></Group>}
     <Group title={t("Start")}><div class="card list"><Toggle v={o.auto} set={set("auto")} a={t("Connect when AcclineVPN opens")} />{desktop() && bridge.login && <Toggle v={login} set={(v) => bridge.login(v).then(setLogin)} a={t("Open AcclineVPN when the computer starts")} />}</div></Group>
     <Group title={t("Preferred route")} hint={t("For Flux servers. If the chosen route is closed, AcclineVPN still uses another.")}><Radios list={ROUTES()} on={o.route} set={set("route")} /></Group>
     <Group title={t("Traffic")}><div class="card list"><Toggle v={o.bypass} set={set("bypass")} a={t("Open Iranian sites directly")} b={bridge.platform === "ios" ? t("Addresses that end in .ir") : t("Banks and local services keep working")} />{bridge.platform !== "ios" && <Toggle v={o.ads} set={set("ads")} a={t("Block ads and trackers")} b={t("Works in every app")} />}<Toggle v={o.quic} set={set("quic")} a={t("Use TCP instead of QUIC")} b={t("Often faster where UDP is slowed down")} /></div></Group>
