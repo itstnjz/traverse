@@ -37,6 +37,10 @@ jobs:
         env: { K: "${{ secrets.ANDROID_KEYSTORE }}", P: "${{ secrets.ANDROID_KEYSTORE_PASSWORD }}" }
       - run: node scripts/support.mjs; npm ci && npm test && (cd helper && go test ./...) && npm run build
         env: { ELECTRON_SKIP_BINARY_DOWNLOAD: 1 }
+      - uses: actions/setup-go@v5
+        with: { go-version: "1.24", cache: false }
+      # The small program for TUIC, AnyTLS and Mieru, under a name that Android unpacks
+      - run: bash scripts/side.sh android arm64 android/app/src/main/jniLibs/arm64-v8a/libside.so && bash scripts/side.sh linux arm android/app/src/main/jniLibs/armeabi-v7a/libside.so
       - name: Add Xray
         run: |
           bash scripts/xray.sh linux-64 bin/tmp
@@ -54,7 +58,7 @@ jobs:
           cd android && chmod +x gradlew
           for n in 1 2 3; do ./gradlew assembleRelease --no-daemon --console=plain && break; [ $n = 3 ] && exit 1; sleep $((n * 60)); done
       - run: |
-          cp android/app/build/outputs/apk/release/app-release.apk AcclineVPN.apk && ls -la AcclineVPN.apk && unzip -l AcclineVPN.apk | grep -E "libgojni|geo|index.html"
+          cp android/app/build/outputs/apk/release/app-release.apk AcclineVPN.apk && ls -la AcclineVPN.apk && unzip -l AcclineVPN.apk | grep -E "libgojni|libside|geo|index.html"
           bash scripts/before.sh AcclineVPN.patch; node scripts/patch.mjs AcclineVPN.apk AcclineVPN.patch "$(jq -r .version package.json)" before/AcclineVPN.patch
       - uses: actions/upload-artifact@v4
         with: { name: AcclineVPN-Android, path: "app/AcclineVPN.apk\napp/AcclineVPN.patch", if-no-files-found: error }

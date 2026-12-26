@@ -2,3 +2,4 @@ node_modules/
 out/
 /traverse
 traverse-linux-*
+/app/android/app/src/main/jniLibs/
