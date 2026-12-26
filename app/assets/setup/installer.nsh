@@ -277,6 +277,26 @@
   System::Call 'user32::SetWindowPos(p r4, p 0, i -4000, i -4000, i 1, i 1, i 0x14)'
 !macroend
 
+# An open app is ended without a question. Asked politely it would first put a downloaded update of its own in place, in the
+# middle of this one. What it leaves behind (the proxy setting) the next start or the clean-up puts right.
+!macro customCheckAppRunning
+  StrCpy $R1 0
+  ${do}
+    # not with its children (/T): an update is started by the app, so this installer could be one of them
+    nsExec::Exec `"$SYSDIR\taskkill.exe" /F /IM "${APP_EXECUTABLE_FILENAME}"`
+    Pop $R0
+    IntOp $R1 $R1 + 1
+    ${if} $R0 != 0
+    ${orIf} $R1 > 20
+      ${exitDo}
+    ${endif}
+    Sleep 300
+  ${loop}
+  # what it had running from its own folder
+  nsExec::Exec `"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -C "Get-CimInstance -ClassName Win32_Process | ? {$$_.Path -and $$_.Path.StartsWith('$INSTDIR\', 'CurrentCultureIgnoreCase')} | % { Stop-Process -Id $$_.ProcessId -Force }"`
+  Pop $R0
+!macroend
+
 # Deleting AcclineVPN takes everything with it: its VPN entries in Windows, their certificates, the proxy setting, the
 # background helper and all settings. An update, which also runs the old uninstaller, keeps them.
 !macro customUnInstall

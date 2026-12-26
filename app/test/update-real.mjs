@@ -22,6 +22,7 @@ const update = async (file, v, dir, api) => {
 const others = () => (win ? ps("Get-Process | Where-Object MainWindowTitle | ForEach-Object { $_.ProcessName + ': ' + $_.MainWindowTitle }").split("\n").filter((x) => x && !/AcclineVPN/.test(x.split(":")[0]) && !/^acclinevpn-apply/.test(x)) : []), known = new Set(others()), strange = new Set();
 const watch = () => { let on = true; const p = (async () => { while (on) { if (win) { const x = spawnAsync(); for (const w of await x) if (!known.has(w)) strange.add(w); } await wait(60); } })(); return async () => { on = false; await p; }; };
 const spawnAsync = () => new Promise((ok) => execFile("powershell", ["-NoProfile", "-Command", "Get-Process | Where-Object MainWindowTitle | ForEach-Object { $_.ProcessName + ': ' + $_.MainWindowTitle }"], { windowsHide: true }, (e, o) => ok(String(o || "").split(/\r?\n/).filter((x) => x && !/^(AcclineVPN|Traverse|acclinevpn-apply)/i.test(x)))));
+const shot = (n) => { const b = ps("Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $m=New-Object System.Drawing.Bitmap $b.Width,$b.Height; ([System.Drawing.Graphics]::FromImage($m)).CopyFromScreen(0,0,0,0,$m.Size); $s=New-Object IO.MemoryStream; $m.Save($s,[System.Drawing.Imaging.ImageFormat]::Jpeg); [Convert]::ToBase64String($s.ToArray())"); for (let i = 0; i < b.length; i += 800) console.log("IMG " + n + " " + b.slice(i, i + 800)); };
 const running = () => (win ? /AcclineVPN\.exe/.test(run("tasklist", ["/FI", "IMAGENAME eq AcclineVPN.exe"])) : spawnSync("pgrep", ["-f", "/Applications/AcclineVPN.app/Contents/MacOS"]).status === 0);
 await update(oldExe, "2.7.1", before, "traverse"); assert.ok(await until(running, 60)); console.log("ok   it opened again by itself, as AcclineVPN"); await wait(12000);
 if (win) {
@@ -40,4 +41,12 @@ console.log("ok   the old name is gone"); await stop();
 }
 await update(exe(name), "2.7.2", name, globalThis.api); assert.deepEqual([...new Set(asked)], [base + ".patch"]); assert.ok(await until(running, 60)); console.log("ok   only the changes were downloaded, and it opened again by itself");
 if (win) { const d = ps("(Get-ItemProperty HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\* | Where-Object DisplayName -match 'Traverse|Accline').DisplayName"); console.log("     " + d); assert.equal(d, "AcclineVPN 2.7.2"); } else run("codesign", ["--verify", "--deep", name]);
+if (win) { // The app is closed with an update waiting, and opened again at once by someone who does not know: it must not get in the way.
+  await stop(); now = "2.7.3"; asked = []; ready = list(); const e = await _electron.launch({ executablePath: exe(name), timeout: 60000 }), p = await e.firstWindow(); await p.waitForSelector(".slide");
+  await p.evaluate(([a, u]) => globalThis[a].update.check([u]), [globalThis.api, src]); assert.ok(await until(async () => (await p.evaluate((a) => globalThis[a].update.check(), globalThis.api))?.state === "ready", 120));
+  const seen = watch(); e.evaluate(({ app }) => app.quit()).catch(() => {}); await until(() => fs.existsSync(path.join(process.env.APPDATA, "Traverse/update/busy")) || fs.existsSync(path.join(process.env.APPDATA, "AcclineVPN/update/busy")), 30);
+  for (let i = 0; i < 3; i++) { ps(`Start-Process -FilePath '${exe(name)}'`); await wait(300); } shot("updating"); assert.ok(await until(() => version(name) === "2.7.3", 90), "still " + version(name)); await wait(5000); assert.ok(await until(running, 60)); await wait(6000); shot("back"); await seen(); assert.equal(strange.size, 0, [...strange].join(" | ")); console.log("ok   opened in the middle of an update: it waited, updated and opened itself");
+  const left = fs.readdirSync(name, { recursive: true }).filter((f) => /\.(old|new)$/.test(f)); console.log("     left behind:", left.join() || "nothing"); assert.ok(!left.length);
+  for (const d of ["Traverse", "AcclineVPN"]) try { console.log(fs.readFileSync(path.join(process.env.APPDATA, d, "update/log.txt"), "utf8").replace(/^/gm, "     ")); } catch {}
+}
 await stop(); process.exit(0);

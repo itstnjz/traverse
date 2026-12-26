@@ -14,6 +14,11 @@ ok "the app is installed" (Test-Path "$dir\AcclineVPN.exe"); Start-Sleep 9; ok "
 $keep = "$env:APPDATA\AcclineVPN"; ok "it has settings" (Test-Path $keep); Set-Content "$keep\mine.txt" 1
 # An update keeps the settings
 Start-Process $exe -ArgumentList "/S", "--updated" -Wait; Start-Sleep 5; ok "an update keeps the settings" (Test-Path "$keep\mine.txt"); ok "an update keeps the app" (Test-Path "$dir\AcclineVPN.exe")
+# Installing again while the app is open: nothing asks, and the app comes back
+Start-Process "$dir\AcclineVPN.exe"; Start-Sleep 8; $was = (Get-Process AcclineVPN | Sort-Object StartTime | Select-Object -First 1).Id
+Start-Process $exe; Start-Sleep 7; $r = rect; [M]::SetCursorPos([int]($r.a + 140), [int]($r.b + 350)) | Out-Null; Start-Sleep 1; [M]::mouse_event(2, 0, 0, 0, 0); [M]::mouse_event(4, 0, 0, 0, 0); Start-Sleep 4; pic again
+for ($i = 0; $i -lt 60 -and ((Get-Process AcclineVPN-win-x64 -ErrorAction SilentlyContinue) -or -not (Get-Process AcclineVPN -ErrorAction SilentlyContinue)); $i++) { Start-Sleep 1 }; Start-Sleep 5; pic again2
+ok "installed over an open app" ((Test-Path "$dir\AcclineVPN.exe") -and -not (Get-Process -Id $was -ErrorAction SilentlyContinue)); ok "and it opened again" ([bool](Get-Process AcclineVPN -ErrorAction SilentlyContinue)); ok "its settings are still there" (Test-Path "$keep\mine.txt")
 Add-VpnConnection -Name "AcclineVPN 45.77.12.7" -ServerAddress 45.77.12.7 -TunnelType Ikev2 -Force; Add-VpnConnection -Name "Office" -ServerAddress 10.0.0.1 -TunnelType Ikev2 -Force
 $own = (Get-FileHash "dist\win-unpacked\Uninstall AcclineVPN.exe").Hash; ok "the updater's uninstaller is the installed one" ($own -eq (Get-FileHash "$dir\Uninstall AcclineVPN.exe").Hash)
 Start-Process "$dir\Uninstall AcclineVPN.exe" -ArgumentList "/S" -Wait; for ($i = 0; $i -lt 60 -and (Test-Path "$dir\AcclineVPN.exe"); $i++) { Start-Sleep 1 }; Start-Sleep 4
