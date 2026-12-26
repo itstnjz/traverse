@@ -9,7 +9,7 @@ jobs:
   computer:
     strategy: { fail-fast: false, matrix: { include: [{ os: windows-latest, x: windows-64, go: windows, arch: amd64 }, { os: macos-26-intel, x: macos-64, go: darwin, arch: amd64 }] } }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -18,7 +18,9 @@ jobs:
         with: { go-version: "1.24", cache: false }
       - run: |
           cd app; bash scripts/xray.sh ${{ matrix.x }} bin/t; bash scripts/helper.sh ${{ matrix.go }} ${{ matrix.arch }} bin/t
-          TRAVERSE_SUDO=1 node test/whole.mjs bin/t
+          V=v1.19.36; mkdir -p m; if [ "$RUNNER_OS" = Windows ]; then curl -fsSL -o m/z.zip https://github.com/MetaCubeX/mihomo/releases/download/$V/mihomo-windows-amd64-compatible-$V.zip; (cd m; 7z x -y -bso0 z.zip; mv mihomo*.exe m.exe); M=m/m.exe; else curl -fsSL https://github.com/MetaCubeX/mihomo/releases/download/$V/mihomo-darwin-amd64-compatible-$V.gz | gunzip > m/m; M=m/m; fi
+          MSYS_NO_PATHCONV=1 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -subj /CN=a.com -days 9 -keyout m/key -out m/crt 2>/dev/null
+          MIHOMO=$M TRAVERSE_SUDO=1 node test/whole.mjs bin/t
   vpn:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
