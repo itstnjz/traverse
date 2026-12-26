@@ -1,0 +1,13 @@
+name: Hidden name in the Mac image
+on: { push: { branches: [mac-hidden] } }
+permissions: { contents: read }
+jobs:
+  look:
+    runs-on: macos-26-intel
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          hdiutil attach a.dmg -nobrowse -readonly -mountpoint /tmp/m; ls -laO /tmp/m; mount | grep /tmp/m
+          for f in Traverse.app AcclineVPN.app; do echo "$f"; xcrun GetFileInfo -P /tmp/m/$f; stat -f '%Sf %N' /tmp/m/$f; done
+          osascript -l JavaScript -e 'ObjC.import("Foundation"); const m=$.NSFileManager.defaultManager, l=m.contentsOfDirectoryAtURLIncludingPropertiesForKeysOptionsError($.NSURL.fileURLWithPath("/tmp/m"),$(),4,null); ObjC.deepUnwrap(l.valueForKey("lastPathComponent")).join(" | ")'
+          ditto /tmp/m/Traverse.app /tmp/out.app; ls -la /tmp/out.app /tmp/out.app/Contents
