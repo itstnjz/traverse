@@ -25,7 +25,7 @@ func all(d string) string {
 		if !i.IsDir() {
 			b, _ := os.ReadFile(p)
 			r, _ := filepath.Rel(d, p)
-			l = append(l, r+"="+string(b))
+			l = append(l, filepath.ToSlash(r)+"="+string(b))
 		}
 		return nil
 	})
