@@ -251,9 +251,11 @@
     System::Call 'user32::SetWindowLong(p r1, i -20, i r2)'
     System::Call 'user32::GetWindowLong(p r1, i -16)i.r2'
     IntOp $2 $2 & 0xFF7FFFFF
-    IntOp $2 $2 | 0x04000001
+    IntOp $2 $2 | 0x04000009
     System::Call 'user32::SetWindowLong(p r1, i -16, i r2)'
     SendMessage $1 0x409 0 0xF66F1D
+    # Unpacking does not say how far it is, so the bar only shows that something is going on
+    SendMessage $1 0x40A 1 25
     SendMessage $1 0x2001 0 0xF3E0CF
     ${dp} $5 $barX
     ${dp} $6 306

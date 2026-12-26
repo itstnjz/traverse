@@ -22,7 +22,7 @@ jobs:
           7z e -y -odist/win-unpacked dist/AcclineVPN-win-x64.exe "Uninstall AcclineVPN.exe" -r | tail -3; ls -la dist dist/win-unpacked
       - run: powershell -NoProfile -ExecutionPolicy Bypass -File test/setup-win.ps1
   mac:
-    strategy: { fail-fast: false, matrix: { os: [macos-15, macos-26] } }
+    strategy: { fail-fast: false, matrix: { os: [macos-latest, macos-15, macos-26, macos-15-intel, macos-26-intel] } }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 12
     defaults: { run: { working-directory: app, shell: bash } }

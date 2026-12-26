@@ -18,4 +18,5 @@ Add-VpnConnection -Name "AcclineVPN 45.77.12.7" -ServerAddress 45.77.12.7 -Tunne
 $own = (Get-FileHash "dist\win-unpacked\Uninstall AcclineVPN.exe").Hash; ok "the updater's uninstaller is the installed one" ($own -eq (Get-FileHash "$dir\Uninstall AcclineVPN.exe").Hash)
 Start-Process "$dir\Uninstall AcclineVPN.exe" -ArgumentList "/S" -Wait; for ($i = 0; $i -lt 60 -and (Test-Path "$dir\AcclineVPN.exe"); $i++) { Start-Sleep 1 }; Start-Sleep 4
 ok "the app is gone" (-not (Test-Path "$dir\AcclineVPN.exe")); ok "its settings are gone" (-not (Test-Path $keep)); ok "its VPN is gone" (-not (Get-VpnConnection -ErrorAction SilentlyContinue | Where-Object Name -like "AcclineVPN*")); ok "other VPNs stay" ([bool](Get-VpnConnection | Where-Object Name -eq "Office")); ok "no process is left" (-not (Get-Process AcclineVPN -ErrorAction SilentlyContinue))
+Set-Culture fa-IR; Start-Process $exe; Start-Sleep 7; pic persian; Stop-Process -Name AcclineVPN-win-x64 -Force
 exit $bad
