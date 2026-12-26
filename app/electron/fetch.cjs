@@ -5,10 +5,12 @@ const PIECE = 1 << 20, PART = 80 << 20, GITHUB = "https://raw.githubusercontent.
 const hash = (f) => new Promise((ok, no) => { const h = crypto.createHash("sha256"); fs.createReadStream(f, { highWaterMark: 1 << 20 }).on("data", (d) => h.update(d)).on("end", () => ok(h.digest("hex"))).on("error", no); });
 
 /** get(url, vpn, ms, options, lane) fetches. sources() lists {u, vpn}. say({p, paused}) reports. Throws GONE when no source has the file any more. */
-module.exports = async function fetchFile({ f, to, get, sources, say = () => {}, lanes = 6, stop = () => false, stall = 15000, rest = [1500, 3000, 6000, 10000] }) {
+module.exports = async function fetchFile({ f, to, get, sources: known, say = () => {}, lanes = 6, stop = () => false, stall = 15000, rest = [1500, 3000, 6000, 10000] }) {
   if (fs.existsSync(to) && fs.statSync(to).size === f.size && (await hash(to)) === f.sha256) return;
   const part = to + ".part", map = to + ".map", n = Math.ceil(f.size / PIECE);
   for (let round = 0; ; round++) {
+    // When the pieces did not fit together, a source had another file of that name: then only the first, which offered this release.
+    const sources = () => { const l = known(); return round ? l.filter((s) => s.u === l[0].u) : l; };
     let have = new Set(); try { if (fs.statSync(part).size === f.size) have = new Set(JSON.parse(fs.readFileSync(map, "utf8")).filter((i) => i >= 0 && i < n)); } catch {}
     const o = fs.openSync(part, have.size ? "r+" : "w+"); fs.ftruncateSync(o, f.size);
     const len = (i) => Math.min(PIECE, f.size - i * PIECE), todo = [], rate = new Map(), bad = new Map(); let got = [...have].reduce((a, i) => a + len(i), 0), flying = 0, kept = Date.now(), shown = -1, paused = false;
@@ -24,6 +26,7 @@ module.exports = async function fetchFile({ f, to, get, sources, say = () => {},
         const r = await get(s.u + name, s.vpn, 0, { headers: { Range: `bytes=${at}-${at + size - 1}`, "Accept-Encoding": "identity" }, signal: c.signal }, lane);
         const wrong = (m) => Object.assign(new Error(m), { gone: true }); if (r.status !== 206 && !(r.status === 200 && f.size === size && !many)) throw r.status < 500 && r.status !== 429 ? wrong("status " + r.status) : new Error("status " + r.status);
         const told = r.headers.get("content-length"); if (told && +told !== size) throw wrong("length");
+        const whole = +(/\/(\d+)$/.exec(r.headers.get("content-range") || "") || [])[1]; if (whole && whole !== (many ? Math.min(PART, f.size - Math.floor(from / PART) * PART) : f.size)) throw wrong("another release");
         const b = Buffer.alloc(size), rd = r.body.getReader();
         for (;;) { const x = await rd.read(); if (x.done) break; clearTimeout(timer); timer = setTimeout(() => c.abort(), stall); if (k + x.value.length > size) throw new Error("too long"); b.set(x.value, k); k += x.value.length; flying += x.value.length; tell(); if (stop()) throw new Error("stopped"); }
         if (k !== size) throw new Error("cut off"); fs.writeSync(o, b, 0, size, from); have.add(i); got += size; const v = size / Math.max(1, Date.now() - t0), was = rate.get(key(s)); rate.set(key(s), was ? was * 0.7 + v * 0.3 : v); bad.delete(key(s));

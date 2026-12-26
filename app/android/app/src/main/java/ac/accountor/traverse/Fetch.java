@@ -49,7 +49,7 @@ final class Fetch {
     private final ArrayDeque<Integer> todo = new ArrayDeque<>();
     private long got, flying, kept;
     private int shown = -1;
-    private boolean paused, over;
+    private boolean paused, over, one;
 
     Fetch(JSONObject f, File to, List<Source> sources, Open net, Say say, Go go) throws Exception {
         size = f.getLong("size"); name = f.getString("name"); sha = f.getString("sha256"); parts = f.getJSONArray("parts");
@@ -75,6 +75,7 @@ final class Fetch {
         if (to.length() == size && hash(to).equals(sha)) return true;
         for (int round = 0; ; round++) {
             have.clear(); todo.clear(); got = flying = 0; over = false;
+            one = round > 0; // the pieces did not fit together, so a source had another file of that name: now only the first, which offered this release
             if (part.length() == size && map.exists()) try (FileInputStream i = new FileInputStream(map)) {
                 byte[] b = new byte[(int) map.length()];
                 int n = 0;
@@ -99,6 +100,7 @@ final class Fetch {
         }
     }
 
+    private boolean mine(Source s) { return !one || s.url.equals(sources.get(0).url); }
     private int length(int i) { return (int) Math.min(PIECE, size - (long) i * PIECE); }
     private synchronized void tell() {
         int p = (int) Math.min(99, (got + flying) * 100 / size);
@@ -120,14 +122,14 @@ final class Fetch {
         long now = System.currentTimeMillis();
         Source best = null, fresh = null;
         int open = 0, k = 0;
-        for (Source s : sources) if (s.until < now) {
+        for (Source s : sources) if (s.until < now && mine(s)) {
             open++;
             if (s.rate < 0) { if (fresh == null || (++k) % 2 == lane % 2) fresh = s; }
             else if (best == null || s.rate > best.rate) best = s;
         }
         if (open == 0) return null;
         if (fresh != null && (best == null || lane % 2 == 1)) return fresh;
-        if (Math.random() < 0.06) for (Source s : sources) if (s.until < now && s != best) return s;
+        if (Math.random() < 0.06) for (Source s : sources) if (s.until < now && s != best && mine(s)) return s;
         return best != null ? best : fresh;
     }
 
@@ -139,7 +141,7 @@ final class Fetch {
                 if (todo.isEmpty() || over) return;
                 if (s == null) {
                     boolean all = true;
-                    for (Source x : sources) all &= x.gone > 2;
+                    for (Source x : sources) all &= x.gone > 2 || !mine(x);
                     if (all) { over = true; return; }
                     if (!paused) { paused = true; tell(); }
                 }
@@ -183,6 +185,9 @@ final class Fetch {
             if (code != 206 && !(code == 200 && size == n && !many)) { if (code < 500 && code != 429) throw new Gone("status " + code); throw new IOException("status " + code); }
             int told = c.getContentLength();
             if (told >= 0 && told != n) throw new Gone("length");
+            String range = c.getHeaderField("Content-Range");
+            int slash = range == null ? -1 : range.lastIndexOf('/');
+            if (slash > 0 && range.substring(slash + 1).matches("\\d+") && Long.parseLong(range.substring(slash + 1)) != (many ? Math.min(PART, size - from / PART * PART) : size)) throw new Gone("another release");
             try (InputStream in = c.getInputStream()) {
                 for (int r; k < n && (r = in.read(b, k, n - k)) > 0; ) {
                     k += r;

@@ -22,17 +22,17 @@ module.exports = ({ dir, version, exe, get, vpnOn, say, key, target = NAMES[proc
     fs.writeFileSync(conf, JSON.stringify(c));
     if ((work && !s.paused) || s.state === "installing") return view();
     if (!pem || !target) return view();
-    let best = version, got = null, less = null, notes = "", answered = false;
+    let best = version, got = null, less = null, notes = "", answered = false, home = "";
     for (const vpn of vpnOn() ? [false, true] : [false]) { if (answered) break; for (const u of c.sources || []) try {
       const r = await get(u + "latest.json", vpn, 15000); if (r.status !== 200) continue;
       const m = JSON.parse(await r.text()); if (!crypto.verify("sha256", Buffer.from(m.data, "utf8"), pem, Buffer.from(m.sig, "base64"))) continue;
       answered = true; const d = JSON.parse(m.data), f = d.files[target], p = d.files[target + "-patch"];
-      if (valid(f) && compare(f.version, best) > 0) { best = f.version; got = f; less = valid(p) && p.version === best && p.size < f.size * 0.6 ? p : null; notes = d.notes || ""; }
+      if (valid(f) && compare(f.version, best) > 0) { best = f.version; got = f; home = u; less = valid(p) && p.version === best && p.size < f.size * 0.6 ? p : null; notes = d.notes || ""; }
     } catch {} }
     if (work && (!answered || got?.sha256 === pick?.sha256)) return view();
     if (!answered) { if (["none", "error"].includes(s.state)) set({ state: "error", error: "The update server did not answer. Try again later." }); return view(); }
     if (!got) { pick = small = null; clean(); set({ state: "none", version: "" }); return view(); }
-    if (pick?.sha256 !== got.sha256) { pick = got; small = less; }
+    if (pick?.sha256 !== got.sha256) { pick = got; small = less; } if (home) c.sources = [home, ...c.sources.filter((u) => u !== home)]; // the first is asked again when the pieces do not fit together
     clean(pick, small); const have = here(pick) || (here(small) && fits());
     set({ state: have ? "ready" : "found", version: best, notes }); if (!have && c.auto !== false) download(); // carries on by itself
     return view();
