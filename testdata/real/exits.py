@@ -59,7 +59,7 @@ try:
     systemd = os.path.isdir("/run/systemd/system")
     P, L = W + "/panel", W + "/loc"
     o = sh(f"{panel} init -data {P} -port 24443 -addr {MAIN}"); pw = re.search(r"Password\s+(\S+)", o)[1]; base = re.search(r"https://\S+", o)[0].rstrip("/")
-    join = re.search(r"traverse1-\S+", ns("loc", f"{panel} init-location -data {L} -port 24444 -addr {LOC}"))[0]
+    join = re.search(r"acclinevpn1-\S+", ns("loc", f"{panel} init-location -data {L} -port 24444 -addr {LOC}"))[0]
     hosts = open("/etc/hosts").read(); "www.asus.com" in hosts or open("/etc/hosts", "a").write(f"{SITE} www.asus.com www.gstatic.com # traverse-test\n")
     spawn([panel, "serve", "-data", P, "-bin", xray], "panel.log"); spawn(["ip", "netns", "exec", "loc", panel, "agent", "-data", L, "-bin", xray], "loc.log")
     assert until(lambda: call("GET", base + "/", raw=True)), "the panel did not start"
