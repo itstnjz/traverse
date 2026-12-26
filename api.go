@@ -813,7 +813,7 @@ func (a *App) prepare(i *Inbound) error {
 			old := !r.seen.IsZero() && !atLeast(r.last.App, 2, 18)
 			r.smu.RUnlock()
 			if old {
-				return bad("update AcclineVPN on %s first: run \"sudo traverse update\" there", srv.Name)
+				return bad("update AcclineVPN on %s first: run \"sudo acclinevpn update\" there", srv.Name)
 			}
 		}
 	}
@@ -824,7 +824,7 @@ func (a *App) prepare(i *Inbound) error {
 				old := !r.seen.IsZero() && r.last.App == ""
 				r.smu.RUnlock()
 				if old {
-					return bad("update AcclineVPN on %s first: run \"sudo traverse update\" there", srv.Name)
+					return bad("update AcclineVPN on %s first: run \"sudo acclinevpn update\" there", srv.Name)
 				}
 			}
 		}

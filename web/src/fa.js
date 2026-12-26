@@ -15,7 +15,7 @@ export default {
   "Search sites": "جستجوی سایت",
   "Open user": "باز کردن کاربر",
   "Show everyone": "نمایش همه",
-  "Update these locations to count their sites too: {0}. Run this on each: sudo traverse update": "برای اینکه سایت‌های این لوکیشن‌ها هم حساب شود، به‌روزشان کنید: {0}. روی هر کدام این را اجرا کنید: sudo acclinevpn update",
+  "Update these locations to count their sites too: {0}. Run this on each: sudo acclinevpn update": "برای اینکه سایت‌های این لوکیشن‌ها هم حساب شود، به‌روزشان کنید: {0}. روی هر کدام این را اجرا کنید: sudo acclinevpn update",
   "What is counted": "چه چیزهایی حساب می‌شود",
   "Everyone together": "همه با هم",
   "Shows which sites take the most traffic. Xray does not note who opened them.": "نشان می‌دهد کدام سایت‌ها بیشترین مصرف را دارند. Xray ثبت نمی‌کند چه کسی بازشان کرده.",

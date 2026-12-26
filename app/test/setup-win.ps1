@@ -4,7 +4,7 @@ Add-Type 'using System; using System.Runtime.InteropServices; public class M { [
 [M]::SetProcessDPIAware() | Out-Null; $bad = 0
 function ok($t, $v) { if ($v) { "ok    $t" } else { "FAIL  $t"; $script:bad = 1 } }
 function pic($n) { $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $m = New-Object System.Drawing.Bitmap $b.Width, $b.Height; $g = [System.Drawing.Graphics]::FromImage($m); $g.CopyFromScreen(0, 0, 0, 0, $m.Size); $s = New-Object IO.MemoryStream; $m.Save($s, [System.Drawing.Imaging.ImageFormat]::Jpeg); $t = [Convert]::ToBase64String($s.ToArray()); for ($i = 0; $i -lt $t.Length; $i += 800) { "IMG $n " + $t.Substring($i, [Math]::Min(800, $t.Length - $i)) } }
-function rect { $r = New-Object M+R; $h = [M]::FindWindow("#32770", "AcclineVPN"); [M]::GetWindowRect($h, [ref]$r) | Out-Null; $r }
+function rect { $r = New-Object M+R; $h = (Get-Process AcclineVPN-win-x64 | Where-Object MainWindowHandle -ne 0 | Select-Object -First 1).MainWindowHandle; [M]::GetWindowRect($h, [ref]$r) | Out-Null; $r }
 $exe = (Get-ChildItem dist\AcclineVPN-win-x64.exe).FullName; $dir = "$env:LOCALAPPDATA\Programs\acclinevpn"
 Start-Process $exe; Start-Sleep 8; $r = rect; "window $($r.a),$($r.b) $($r.c - $r.a) x $($r.d - $r.b)"; ok "the installer's window is open" ($r.c -gt $r.a)
 [M]::SetCursorPos(5, 5) | Out-Null; pic start

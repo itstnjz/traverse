@@ -15,6 +15,8 @@ const fail = (m, code) => Object.assign(new Error(m), { code });
 
 const profileId = (s) => "ac.accountor.traverse.vpn." + crypto.createHash("sha256").update([s.host, s.login, s.pass, s.ca].join("|")).digest("hex").slice(0, 16);
 /** The name that macOS shows in its list of VPNs. */
+/** Notes a certificate of ours, so that deleting the app can take it back. */
+const learn = (dir, s) => { const f = path.join(dir, "ikev2-certs.json"); let ids = []; try { ids = JSON.parse(fs.readFileSync(f, "utf8")); } catch {} try { fs.writeFileSync(f, JSON.stringify([...new Set([...ids, thumb(der(s))])])); } catch {} };
 const macName = (s, app = "AcclineVPN") => app + (app === "Traverse" ? " VPN " : " ") + String(s.host).replace(/[^A-Za-z0-9.:-]/g, "");
 /** One profile with every IKEv2 server of the subscription, so macOS asks the person once and not for each location. */
 function mobileconfig(list) {
@@ -35,8 +37,7 @@ const win = {
   async ready(name) { return (await run("powershell", ["-NoProfile", "-Command", `if (Get-VpnConnection -AllUserConnection -Name '${name}' -ErrorAction SilentlyContinue) { 'yes' }`])).out.includes("yes"); },
   async setup(s, name, dir) {
     const ps = path.join(dir, "ikev2-setup.ps1"), cer = path.join(dir, "traverse-ca.cer");
-    fs.writeFileSync(cer, der(s)); const f = path.join(dir, "ikev2-certs.json"); let ids = []; try { ids = JSON.parse(fs.readFileSync(f, "utf8")); } catch {} // so that deleting the app can take them back
-    fs.writeFileSync(f, JSON.stringify([...new Set([...ids, thumb(der(s))])]));
+    fs.writeFileSync(cer, der(s)); learn(dir, s);
     fs.writeFileSync(ps, [
       `Import-Certificate -FilePath '${cer}' -CertStoreLocation Cert:\\LocalMachine\\Root | Out-Null`,
       `Remove-VpnConnection -AllUserConnection -Name '${name}' -Force -ErrorAction SilentlyContinue`,
@@ -151,7 +152,7 @@ module.exports = (dir, bin, notify, platform = process.platform) => {
         }
         cur = name; host = s.host; ms = asked = 0; return;
       }
-      if (!(await sys.ready(name))) { const old = nameOf(s, "Traverse"); if (await sys.ready(old)) name = old; else await sys.setup(s, name, dir, () => notify("approve")); }
+      learn(dir, s); if (!(await sys.ready(name))) { const old = nameOf(s, "Traverse"); if (await sys.ready(old)) name = old; else await sys.setup(s, name, dir, () => notify("approve")); }
       if (!(await sys.stop())) throw fail("Windows did not end the earlier VPN. Switch it off in Windows Settings, under Network & internet, VPN."); if (!live()) throw fail("stopped");
       await sys.start(s, name, dir); if (!live()) { await sys.stop(); throw fail("stopped"); } cur = name; host = s.host; ms = asked = 0;
     },

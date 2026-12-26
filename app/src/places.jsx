@@ -41,7 +41,7 @@ function List({ gs, sel, cur, here, st, pings, choose, sheet, first }) {
 }
 export function Places({ cls, test, busy, ...p }) {
   const n = p.gs.reduce((x, g) => x + citiesIn(g.list).length, 0);
-  return <div class={cls}><header class="top"><div><h1>{t("Locations")}</h1><p class="sub">{p.gs.length === 1 ? t("1 country") : t("{0} countries", N(p.gs.length))}{n > p.gs.length ? ", " + t("{0} cities", N(n)) : ""}</p></div><button class={"ib" + (busy ? " busy" : "")} aria-label={t("Test pings")} onClick={test}><I n="refresh" /></button></header><List {...p} /></div>;
+  return <div class={cls}><header class="top"><div><h1>{t("Locations")}</h1><p class="sub">{p.gs.length === 1 ? t("1 country") : t("{0} countries", N(p.gs.length))}{n > p.gs.length ? (lang === "fa" ? "، " : ", ") + t("{0} cities", N(n)) : ""}</p></div><button class={"ib" + (busy ? " busy" : "")} aria-label={t("Test pings")} onClick={test}><I n="refresh" /></button></header><List {...p} /></div>;
 }
 /** The same cards over the home screen. The chosen country comes first. */
 export function PlaceSheet({ open, close, first, choose, ...p }) {

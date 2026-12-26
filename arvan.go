@@ -178,7 +178,7 @@ func (a *App) saveArvan(r *http.Request) (any, error) {
 		old := !x.seen.IsZero() && !atLeast(x.last.App, 2, 18)
 		x.smu.RUnlock()
 		if old {
-			return nil, bad("update AcclineVPN on %s first: run \"sudo traverse update\" there", v.Name)
+			return nil, bad("update AcclineVPN on %s first: run \"sudo acclinevpn update\" there", v.Name)
 		}
 	}
 	if key == "" && host != "" {
