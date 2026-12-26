@@ -1,4 +1,4 @@
-import NAMES from "./names.json";
+import NAMES from "./names.js";
 import { cityName } from "./cities.js";
 export const city = (n) => cityName(n, lang);
 const fa = {

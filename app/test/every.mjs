@@ -26,7 +26,10 @@ try {
   for (const s of sub.servers) {
     const doors = doorsOf([s]).filter((d) => d.route !== "cdn").slice(0, 4), c = await start(doors), l = c.ports[0]; let a; for (let i = 0; i < 5 && (a = await get(l)).t !== "hello"; i++) await wait(500);
     const big = await get(l, "/n20000000"), small = await udp(l, 100), full = await udp(l, 1100), t = (await race.trips(c.ports[2], "secret", ["px-0"], A, 8))[0];
-    ok(s.name.replace(/.*\| ?/, "") + " " + s.kind, a.t === "hello" && big.n === 20000000 && small && full && t?.ms > 0, JSON.stringify({ web: a.t, big: big.n, small, full, t }) + "\n" + c.log()); c.end(); await wait(150);
+    ok(s.name.replace(/.*\| ?/, "") + " " + s.kind, a.t === "hello" && big.n === 20000000 && small && full && t?.ms > 0, JSON.stringify({ web: a.t, big: big.n, small, full, t }) + "\n" + c.log()); 
+    if (process.env.NET) { // a site by its name, on the real internet: this is what the app's own check asks for
+      const by = await new Promise((r) => { const q = http.request({ host: "127.0.0.1", port: l, path: "http://www.gstatic.com/generate_204", headers: { host: "www.gstatic.com" }, timeout: 9000 }, (a) => { a.resume(); r(a.statusCode); }); q.on("error", (e) => r(e.message)); q.on("timeout", () => q.destroy(new Error("timeout"))); q.end(); }); ok("   by name " + s.kind, by === 204, by + c.log()); }
+    c.end(); await wait(150);
   }
   // Game mode: many ways at once, the shortest found by measuring
   const doors = gameDoors(sub.servers), c = await start(doors, { game: "eu" }), rr = await race.trips(c.ports[2], "secret", doors.map((_, i) => "px-" + i), A); console.log("    ", doors.map((d, i) => `${d.kind} ${rr[i] ? rr[i].ms + "±" + rr[i].jitter : "-"}`).join(", "));

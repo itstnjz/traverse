@@ -89,4 +89,4 @@ jobs:
           sh web/build.sh > /dev/null; CGO_ENABLED=0 go build -o /tmp/panel .
           curl -fsSL https://github.com/MetaCubeX/mihomo/releases/download/v1.19.36/mihomo-linux-amd64-compatible-v1.19.36.gz | gunzip > /tmp/mihomo
           cd app; bash scripts/xray.sh linux-64 /tmp/x > /dev/null; mv /tmp/mihomo /tmp/x/; chmod +x /tmp/x/mihomo; bash scripts/side.sh linux amd64 /tmp/side; npm ci > /dev/null 2>&1
-          sudo ip addr add 45.77.12.7/32 dev lo; sudo env "PATH=$PATH" node test/every.mjs /tmp/panel /tmp/x /tmp/side
+          sudo ip addr add 45.77.12.7/32 dev lo; sudo env NET=1 "PATH=$PATH" node test/every.mjs /tmp/panel /tmp/x /tmp/side
