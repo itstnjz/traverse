@@ -270,7 +270,7 @@ export function buildConfig(servers, opts) {
   const asked = /^https:\/\/([^\s/:]+)/.exec(remote)?.[1]; if (asked && !ipRe.test(asked)) dns.servers.push({ address: DNS.cloudflare.doh, domains: ["full:" + asked], skipFallback: true });
   if (o.bypass) dns.servers.push({ address: local, domains: irDomains, skipFallback: true });
   const c = {
-    log: { loglevel: "warning", access: "none" }, stats: {}, policy: { system: { statsOutboundUplink: true, statsOutboundDownlink: true } },
+    log: { loglevel: globalThis.__log || "warning", access: "none" }, stats: {}, policy: { system: { statsOutboundUplink: true, statsOutboundDownlink: true } },
     metrics: { tag: "metrics", listen: "127.0.0.1:" + ports[1] }, inbounds, dns,
     outbounds: [...out, ...spare, { tag: "direct", protocol: "freedom", settings: { domainStrategy: o.ip === "v4" ? "UseIPv4" : o.ip === "prefer4" ? "UseIPv4v6" : "AsIs" } }, { tag: "block", protocol: "blackhole" }, ...extra, ...(tun ? [{ tag: "dns-out", protocol: "dns", settings: { nonIPQuery: "skip" } }] : [])],
     routing: { domainStrategy: "AsIs", rules },

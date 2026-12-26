@@ -29,7 +29,7 @@ jobs:
     needs: app
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    strategy: { fail-fast: false, matrix: { api: [29, 33, 36] } }
+    strategy: { fail-fast: false, matrix: { include: [{ api: 29, target: google_apis, gpu: swiftshader_indirect }, { api: 31, target: google_apis, gpu: swiftshader_indirect }, { api: 33, target: default, gpu: swiftshader_indirect }, { api: 34, target: default, gpu: guest }, { api: 35, target: google_apis, gpu: "off" }] } }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -55,9 +55,9 @@ jobs:
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: ${{ matrix.api }}
-          target: google_apis
+          target: ${{ matrix.target }}
           arch: x86_64
           cores: 4
           ram-size: 4096M
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -feature -WiFiPacketStream
+          emulator-options: -no-window -gpu ${{ matrix.gpu }} -noaudio -no-boot-anim -camera-back none
           script: bash app/test/android-traffic.sh
