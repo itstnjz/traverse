@@ -5,7 +5,7 @@ const PIECE = 1 << 20, PART = 80 << 20, GITHUB = "https://raw.githubusercontent.
 const hash = (f) => new Promise((ok, no) => { const h = crypto.createHash("sha256"); fs.createReadStream(f, { highWaterMark: 1 << 20 }).on("data", (d) => h.update(d)).on("end", () => ok(h.digest("hex"))).on("error", no); });
 
 /** get(url, vpn, ms, options, lane) fetches. sources() lists {u, vpn}. say({p, paused}) reports. Throws GONE when no source has the file any more. */
-module.exports = async function fetchFile({ f, to, get, sources: known, say = () => {}, lanes = 6, stop = () => false, stall = 15000, rest = [1500, 3000, 6000, 10000] }) {
+module.exports = async function fetchFile({ f, to, get, sources: known, say = () => {}, lanes = 6, stop = () => false, stall = 15000, fault = () => {}, rest = [1500, 3000, 6000, 10000] }) {
   if (fs.existsSync(to) && fs.statSync(to).size === f.size && (await hash(to)) === f.sha256) return;
   const part = to + ".part", map = to + ".map", n = Math.ceil(f.size / PIECE);
   for (let round = 0; ; round++) {
@@ -40,7 +40,7 @@ module.exports = async function fetchFile({ f, to, get, sources: known, say = ()
           if (!paused) { paused = true; tell(); } await sleep(400 + lane * 30); continue; }
         const i = todo.shift();
         try { await piece(i, s, lane); dry = 0; if (paused) { paused = false; tell(); } if (Date.now() - kept > 1500) keep(); }
-        catch (e) { todo.unshift(i); const b = bad.get(key(s)) || { n: 0, gone: 0 }; b.n++; if (e.gone) b.gone++; dry++; b.until = Date.now() + (e.gone ? Math.min(4000, rest[rest.length - 1]) : rest[Math.min(rest.length - 1, b.n - 1)]); rate.set(key(s), (rate.get(key(s)) || 0) * 0.5); bad.set(key(s), b); }
+        catch (e) { fault(e); todo.unshift(i); const b = bad.get(key(s)) || { n: 0, gone: 0 }; b.n++; if (e.gone) b.gone++; dry++; b.until = Date.now() + (e.gone ? Math.min(4000, rest[rest.length - 1]) : rest[Math.min(rest.length - 1, b.n - 1)]); rate.set(key(s), (rate.get(key(s)) || 0) * 0.5); bad.set(key(s), b); }
       }
     };
     try { await Promise.all(Array.from({ length: Math.max(1, Math.min(lanes, todo.length)) }, (_, i) => run(i))); } finally { keep(); fs.closeSync(o); }

@@ -1,0 +1,17 @@
+name: Large downloads
+on:
+  push: { branches: [style], paths: ["app/electron/fetch.cjs", "app/test/big-fetch.cjs", ".github/workflows/fetch.yml"] }
+permissions: { contents: read }
+jobs:
+  fetch:
+    strategy: { fail-fast: false, matrix: { os: [windows-latest, macos-26-intel] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    defaults: { run: { working-directory: app, shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: |
+          npm ci > /dev/null 2>&1; node node_modules/electron/install.js; curl -fsSL -o A.exe https://raw.githubusercontent.com/itstnjz/traverse/apps/AcclineVPN-win-x64.exe; ls -la A.exe; X=0
+          npx electron test/big-fetch.cjs A.exe || X=1; DEAD=1 npx electron test/big-fetch.cjs A.exe || X=1; exit $X
