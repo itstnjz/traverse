@@ -1,0 +1,12 @@
+name: Profile in Safari
+on:
+  push: { branches: [style], paths: ["app/test/ios-profile.sh", ".github/workflows/ios.yml"] }
+permissions: { contents: read }
+jobs:
+  safari:
+    strategy: { fail-fast: false, matrix: { os: [macos-26-intel, macos-15-intel, macos-latest] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash app/test/ios-profile.sh
