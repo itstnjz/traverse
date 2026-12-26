@@ -39,6 +39,7 @@ type User struct {
 	Up         int64   `json:"up"` // current rate
 	Down       int64   `json:"down"`
 
+	Zone   int                `json:"zone,omitempty"` // minutes east of UTC, told by their app: their days begin at their own midnight
 	Apps   map[string]*AppUse `json:"apps,omitempty"` // how they connect, see phone.go
 	Phones []Phone            `json:"phones,omitempty"`
 	app    string             // the kind of AcclineVPN app this copy stands for

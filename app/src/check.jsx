@@ -75,4 +75,4 @@ export function CheckSheet({ open, close, ctx, all, at, pause, toast }) {
     <div class="duo" style="margin-top:14px"><button class="btn soft" disabled={!done} onClick={copy}><I n="copy" />{t("Copy report")}</button><button class="btn" disabled={busy || testing} onClick={go}>{t(busy ? "Checking" : "Check again")}</button></div></Sheet>;
 }
 /** The line on the home screen: green with a tick while protected, red with a cross while not. */
-export const Protected = ({ on, tap }) => <button class={"prot" + (on ? " on" : "")} onClick={tap} aria-haspopup="dialog"><I n={on ? "safe1" : "unsafe1"} /><span>{t(on ? "You are protected" : "You are not protected")}</span></button>;
+export const Protected = ({ on, net = true, tap }) => <button class={"prot" + (on && net ? " on" : "")} onClick={tap} aria-haspopup="dialog"><I n={!net ? "nonet" : on ? "safe1" : "unsafe1"} /><span>{t(!net ? "You are not connected to the internet" : on ? "You are protected" : "You are not protected")}</span></button>;

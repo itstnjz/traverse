@@ -30,7 +30,7 @@ var distFS embed.FS
 //go:embed web/dist/qr.js
 var qrJS string
 
-var version = "2.21.0"
+var version = "2.22.0"
 
 type handler func(r *http.Request) (any, error)
 
@@ -275,7 +275,7 @@ func (a *App) buildPanel() {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		w.Header().Set("Content-Disposition", `attachment; filename="traverse-`+time.Now().Format("2006-01-02-1504")+`.json"`)
+		w.Header().Set("Content-Disposition", `attachment; filename="acclinevpn-`+time.Now().Format("2006-01-02-1504")+`.json"`)
 		w.Write(a.st.Snapshot())
 	})
 	api("POST /restore", true, a.restore)
@@ -725,7 +725,7 @@ func (a *App) share(r *http.Request) (any, error) {
 	for _, e := range a.endpoints(u, false) {
 		out = append(out, M{"name": e.Name, "link": e.Link(), "tunnel": e.In.Info().Tunnel, "connection": e.In.Name, "server": e.Srv})
 	}
-	days, day := []M{}, time.Now().Unix()/86400*86400
+	days, day := []M{}, u.day(time.Now().Unix())
 	a.st.mu.RLock()
 	for t := day - 13*86400; t <= day; t += 86400 {
 		days = append(days, M{"at": t, "bytes": a.st.d.UserDays[t][u.ID]})

@@ -410,3 +410,36 @@ func TestMoreFiles(t *testing.T) {
 }
 
 func fileExists(p string) bool { _, err := os.Stat(p); return err == nil }
+
+// What a user used is counted for all of their devices together, by the days of the place they live in.
+func TestDays(t *testing.T) {
+	st, err := openStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.AddUsers([]*User{{Name: "a", Enabled: true}, {Name: "b", Enabled: true}}); err != nil {
+		t.Fatal(err)
+	}
+	a := &App{st: st, live: map[int64]live{}}
+	u := st.Users()[0]
+	r := httptest.NewRequest("GET", "/s/x?tz=210&usage", nil)
+	a.zoned(u, r)
+	a.zoned(st.Users()[1], httptest.NewRequest("GET", "/s/x?tz=9999", nil))
+	if l := st.Users(); l[0].Zone != 210 || l[1].Zone != 0 {
+		t.Fatal(l[0].Zone, l[1].Zone)
+	}
+	at := time.Date(2026, 12, 25, 21, 0, 0, 0, time.UTC).Unix() // half past midnight in Tehran
+	if d := time.Unix(st.Users()[0].day(at), 0).UTC().Format("01-02"); d != "12-26" {
+		t.Error(d)
+	}
+	u = st.Users()[0]
+	day, other := u.day(time.Now().Unix()), st.Users()[1].ID
+	st.edit(func(d *Data) error {
+		d.UserDays[day] = map[int64]int64{u.ID: 360, other: 5}
+		d.UserDays[day-2*86400] = map[int64]int64{u.ID: 36}
+		return nil
+	})
+	if got, want := a.subHeaders(u)["Traverse-Days"], time.Unix(day, 0).UTC().Format("2006-01-02")+";a0,0,10"; got != want {
+		t.Error(got, want)
+	}
+}

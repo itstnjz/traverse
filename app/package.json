@@ -1,7 +1,7 @@
 {
-  "name": "traverse-app",
-  "productName": "Traverse",
-  "version": "2.19.0",
+  "name": "acclinevpn",
+  "productName": "AcclineVPN",
+  "version": "2.20.0",
   "private": true,
   "type": "module",
   "description": "AcclineVPN",
@@ -14,7 +14,7 @@
   },
   "build": {
     "appId": "ac.accountor.traverse",
-    "artifactName": "Traverse-${os}-${arch}.${ext}",
+    "artifactName": "AcclineVPN-${os}-${arch}.${ext}",
     "files": [
       "electron/**",
       "www/**",
@@ -63,15 +63,8 @@
       "hardenedRuntime": false,
       "category": "public.app-category.utilities",
       "extendInfo": {
-        "LSHasLocalizedDisplayName": true,
-        "CFBundleDisplayName": "Traverse"
-      },
-      "extraResources": [
-        {
-          "from": "names",
-          "to": "."
-        }
-      ]
+        "NSCameraUsageDescription": "AcclineVPN uses the camera only to scan the QR code of your subscription."
+      }
     },
     "compression": "maximum",
     "electronLanguages": [
@@ -88,14 +81,13 @@
     "@capacitor/cli": "^8.7.1",
     "@capacitor/core": "^9.2.0",
     "@capacitor/ios": "^9.2.0",
-    "@fontsource-variable/onest": "^5.3.2",
-    "@fontsource-variable/sora": "^5.3.1",
     "@fontsource-variable/vazirmatn": "^5.3.1",
     "country-flag-icons": "^1.6.20",
     "electron": "^45.8.2",
     "electron-builder": "^26.18.0",
     "esbuild": "^0.28.2",
     "i18n-iso-countries": "^7.14.0",
+    "jsqr": "^1.4.0",
     "preact": "^11.3.0",
     "topojson-client": "^3.1.0",
     "world-atlas": "^2.0.2"

@@ -17,7 +17,7 @@ module.exports = ({ app, nativeImage, shell, fs, path, file, win, tray }) => {
       const f = file("icon5-" + x.k + ".ico"); if (!fs.existsSync(f)) fs.writeFileSync(f, ico());
       // Shortcuts that people pinned before the app was called AcclineVPN keep their old name.
       for (const l of ["AcclineVPN.lnk", "Traverse.lnk"].flatMap((n) => [path.join(app.getPath("desktop"), n), path.join(app.getPath("appData"), "Microsoft/Windows/Start Menu/Programs", n), path.join(app.getPath("appData"), "Microsoft/Internet Explorer/Quick Launch/User Pinned/TaskBar", n)]))
-        try { if (!fs.existsSync(l)) continue; const o = shell.readShortcutLink(l); if (o.icon !== f && o.target.toLowerCase() === process.execPath.toLowerCase()) shell.writeShortcutLink(l, "update", { ...o, icon: f, iconIndex: 0 }); } catch {}
+        try { if (!fs.existsSync(l)) continue; const o = shell.readShortcutLink(l); if (o.icon !== f && [process.execPath, path.join(path.dirname(process.execPath), "Traverse.exe")].some((p) => o.target.toLowerCase() === p.toLowerCase())) shell.writeShortcutLink(l, "update", { ...o, target: process.execPath, icon: f, iconIndex: 0 }); } catch {}
     },
     set(y) { if (!valid(y) || (y.k === x?.k && y.dock === x.dock) || (!x && y.k === "sky")) return; x = y; fs.writeFileSync(file("icon.json"), JSON.stringify(y)); me.apply(); },
     ico, now: () => x?.k,

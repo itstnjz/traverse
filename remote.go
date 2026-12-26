@@ -71,7 +71,7 @@ type joinCode struct {
 	Country string `json:"c"`
 }
 
-const joinPrefix = "traverse1-"
+const joinPrefix = "acclinevpn1-"
 
 func (j joinCode) String() string {
 	b, _ := json.Marshal(j)
@@ -79,6 +79,9 @@ func (j joinCode) String() string {
 }
 func parseJoin(s string) (j joinCode, err error) {
 	s, ok := strings.CutPrefix(strings.Join(strings.Fields(s), ""), joinPrefix)
+	if !ok { // from a location older than 2.22
+		s, ok = strings.CutPrefix(s, "traverse1-")
+	}
 	b, e := base64.RawURLEncoding.DecodeString(s)
 	if !ok || e != nil || json.Unmarshal(b, &j) != nil || !validAddr(j.Host) || j.Port < 1 || j.Port > 65535 || len(j.Print) != 64 || len(j.Token) < 32 {
 		return j, bad("that join code is not complete; copy all of it from the new server")
@@ -534,7 +537,7 @@ func serveAgent(dir, bin string) error {
 	g := &Agent{dir: dir, base: 30080 + shift, acc: newBatch(), seq: time.Now().UnixNano()}
 	b, err := os.ReadFile(g.file("agent.json"))
 	if err != nil || json.Unmarshal(b, &g.conf) != nil {
-		return fmt.Errorf("run `traverse init-location` first")
+		return fmt.Errorf("run `acclinevpn init-location` first")
 	}
 	g.xr = &Xray{bin: filepath.Join(bin, "xray"), dir: dir, apiPort: 30085}
 	g.tun = &Tunnel{bin: filepath.Join(bin, "cloudflared"), dir: dir, unit: "traverse-tunnel", metrics: g.base + 1}

@@ -1,13 +1,13 @@
 //go:build darwin
 
-// traverse-vpn lists the VPNs that macOS itself runs, and switches one on or off.
+// acclinevpn-ctl lists the VPNs that macOS itself runs, and switches one on or off.
 //
 // Apple's command-line tools leave IKEv2 out. The VPN menu of macOS uses two system interfaces instead, and so does this:
 // NEConfigurationManager knows the installed VPNs, and an ne_session starts and stops one of them. Neither needs special
 // rights for a VPN that the person has installed. How they fit together was described by Alexandre Colucci (VPNStatus, MIT).
 //
-//	traverse-vpn list            [{"id":"…","name":"Traverse VPN 1.2.3.4","server":"1.2.3.4","state":0}]
-//	traverse-vpn start|stop ID   prints the state afterwards
+//	acclinevpn-ctl list            [{"id":"…","name":"Traverse VPN 1.2.3.4","server":"1.2.3.4","state":0}]
+//	acclinevpn-ctl start|stop ID   prints the state afterwards
 //
 // States: -1 unknown, 0 off, 1 connecting, 2 on, 3 disconnecting.
 package main

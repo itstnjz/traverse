@@ -5,7 +5,7 @@ const test = process.argv[2] === "test", out = test ? "www-test" : "www", fonts 
 fs.rmSync(out, { recursive: true, force: true }); fs.mkdirSync(out + "/flags", { recursive: true });
 await build({ entryPoints: [test ? "src/test.jsx" : "src/app.jsx"], bundle: true, minify: true, target: ["chrome74", "safari15"], jsxFactory: "h", jsxFragment: "Fragment", outfile: out + "/app.js", define: { __VERSION__: JSON.stringify(JSON.parse(fs.readFileSync("package.json")).version) }, logLevel: "warning" });
 await build({ entryPoints: ["src/app.css"], minify: true, bundle: true, external: ["*.woff2"], target: ["chrome74", "safari15"], outfile: out + "/app.css", logLevel: "warning" });
-fs.copyFileSync(fonts + "onest/files/onest-latin-wght-normal.woff2", out + "/onest.woff2"); fs.copyFileSync(fonts + "vazirmatn/files/vazirmatn-arabic-wght-normal.woff2", out + "/vazir.woff2");
+fs.copyFileSync(fonts + "vazirmatn/files/vazirmatn-arabic-wght-normal.woff2", out + "/vazir.woff2");
 // Kalameh is a licensed font, so it is not in this repository. Put its files (any weights, or the variable one) into app/fonts
 // and Persian is set in it; without them Vazirmatn is used.
 const W = { thin: 100, extralight: 200, ultralight: 200, light: 300, regular: 400, medium: 500, semibold: 600, demibold: 600, extrabold: 800, ultrabold: 800, bold: 700, extrablack: 950, black: 900, heavy: 900 }, own = !test && fs.existsSync("fonts") ? fs.readdirSync("fonts").filter((f) => /kalame/i.test(f) && /\.(woff2|woff|ttf|otf)$/i.test(f)) : [];

@@ -49,7 +49,7 @@ async function renew() { for (const k of await caches.keys()) await caches.delet
 /* The Home Screen icon has the color that it was installed with; another one comes with the profile, too. */
 const color = () => (keep.get("palette") || {}).icon || "sky", worn = /^[a-z]{3,12}$/.test(q.get("c")) ? q.get("c") : "sky";
 function wear() { document.querySelector("link[rel=apple-touch-icon]")?.setAttribute("href", "icon.png?c=" + color()); const p = new URLSearchParams(location.search); p.set("c", color()); document.querySelector("link[rel=manifest]")?.setAttribute("href", "manifest.json?" + p); } // for icons added from Safari
-const profileLink = () => `${location.origin}${BASE}/traverse.mobileconfig?${me}c=${color()}&l=${keep.get("lang") || "en"}`;
+const profileLink = () => `${location.origin}${BASE}/acclinevpn.mobileconfig?${me}c=${color()}&l=${keep.get("lang") || "en"}`;
 /* Notifications come from the server through Apple, so they arrive while this page is closed. */
 const canPush = () => "Notification" in globalThis && "PushManager" in globalThis && "serviceWorker" in navigator && !!D.push && !!dev;
 async function push(lang) {
@@ -65,7 +65,7 @@ globalThis.traverse = {
   icon: async () => wear(), update: { on: (f) => { told.push(f); }, check: (_, auto) => newest(auto), install: async () => { if (UP.profile) guide?.(); else await renew(); } },
   platform: "clip", clip: { color, worn: dev ? worn : "", wear, canPush, push, unpush, profileLink, onProfile: (f) => { guide = f; }, here: () => `${location.origin}${BASE}/home/?d=${dev}&v=${profile}&c=${color()}`, newProfile: () => { location.href = profileLink().replace(/^https:/, "x-safari-https:"); }, time: async () => ((await look()).time || 0) * 1000, safari: () => { location.href = BASE; }, server: D.server, shortcut: () => !!keep.get("sc"), setShortcut: (v) => keep.set("sc", v && "AcclineVPN"), makeShortcut: () => { location.href = "shortcuts://create-shortcut"; }, now: async () => server(await look()), more: async () => { const r = await timed(`${BASE}/home/more?${me}`, 9000); if (!r.ok) throw new Error("more"); return r.json(); }, tell: async (body) => { const r = await timed(`${BASE}/set?${me}`, 9000, { method: "POST", body }).catch(() => null); if (!r?.ok) throw new Error("This setting could not be saved. Check your internet and try again."); }, dead: () => (S.can || !known ? "" : S.status), direct: !!dev, link: location.origin + BASE },
   theme() {}, // the page's own color is behind the clock
-  fetchText: async (u) => { if (!u.startsWith(location.origin + BASE)) throw new Error("elsewhere"); const r = await timed(`${BASE}/home/sub?${me}`, 9000); if (!r.ok) return { status: r.status, body: "", headers: {} }; const s = await r.json(); return { status: 200, body: s.body, headers: s.headers }; },
+  fetchText: async (u) => { if (!u.startsWith(location.origin + BASE)) throw new Error("elsewhere"); const r = await timed(`${BASE}/home/sub?${me}tz=${-new Date().getTimezoneOffset()}`, 9000); if (!r.ok) return { status: r.status, body: "", headers: {} }; const s = await r.json(); return { status: 200, body: s.body, headers: s.headers }; },
   ping: async (l) => l.map(() => 0), ports: async () => [0, 0], start: async () => {}, stop: async () => {}, testRoute: async () => {}, myIp: address,
   status: async () => { const s = server(await look().catch(() => S)); return s ? { running: true, native: s, since: s.since } : { running: false }; },
   // The page is asked for these a little less often than an app would be, since every answer comes from the server.

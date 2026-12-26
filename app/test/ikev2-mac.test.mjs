@@ -1,11 +1,11 @@
-// The Mac's IKEv2 with a stand-in for traverse-vpn: switched on and off without a hand, asked for once, and the old way when macOS refuses.
+// The Mac's IKEv2 with a stand-in for acclinevpn-ctl: switched on and off without a hand, asked for once, and the old way when macOS refuses.
 import { test as run } from "node:test"; import assert from "node:assert"; import fs from "node:fs"; import os from "node:os"; import path from "node:path"; import { createRequire } from "node:module";
 const test = (n, f) => run(n, { skip: process.platform === "win32" && "the stand-in is a script with a #! line", timeout: 90000 }, f);
 const N = createRequire(import.meta.url)("../electron/native.cjs"), wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const srv = (h, pass = "p<&w") => ({ host: h, login: "sara", pass, ca: Buffer.from("ca").toString("base64"), cn: "Traverse CA", native: "ikev2" });
 function world(mode = "ok") {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), "mac-")), f = path.join(d, "vpns.json"), said = [], save = (l) => fs.writeFileSync(f, JSON.stringify(l)), all = () => JSON.parse(fs.readFileSync(f, "utf8")); save([]);
-  fs.writeFileSync(path.join(d, "traverse-vpn"), `#!${process.execPath}
+  fs.writeFileSync(path.join(d, "acclinevpn-ctl"), `#!${process.execPath}
 const fs=require("fs"),f=${JSON.stringify(f)},m=${JSON.stringify(mode)},[c,id]=process.argv.slice(2);if(m==="broken"){console.error("x");process.exit(1)}
 let l=JSON.parse(fs.readFileSync(f)),e=l.find(x=>x.id===id);const put=()=>fs.writeFileSync(f,JSON.stringify(l));fs.appendFileSync(f+".log",c+" "+(e?e.server:"")+"\\n");
 for(const v of l)if(m==="dead"&&v.state===1&&Date.now()-v.at>2600){v.state=0;put()}

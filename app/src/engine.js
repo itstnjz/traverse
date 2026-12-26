@@ -111,7 +111,7 @@ export function parseSubscription(text, headers = {}) {
   if (title.startsWith("base64:")) try { title = b64(title.slice(7)); } catch {}
   const told = /\bsites\b/.test(h["traverse-notes"] || "");
   const i = Object.fromEntries((h["subscription-userinfo"] || "").split(";").map((x) => x.trim().split("=")).filter((x) => x[1]).map(([k, v]) => [k, +v]));
-  return { told, servers, title: title.replace(/\s*\([^)]*\)\s*$/, ""), used: (i.upload || 0) + (i.download || 0), total: i.total || 0, expire: i.expire || 0, hours: Math.max(1, +h["profile-update-interval"] || 6) };
+  return { told, days: h["traverse-days"] || "", servers, title: title.replace(/\s*\([^)]*\)\s*$/, ""), used: (i.upload || 0) + (i.download || 0), total: i.total || 0, expire: i.expire || 0, hours: Math.max(1, +h["profile-update-interval"] || 6) };
 }
 
 /** Countries in the order they appear, each with its servers. */
@@ -157,7 +157,7 @@ export const DNS = {
 export const LOCAL_DNS = { isp: { n: "Your internet provider", ip: "localhost" }, shecan: { n: "Shecan", ip: "178.22.122.100" }, electro: { n: "Electro", ip: "78.157.42.100" }, radar: { n: "Radar", ip: "10.202.10.10" }, begzar: { n: "Begzar", ip: "185.55.226.26" } };
 export const DEFAULTS = { ads: false, bypass: true, route: "auto", dns: "cloudflare", dnsVia: "doh", dnsCustom: "", local: "isp", localCustom: "", ip: "v4", quic: false, fragment: false, mux: false, lan: false, port: 0, sysProxy: true, appsMode: "off", apps: [],
   // turbo: choose routes by measured speed and use several at once. whole: every program on a computer, not only those that follow the system proxy.
-  turbo: true, whole: false, kill: false, sitesVpn: [], sitesDirect: [], auto: false, login: false };
+  turbo: true, whole: false, kill: false, sitesVpn: [], sitesDirect: [], auto: false, login: false, again: true };
 const ipRe = /^(\d{1,3}\.){3}\d{1,3}$|^[0-9a-f:]+$/i;
 /** The address Xray uses for one name server, or "" if what was typed is not usable. */
 export function dnsAddress(o) {

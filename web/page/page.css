@@ -2,7 +2,7 @@
 @media(prefers-color-scheme:dark){:root{--page:#061833;--sheet:#0f213b;--card:#1a2c47;--well:#20324e;--well2:#2e4566;--line:#f1f6fe14;--ink:#f1f6fe;--mute:#a4b2c8;--ghost:#8795aa;--blue:#4cc9f0;--deep:#4cc9f0;--on:#001a23;--space:#0b2a57;--pop:#ffc857;--tint:#244a67;--water:#5fd3e6;--land:#16c391;--red:#ff8493;--redbg:#3d2036;--amber:#ffc857;--green:#4be08f;--dial:#223654;--halo:rgba(120,170,255,.1);--lift:none;color-scheme:dark}}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html{-webkit-text-size-adjust:100%}
-body{margin:0;background:var(--page);color:var(--ink);font:400 16px/1.5 Onest,Kalameh,Vazir,system-ui,sans-serif;-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums}
+body{margin:0;background:var(--page);color:var(--ink);font:400 16px/1.5 Kalameh,Vazir,-apple-system,BlinkMacSystemFont,system-ui,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums}
 h1,h2,h3,p,ol,ul{margin:0;padding:0;font-weight:inherit}ol,ul{list-style:none}
 button,a{font:inherit;color:inherit;text-decoration:none;touch-action:manipulation}button{border:0;background:none;padding:0;cursor:pointer;text-align:start}
 :focus-visible{outline:2.5px solid var(--blue);outline-offset:3px}

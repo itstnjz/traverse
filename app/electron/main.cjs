@@ -1,8 +1,9 @@
 const { app, BrowserWindow, ipcMain, net, clipboard, shell, session, Tray, Menu, nativeTheme, nativeImage, Notification, screen } = require("electron");
 const { spawn } = require("node:child_process"), fs = require("node:fs"), path = require("node:path"), N = require("node:net"), proxy = require("./sysproxy.cjs");
 const bin = process.env.TRAVERSE_BIN || (app.isPackaged ? path.join(process.resourcesPath, "bin") : path.join(__dirname, "../bin/dev"));
-// The app was called Traverse until 2.17. Its folder, its files and the names in its installers stay, so updates and settings go on.
-app.setPath("userData", app.getPath("userData")); if (process.platform === "darwin") app.setName("AcclineVPN");
+// The app was called Traverse until 2.17, and its files until 2.19. Settings stay in the folder they are already in.
+const former = path.join(app.getPath("appData"), "Traverse"); app.setPath("userData", app.commandLine.getSwitchValue("user-data-dir") || (fs.existsSync(former) ? former : path.join(app.getPath("appData"), "AcclineVPN"))); app.setName("AcclineVPN");
+const rename = require("./rename.cjs")({ app, fs, path, spawn }); if (rename.move()) app.exit(0); // it opens again under the new name
 let win, tray, look, core = null, since = 0, ports = [0, 0, 0], quitting = false, whole = false, watch = 0;
 const file = (n) => path.join(app.getPath("userData"), n), saved = () => file("proxy.json");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), SLOW = app.isPackaged ? 0 : +process.env.TRAVERSE_SLOW || 0; // tests: changing the system proxy takes time on real computers
@@ -14,9 +15,9 @@ const show = () => { card.quiet(); if (!win) return; win.show(); win.focus(); };
 function open(hidden) {
   let t = {}; try { t = JSON.parse(fs.readFileSync(file("theme.json"), "utf8")); if (typeof t === "string") t = { m: t }; } catch {}
   nativeTheme.themeSource = ["light", "dark"].includes(t.m) ? t.m : "system";
-  win = new BrowserWindow({ show: !hidden, width: 430, height: 830, minWidth: 370, minHeight: 600, backgroundColor: t.page || (nativeTheme.shouldUseDarkColors ? "#080d18" : "#f7fafd"), autoHideMenuBar: true, title: "AcclineVPN", icon: look.window(), webPreferences: { preload: path.join(__dirname, "preload.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: true } });
+  win = new BrowserWindow({ show: !hidden, width: 384, height: 724, useContentSize: true, resizable: false, maximizable: false, fullscreenable: false, backgroundColor: t.page || (nativeTheme.shouldUseDarkColors ? "#080d18" : "#f7fafd"), autoHideMenuBar: true, title: "AcclineVPN", icon: look.window(), webPreferences: { preload: path.join(__dirname, "preload.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: true } });
   win.loadFile(path.join(__dirname, "../www/index.html"));
-  win.webContents.setWindowOpenHandler(() => ({ action: "deny" })); win.webContents.on("will-navigate", (e) => e.preventDefault());
+  win.webContents.setWindowOpenHandler(() => ({ action: "deny" })); win.webContents.on("before-input-event", (e, k) => (k.control || k.meta) && ["+", "-", "=", "0"].includes(k.key) && e.preventDefault()); win.webContents.on("will-navigate", (e) => e.preventDefault());
   win.on("close", (e) => { if (!quitting && (core || native.active())) { e.preventDefault(); win.hide(); card.bye(tray?.getBounds()); } }); win.on("show", () => card.quiet()); win.on("closed", () => (win = null));
 }
 const freePort = () => new Promise((ok, no) => { const s = N.createServer(); s.once("error", no); s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => ok(p)); }); });
@@ -77,20 +78,23 @@ const api = {
   ports: async (fixed) => [fixed > 1023 && fixed < 65536 && ((core && ports[0] === fixed) || (await isFree(fixed))) ? fixed : await freePort(), await freePort(), await freePort()], race: (pass, users) => race(ports[2], pass, users), apps: () => require("./apps.cjs")(),
   login(on) { if (on === undefined) return app.getLoginItemSettings().openAtLogin; app.setLoginItemSettings({ openAtLogin: !!on, args: ["--hidden"] }); return !!on; },
   helperInstalled: () => helper.installed(), helperRemove: async () => { await halt(); await helper.remove(); },
-  start: (cfg, title, o = {}) => inTurn((old) => start(cfg, title, o, old)), stop, status: () => ({ running: !!core, since }), metrics: () => (native.active() ? native.traffic() : vars()), clipboard: () => clipboard.readText(),
+  start: (cfg, title, o = {}) => inTurn((old) => start(cfg, title, o, old)), stop, status: () => ({ running: !!core, since }), metrics: () => (native.active() ? native.traffic() : vars()), clipboard: () => clipboard.readText(), clipImage: () => { const i = clipboard.readImage(); return i.isEmpty() ? "" : i.toDataURL(); },
+  // Any connection to a network at all, VPNs left out. Whether the internet works behind it is another question.
+  online: () => Object.entries(require("node:os").networkInterfaces()).some(([n, l]) => !/^(utun|tun|tap|ipsec|ppp|wintun|xray|AcclineVPN|Traverse|vEthernet|docker|br-|awdl|llw|bridge)/i.test(n) && l.some((a) => !a.internal && a.family === "IPv4" && !a.address.startsWith("169.254."))),
+  camera: async () => (process.platform === "darwin" ? require("electron").systemPreferences.askForMediaAccess("camera") : true),
   async testRoute(on) { await session.defaultSession.setProxy(on && core ? { proxyRules: "http://127.0.0.1:" + ports[0] } : { mode: "direct" }); await session.defaultSession.closeAllConnections(); },
   theme(dark, mode, page) { const m = { auto: "system", light: "light", dark: "dark" }[mode]; if (!m || !/^#[\da-f]{6}$/i.test(page)) return; nativeTheme.themeSource = m; fs.writeFileSync(file("theme.json"), JSON.stringify({ m, page })); win?.setBackgroundColor(page); },
   openUrl(u) { if (/^https:\/\//.test(u)) shell.openExternal(u); },
 };
 /** Requests outside the window's own session: straight out, or through the VPN while it is on. */
-const side = async (url, vpn, ms, o, pin = "") => {
-  const s = session.fromPartition((vpn ? "side-vpn" : "side") + pin); // the answer about a certificate is remembered per session, so each pin has its own
+const side = async (url, vpn, ms, o, pin = "", lane = "") => {
+  const s = session.fromPartition((vpn ? "side-vpn" : "side") + pin + lane); // the answer about a certificate is remembered per session, so each pin has its own
   if (pin) s.setCertificateVerifyProc((q, done) => { let h = ""; try { h = require("node:crypto").createHash("sha256").update(Buffer.from(q.certificate.data.replace(/-----[^-]+-----|\s/g, ""), "base64")).digest("hex"); } catch {} done(h === pin || q.errorCode === 0 ? 0 : -2); });
   await s.setProxy(vpn && ports[0] ? { proxyRules: "http://127.0.0.1:" + ports[0] } : { mode: "direct" });
   return s.fetch(url, { cache: "no-store", credentials: "omit", ...o, ...(ms ? { signal: AbortSignal.timeout(ms) } : {}) });
 };
 let told = "";
-const update = require("./update.cjs")({ dir: app.getPath("userData"), version: app.getVersion(), exe: process.execPath, get: side, vpnOn: () => !!core, key: process.env.TRAVERSE_UPDATE_KEY && !app.isPackaged ? process.env.TRAVERSE_UPDATE_KEY : undefined, say: (s) => {
+const update = require("./update.cjs")({ dir: app.getPath("userData"), version: app.getVersion(), exe: process.execPath, get: (u, vpn, ms, o, lane) => side(u, vpn, ms, o, "", lane === undefined ? "" : "-" + lane), vpnOn: () => !!core, key: process.env.TRAVERSE_UPDATE_KEY && !app.isPackaged ? process.env.TRAVERSE_UPDATE_KEY : undefined, say: (s) => {
   win?.webContents.send("t:update", s);
   if ((s.state === "ready" || (s.state === "found" && !s.auto)) && told !== s.version && !win?.isFocused() && Notification.isSupported()) { told = s.version; const n = new Notification({ title: "AcclineVPN " + s.version, body: update_text[s.state][app.getLocale().startsWith("fa") ? 1 : 0] }); n.on("click", () => (win ? show() : open())); n.show(); }
 } });
@@ -114,7 +118,7 @@ Object.assign(api, { ikev2Start: async (s, all) => { await stop(); return native
 for (const k in api) ipcMain.handle("t:" + k, async (e, ...a) => { if (!e.senderFrame?.url.startsWith("file:")) throw new Error("refused"); try { return await api[k](...a); } catch (x) { throw /^[A-Z]{4,12}$/.test(x.code || "") && !/^E[A-Z]+$/.test(x.code) ? new Error("[[" + x.code + "]]" + x.message) : x; } }); // only the text of an error crosses over, so its code goes in front
 
 app.whenReady().then(async () => {
-  if (process.platform === "win32") app.setAppUserModelId("ac.accountor.traverse");
+  if (process.platform === "win32") app.setAppUserModelId("ac.accountor.traverse"); rename.tidy();
   look = require("./icon.cjs")({ app, nativeImage, shell, fs, path, file, win: () => win, tray: () => tray });
   await proxy.restore(saved()).catch(() => {}); // after a crash the computer must not stay on a dead proxy
   fs.rmSync(file("run.json"), { force: true });

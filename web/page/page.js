@@ -138,7 +138,7 @@ import { cityName } from "../../app/src/cities.js";
   function first() {
     const l = [], add = (label, icon, a) => l.push(E(a.href ? "a" : "button", { class: "btn" + (l.length ? " soft" : ""), ...a }, I(icon), label));
     const steps = (k) => () => { tab = k; anyway = true; draw(); $("how")?.scrollIntoView({ block: "start" }); };
-    if (here === "ios" && D.iphone) safari ? add(T.add, "plus", { href: base + "/traverse.mobileconfig?l=" + lang, on: toSteps }) : add(T.toSafari, "copy", { on: () => copy(location.href.split("#")[0]) });
+    if (here === "ios" && D.iphone) safari ? add(T.add, "plus", { href: base + "/acclinevpn.mobileconfig?l=" + lang, on: toSteps }) : add(T.toSafari, "copy", { on: () => copy(location.href.split("#")[0]) });
     else if (here && here !== "ios" && filesOf(here).length) filesOf(here).slice(0, 1).forEach((k) => add(here === "mac" ? T.getMac : T.get[k], "get", { download: "", href: `${base}/app/${D.apps[k].name}`, on: toSteps }));
     else if (!here && canLink) add(T.getAny, "get", { on: steps(D.iphone ? "ios" : "android") });
     const intel = here === "mac" && filesOf("mac")[1];
@@ -152,7 +152,7 @@ import { cityName } from "../../app/src/cities.js";
     const row = (label, end) => E("div", { class: "ios", "aria-hidden": "true" }, label, end);
     const out = here === "ios" && !safari
       ? [E("div", { class: "hand" }, E("h3", null, T.safari), P(T.safariB), E("button", { class: "btn", on: () => copy(location.href.split("#")[0]) }, I("copy"), T.copyPage))]
-      : [steps([T.s1, P(T.s1b), E("a", { class: "btn", href: base + "/traverse.mobileconfig?l=" + lang }, I("plus"), T.add)],
+      : [steps([T.s1, P(T.s1b), E("a", { class: "btn", href: base + "/acclinevpn.mobileconfig?l=" + lang }, I("plus"), T.add)],
         [T.s2, P(T.s2b), row("Profile Downloaded", I("next")), P(T.s2c)], [T.s3, P(T.s3b), E("span", { class: "clip", "aria-hidden": "true" }, E("img", { src: base + "/page/icon.png", alt: "" }), E("small", null, "AcclineVPN"))]),
       E("p", { class: "tip" }, I("lock"), T.priv)];
     if (canLink) out.push(fold("help", T.fix, null, "fix", E("p", { class: "mute" }, T.fixB), schemes(APPS.ios)));

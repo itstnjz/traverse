@@ -13,7 +13,7 @@ module.exports = (dir, bin) => {
     const r = http.request({ host: "127.0.0.1", port: 47811, path: url, method, headers, timeout }, (a) => { let s = ""; a.setEncoding("utf8"); a.on("data", (d) => (s += d)); a.on("end", () => ok({ status: a.statusCode, text: s })); });
     r.on("timeout", () => r.destroy(new Error("timeout"))); r.on("error", no); r.end(body);
   });
-  let good = 0; const own = () => run(path.join(bin, "traverse-helper" + exe), ["version"], 8000).then((r) => r.out.trim()); let mine;
+  let good = 0; const own = () => run(path.join(bin, "acclinevpn-helper" + exe), ["version"], 8000).then((r) => r.out.trim()); let mine;
   /** Whether our own helper answers, in the version that belongs to this app. Checked before anything is sent to it. */
   async function ready(fast) {
     if (Date.now() - good < 20000) return true;
@@ -34,20 +34,22 @@ module.exports = (dir, bin) => {
   async function install() {
     fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(file, crypto.randomBytes(32).toString("hex"), { mode: 0o600 }); good = 0;
     if (mac) {
-      const q = (s) => "'" + String(s).replace(/'/g, "'\\''") + "'", sh = path.join(dir, "install-helper.sh"), D = "/Library/Application Support/Traverse Helper", P = "/Library/LaunchDaemons/ac.accountor.traverse.helper.plist";
+      const q = (s) => "'" + String(s).replace(/'/g, "'\\''") + "'", sh = path.join(dir, "install-helper.sh"), D = "/Library/Application Support/AcclineVPN Helper", P = "/Library/LaunchDaemons/ac.accountor.acclinevpn.helper.plist";
       fs.writeFileSync(sh, `#!/bin/bash
 set -e
-D=${q(D)}; P=${q(P)}; L=ac.accountor.traverse.helper
+D=${q(D)}; P=${q(P)}; L=ac.accountor.acclinevpn.helper
 launchctl bootout system/$L 2>/dev/null || true
+launchctl bootout system/ac.accountor.traverse.helper 2>/dev/null || true
+rm -rf '/Library/Application Support/Traverse Helper' /Library/LaunchDaemons/ac.accountor.traverse.helper.plist
 rm -rf "$D"; mkdir -p "$D"
-cp ${["traverse-helper", "xray", "geoip.dat", "geosite.dat"].map((f) => q(path.join(bin, f))).join(" ")} "$D/"
+cp ${["acclinevpn-helper", "xray", "geoip.dat", "geosite.dat"].map((f) => q(path.join(bin, f))).join(" ")} "$D/"
 cp ${q(file)} "$D/token"
 xattr -cr "$D" || true
-chown -R root:wheel "$D"; chmod 755 "$D" "$D/traverse-helper" "$D/xray"; chmod 644 "$D/"*.dat; chmod 600 "$D/token"
+chown -R root:wheel "$D"; chmod 755 "$D" "$D/acclinevpn-helper" "$D/xray"; chmod 644 "$D/"*.dat; chmod 600 "$D/token"
 cat > "$P" <<'X'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict><key>Label</key><string>ac.accountor.traverse.helper</string><key>ProgramArguments</key><array><string>${D}/traverse-helper</string></array><key>RunAtLoad</key><true/><key>KeepAlive</key><true/></dict></plist>
+<plist version="1.0"><dict><key>Label</key><string>ac.accountor.acclinevpn.helper</string><key>ProgramArguments</key><array><string>${D}/acclinevpn-helper</string></array><key>RunAtLoad</key><true/><key>KeepAlive</key><true/></dict></plist>
 X
 chown root:wheel "$P"; chmod 644 "$P"
 launchctl bootstrap system "$P"
@@ -59,14 +61,14 @@ launchctl bootstrap system "$P"
       const q = (s) => "'" + String(s).replace(/'/g, "''") + "'", ps = path.join(dir, "install-helper.ps1"), log = path.join(dir, "install-helper.log");
       fs.rmSync(log, { force: true });
       fs.writeFileSync(ps, "\ufeff" + [
-        `try{$ErrorActionPreference='Stop'`, `$D=Join-Path $env:ProgramFiles 'Traverse Helper'; $T='Traverse Helper'`,
-        `Unregister-ScheduledTask -TaskName $T -Confirm:$false -ErrorAction SilentlyContinue`,
-        `Get-Process traverse-helper,xray -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$D\\*" } | Stop-Process -Force; Start-Sleep -Milliseconds 700`,
+        `try{$ErrorActionPreference='Stop'`, `$D=Join-Path $env:ProgramFiles 'AcclineVPN Helper'; $T='AcclineVPN Helper'`,
+        `Unregister-ScheduledTask -TaskName $T -Confirm:$false -ErrorAction SilentlyContinue`, `$O=Join-Path $env:ProgramFiles 'Traverse Helper'; Unregister-ScheduledTask -TaskName 'Traverse Helper' -Confirm:$false -ErrorAction SilentlyContinue`,
+        `Get-Process acclinevpn-helper,traverse-helper,xray -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$D\\*" -or $_.Path -like "$O\\*" } | Stop-Process -Force; Start-Sleep -Milliseconds 700; if(Test-Path $O){Remove-Item $O -Recurse -Force}`,
         `if(Test-Path $D){Remove-Item $D -Recurse -Force}; New-Item -ItemType Directory $D | Out-Null`,
         // Only Windows itself and administrators may see or change anything in here.
         `icacls $D /inheritance:r /grant '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' | Out-Null`,
-        `foreach($f in 'traverse-helper.exe','xray.exe','wintun.dll','geoip.dat','geosite.dat'){Copy-Item (Join-Path ${q(bin)} $f) $D}`, `Copy-Item ${q(file)} (Join-Path $D 'token')`,
-        `$a=New-ScheduledTaskAction -Execute (Join-Path $D 'traverse-helper.exe'); $w=New-ScheduledTaskTrigger -AtStartup; $p=New-ScheduledTaskPrincipal -UserId 'S-1-5-18' -LogonType ServiceAccount -RunLevel Highest`,
+        `foreach($f in 'acclinevpn-helper.exe','xray.exe','wintun.dll','geoip.dat','geosite.dat'){Copy-Item (Join-Path ${q(bin)} $f) $D}`, `Copy-Item ${q(file)} (Join-Path $D 'token')`,
+        `$a=New-ScheduledTaskAction -Execute (Join-Path $D 'acclinevpn-helper.exe'); $w=New-ScheduledTaskTrigger -AtStartup; $p=New-ScheduledTaskPrincipal -UserId 'S-1-5-18' -LogonType ServiceAccount -RunLevel Highest`,
         `$s=New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 99 -RestartInterval (New-TimeSpan -Minutes 1)`,
         `Register-ScheduledTask -TaskName $T -Action $a -Trigger $w -Principal $p -Settings $s -Force | Out-Null; Start-ScheduledTask -TaskName $T`, `}catch{$_.Exception.Message | Out-File ${q(log)}; exit 3}`,
       ].join("\r\n"));
@@ -79,8 +81,8 @@ launchctl bootstrap system "$P"
   }
   async function remove() {
     if (await ready()) await call("stop").catch(() => {});
-    if (mac) await run("/usr/bin/osascript", ["-e", `do shell script "launchctl bootout system/ac.accountor.traverse.helper; rm -rf '/Library/Application Support/Traverse Helper' /Library/LaunchDaemons/ac.accountor.traverse.helper.plist" with administrator privileges`]);
-    else await run("powershell", ["-NoProfile", "-Command", `Start-Process powershell -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList '-NoProfile -Command "Stop-ScheduledTask -TaskName ''Traverse Helper''; Unregister-ScheduledTask -TaskName ''Traverse Helper'' -Confirm:$false; Get-Process traverse-helper -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 1; Remove-Item (Join-Path $env:ProgramFiles ''Traverse Helper'') -Recurse -Force"'`]);
+    if (mac) await run("/usr/bin/osascript", ["-e", `do shell script "launchctl bootout system/ac.accountor.acclinevpn.helper; launchctl bootout system/ac.accountor.traverse.helper; rm -rf '/Library/Application Support/AcclineVPN Helper' '/Library/Application Support/Traverse Helper' /Library/LaunchDaemons/ac.accountor.acclinevpn.helper.plist /Library/LaunchDaemons/ac.accountor.traverse.helper.plist" with administrator privileges`]);
+    else await run("powershell", ["-NoProfile", "-Command", `Start-Process powershell -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList '-NoProfile -Command "Stop-ScheduledTask -TaskName ''AcclineVPN Helper''; Unregister-ScheduledTask -TaskName ''AcclineVPN Helper'' -Confirm:$false; Unregister-ScheduledTask -TaskName ''Traverse Helper'' -Confirm:$false; Get-Process acclinevpn-helper,traverse-helper -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 1; Remove-Item (Join-Path $env:ProgramFiles ''AcclineVPN Helper''),(Join-Path $env:ProgramFiles ''Traverse Helper'') -Recurse -Force"'`]);
     good = 0; fs.rmSync(file, { force: true });
   }
   return { ready, call, install, remove, installed: () => !!token() };

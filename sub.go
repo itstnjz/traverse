@@ -373,7 +373,7 @@ func (a *App) subHeaders(u *User) map[string]string {
 	if u.ExpiresAt > 0 {
 		info += fmt.Sprintf("; expire=%d", u.ExpiresAt)
 	}
-	h := map[string]string{"Subscription-Userinfo": info, "Profile-Update-Interval": strconv.Itoa(s.SubHours), "Profile-Title": "base64:" + base64.StdEncoding.EncodeToString([]byte(render(s.SubName, s, u, nil, "")))}
+	h := map[string]string{"Subscription-Userinfo": info, "Profile-Update-Interval": strconv.Itoa(s.SubHours), "Traverse-Days": a.dayList(u), "Profile-Title": "base64:" + base64.StdEncoding.EncodeToString([]byte(render(s.SubName, s, u, nil, "")))}
 	if s.Sites == "users" {
 		h["Traverse-Notes"] = "sites" // the apps tell their user
 	}
@@ -414,6 +414,15 @@ func (a *App) serveSub(w http.ResponseWriter, r *http.Request) {
 		w.Write(b)
 		return
 	}
+	a.zoned(u, r)
+	if r.URL.Query().Has("usage") { // only what the plan says, asked often while the app is open
+		for k, v := range a.subHeaders(u) {
+			w.Header().Set(k, v)
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		reply(w, 200, M{"usage": true})
+		return
+	}
 	s := a.st.Settings()
 	l := []Endpoint{}
 	if u.CanConnect(time.Now().Unix()) {
@@ -423,7 +432,7 @@ func (a *App) serveSub(w http.ResponseWriter, r *http.Request) {
 		want := strings.Split(p, ",")
 		l = slices.DeleteFunc(l, func(e Endpoint) bool { return !slices.Contains(want, e.In.Kind) })
 	}
-	h, ua, f := w.Header(), strings.ToLower(r.UserAgent()), r.URL.Query().Get("f")
+	h, ua, f := w.Header(), strings.Replace(strings.ToLower(r.UserAgent()), "acclinevpn/", "traverse/", 1), r.URL.Query().Get("f")
 	h.Set("Cache-Control", "no-store")
 	h.Set("X-Robots-Tag", "noindex")
 	h.Set("Referrer-Policy", "no-referrer")
@@ -534,7 +543,7 @@ var userCSS string
 //go:embed web/dist/page.js
 var userJS string
 var userTpl = template.Must(template.New("u").Parse(userHTML))
-var pageAsset = regexp.MustCompile(`^(icon\.png|onest\.woff2|vazir\.woff2|earth\.webp|flags/[A-Z]{2}\.svg)$`)
+var pageAsset = regexp.MustCompile(`^(icon\.png|vazir\.woff2|earth\.webp|flags/[A-Z]{2}\.svg)$`)
 
 // subAsset serves the fonts and flags of the customer page, from under the customer's own link.
 func subAsset(w http.ResponseWriter, r *http.Request, name string) {

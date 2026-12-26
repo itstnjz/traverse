@@ -89,7 +89,7 @@ TRAVERSE_BIN=/folder/with/xray npm run desktop
 
 `src/engine.js` reads subscriptions and writes the Xray configuration. `src/flux.js` finds an open route. `src/sky.js` and `src/dial.js` draw the sky and the speed gauge. Colours for both themes are at the top of `src/app.css`. `test/desktop.mjs` drives the real desktop app through a simulated blackout. `electron` is Windows and Mac; `android/.../TunnelService.java` is the Android VPN, and `ios/App/Tunnel/PacketTunnelProvider.swift` the iPhone one.
 
-The typefaces are Onest and Vazirmatn (SIL Open Font License), flags are from country-flag-icons (MIT), and country outlines are from Natural Earth (public domain).
+Persian is set in Vazirmatn (SIL Open Font License), flags are from country-flag-icons (MIT), codes are read with jsQR (Apache 2.0), and country outlines are from Natural Earth (public domain).
 
 ## The name
 

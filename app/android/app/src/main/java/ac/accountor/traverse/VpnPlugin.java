@@ -125,7 +125,7 @@ public class VpnPlugin extends Plugin {
     // ---- updates ----
 
     private JSObject update() {
-        return new JSObject().put("state", Updater.state).put("version", Updater.version).put("notes", Updater.notes).put("p", Updater.percent).put("error", Updater.error).put("auto", Updater.auto(getContext())).put("allowed", Updater.allowed(getContext()));
+        return new JSObject().put("state", Updater.state).put("version", Updater.version).put("notes", Updater.notes).put("p", Updater.percent).put("paused", Updater.paused).put("error", Updater.error).put("auto", Updater.auto(getContext())).put("allowed", Updater.allowed(getContext()));
     }
 
     /** Remembers where updates come from, then looks for one. With "auto" it is also downloaded, on Wi-Fi. */
@@ -139,7 +139,7 @@ public class VpnPlugin extends Plugin {
         pool.execute(() -> {
             Updater.check(getContext());
             call.resolve(update());
-            if (Updater.state.equals(Updater.FOUND) && Updater.auto(getContext()) && Updater.free(getContext())) Updater.download(getContext());
+            if (Updater.state.equals(Updater.FOUND) && Updater.auto(getContext()) && Updater.light(getContext())) Updater.download(getContext());
         });
     }
 
@@ -531,6 +531,18 @@ public class VpnPlugin extends Plugin {
                 call.reject("not ready");
             }
         });
+    }
+
+    /** Whether the phone is connected to any network, VPNs left out. */
+    @PluginMethod
+    public void online(PluginCall call) {
+        android.net.ConnectivityManager m = getContext().getSystemService(android.net.ConnectivityManager.class);
+        boolean on = false;
+        for (android.net.Network n : m.getAllNetworks()) {
+            android.net.NetworkCapabilities c = m.getNetworkCapabilities(n);
+            on |= c != null && c.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) && c.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_VPN);
+        }
+        call.resolve(new JSObject().put("on", on));
     }
 
     @PluginMethod

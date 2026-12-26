@@ -27,7 +27,7 @@ import (
 // the same source (app/src/clip.jsx) into web/dist/home.
 
 const (
-	homeFile    = "traverse.mobileconfig"
+	homeFile    = "acclinevpn.mobileconfig"
 	homeTrigger = "traverse.internal" // .internal is never a public name, so it cannot be opened without the VPN
 )
 
@@ -39,7 +39,7 @@ var (
 	//go:embed web/home-sw.js
 	homeSW    string
 	homeTpl   = template.Must(template.New("h").Parse(homeHTML))
-	homeRe    = regexp.MustCompile(`^(app\.js|app\.css|onest\.woff2|vazir\.woff2|earth/[a-z]+\.png|flags/[A-Z]{2}\.svg)$`)
+	homeRe    = regexp.MustCompile(`^(app\.js|app\.css|vazir\.woff2|earth/[a-z]+\.png|flags/[A-Z]{2}\.svg)$`)
 	paletteRe = regexp.MustCompile(`^[a-z]{3,12}$`)
 	homeVer   = func() string { // changes with every build, so that a phone never mixes two of them
 		h := sha256.New()
@@ -109,7 +109,7 @@ func homeIcon(palette string) []byte {
 func (a *App) serveHome(w http.ResponseWriter, r *http.Request, u *User, file string) bool {
 	h := w.Header()
 	switch file {
-	case homeFile:
+	case homeFile, "traverse.mobileconfig":
 		if !u.CanConnect(time.Now().Unix()) {
 			notFound(w)
 			return true
@@ -177,6 +177,7 @@ func (a *App) serveHome(w http.ResponseWriter, r *http.Request, u *User, file st
 		w.Write(b)
 	case "home/sub":
 		h.Set("Cache-Control", "no-store")
+		a.zoned(u, r)
 		reply(w, 200, a.homeSub(u, devOf(r)))
 	case "home/more":
 		h.Set("Cache-Control", "no-store")

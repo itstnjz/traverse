@@ -16,7 +16,7 @@ async function file(req) { const r = await fetch(req); if (r.ok) await (await ca
 /** A new page is kept only together with the program it belongs to, so the two always match. */
 async function page(req) {
   const r = await fetch(req, { cache: "no-store" }); if (!r.ok) return r;
-  const u = new URL(req.url), c = await caches.open(C), text = await r.clone().text(), want = [...text.matchAll(/(?:src|href)="((?:app|onest)\.[^"]+)"/g)].map((m) => new URL(m[1], u.origin + u.pathname).href);
+  const u = new URL(req.url), c = await caches.open(C), text = await r.clone().text(), want = [...text.matchAll(/(?:src|href)="(app\.[^"]+)"/g)].map((m) => new URL(m[1], u.origin + u.pathname).href);
   for (const x of want) if (!(await c.match(x))) await file(new Request(x));
   await c.put(u.origin + u.pathname, r.clone());
   for (const k of await c.keys()) { const v = new URL(k.url); if (/\/app\.(js|css)$/.test(v.pathname) && !want.includes(k.url)) await c.delete(k); }

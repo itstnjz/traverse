@@ -786,7 +786,7 @@ func TestVPN(t *testing.T) {
 	}
 	// The customer page, and only its own fonts and flags beside it.
 	st.edit(func(d *Data) error { d.Users[0].Token = "tok"; return nil })
-	for p, want := range map[string]int{"": 200, "/page/onest.woff2": 200, "/page/vazir.woff2": 200, "/page/earth.webp": 200, "/page/flags/DE.svg": 200, "/page/app.js": 404, "/page/flags/../app.js": 404, "/page/flags/ZZ.svg": 404, "/page/": 404} {
+	for p, want := range map[string]int{"": 200, "/page/onest.woff2": 404, "/page/vazir.woff2": 200, "/page/earth.webp": 200, "/page/flags/DE.svg": 200, "/page/app.js": 404, "/page/flags/../app.js": 404, "/page/flags/ZZ.svg": 404, "/page/": 404} {
 		r := httptest.NewRequest("GET", "/s/tok"+p, nil)
 		r.Header.Set("Accept", "text/html")
 		w := httptest.NewRecorder()

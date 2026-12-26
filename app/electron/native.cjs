@@ -58,7 +58,7 @@ const win = {
 };
 
 // macOS keeps IKEv2 out of its command-line tools, but not out of the interface that its own VPN menu uses. The small
-// traverse-vpn (see ../vpnctl) speaks to that. The person approves the profile once; after that AcclineVPN switches the VPN
+// acclinevpn-ctl (see ../vpnctl) speaks to that. The person approves the profile once; after that AcclineVPN switches the VPN
 // on and off. Should a macOS refuse, the old way is still there: System Settings opens, and the app waits for the switch.
 const mac = {
   tool: "",
@@ -109,7 +109,7 @@ const pingTime = (out) => { const m = out.match(/[=<]\s*(\d+(?:\.\d+)?)\s*ms/i) 
 const winFeed = (name) => `$p=${process.pid}; while (Get-Process -Id $p -ErrorAction SilentlyContinue) { $i=[Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces() | Where-Object { $_.Name -eq '${name}' } | Select-Object -First 1; if ($i) { $s=$i.GetIPStatistics(); [Console]::Out.WriteLine("$($s.BytesReceived) $($s.BytesSent)") }; Start-Sleep -Seconds 1 }`;
 
 module.exports = (dir, bin, notify, platform = process.platform) => {
-  mac.tool = path.join(bin, "traverse-vpn");
+  mac.tool = path.join(bin, "acclinevpn-ctl");
   const sys = platform === "win32" ? win : platform === "darwin" ? mac : null;
   let cur = null, host = "", turn = 0, ms = 0, asked = 0, feed = null, seen = null;
   const ping = async () => { if (Date.now() - asked < 8000) return; asked = Date.now(); const h = host; if (!/^[\w.:-]+$/.test(h) || h[0] === "-") return; const r = await run(sys === mac ? "/sbin/ping" : "ping", sys === mac ? ["-c", "1", "-t", "3", h] : ["-n", "1", "-w", "3000", h], { timeout: 6000 }), v = r.code ? 0 : pingTime(r.out); if (h === host) ms = v; };

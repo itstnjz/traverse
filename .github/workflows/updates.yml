@@ -1,15 +1,15 @@
 name: Real updates
 on:
-  push: { branches: [main, updates, style], paths: ["app/electron/update.cjs", "app/test/update-real.mjs", "app/test/update-android.sh", "app/android/app/src/**/Up*", "app/android/app/src/**/Geo*", "app/android/app/src/**/Pin*", "app/android/app/src/**/Card*", "app/android/app/src/**/Icons*", "app/android/app/src/**/TunnelService*", "app/vpnctl/*", "app/electron/icon.cjs", "app/android/app/src/**/note_*", ".github/workflows/updates.yml"] }
+  push: { branches: [main, updates, style], paths: ["app/electron/update.cjs", "app/electron/fetch.cjs", "app/electron/patch.cjs", "app/electron/rename.cjs", "app/test/update-real.mjs", "app/test/update-android.sh", "app/android/app/src/**/Up*", "app/android/app/src/**/Fetch*", "app/android/app/src/**/Patch*", "app/android/app/src/**/Geo*", "app/android/app/src/**/Pin*", "app/android/app/src/**/Card*", "app/android/app/src/**/Icons*", "app/android/app/src/**/TunnelService*", "app/vpnctl/*", "app/electron/icon.cjs", "app/android/app/src/**/note_*", ".github/workflows/updates.yml"] }
   workflow_dispatch:
 permissions: { contents: read }
-env: { XRAY: v26.10.31 }
+env: { XRAY: v26.10.31, BEFORE: d984c12cc93868bd68d658ffa454950e35afa5f4 }
 defaults: { run: { working-directory: app, shell: bash } }
 jobs:
   desktop:
     strategy: { fail-fast: false, matrix: { os: [windows-latest, macos-26-intel] } }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -17,13 +17,20 @@ jobs:
       - uses: actions/setup-go@v5
         with: { go-version: "1.24", cache: false }
       - run: npm ci && npm i --no-save playwright-core@1.58 && npm run build
+      # 2.7.0 is the app as it was released last (2.19), 2.7.1 and 2.7.2 are this one: first the complete installer, then only what changed.
       - run: |
           openssl genrsa -out key.pem 2048; openssl rsa -in key.pem -pubout -out electron/update-key.pem; mkdir -p bin/win-x64 bin/mac-x64
-          if [ "$RUNNER_OS" = macOS ]; then bash scripts/helper.sh darwin amd64 bin/mac-x64; ./bin/mac-x64/traverse-vpn list; fi
-          if [ "$RUNNER_OS" = Windows ]; then A="--win nsis"; F=Traverse-win-x64.exe; else A="--mac dmg --x64"; F=Traverse-mac-x64.dmg; fi
-          for v in 2.7.0 2.7.1; do N=""; if [ "$RUNNER_OS" = Windows ]; then if [ $v = 2.7.0 ]; then N="-c.nsis.shortcutName=Traverse"; else N="-c.productName=AcclineVPN -c.win.executableName=Traverse"; fi; fi # as before and after the new name
-            node -e "const f=require('fs'),p=JSON.parse(f.readFileSync('package.json'));p.version='$v';f.writeFileSync('package.json',JSON.stringify(p))"; for n in 1 2 3; do npx electron-builder $A $N --publish never -c.compression=store > b.log 2>&1 && break; tail -5 b.log; sleep 10; done; mkdir -p r$v; mv dist/$F r$v/; rm -rf dist; done
-          node test/update-real.mjs r2.7.0/$F r2.7.1/$F key.pem
+          git fetch -q --depth 1 origin $BEFORE; git worktree add -q ../../old $BEFORE; O=$PWD/../../old/app; cp electron/update-key.pem $O/electron/; (cd $O && npm ci > /dev/null && npm run build | tail -1; mkdir -p bin/win-x64 bin/mac-x64)
+          if [ "$RUNNER_OS" = macOS ]; then bash scripts/helper.sh darwin amd64 bin/mac-x64; ./bin/mac-x64/acclinevpn-ctl list; (cd $O && bash scripts/helper.sh darwin amd64 bin/mac-x64); fi
+          HERE=$PWD; pack() { node -e "const f=require('fs'),p=JSON.parse(f.readFileSync('package.json'));p.version='$1';f.writeFileSync('package.json',JSON.stringify(p))"; rm -rf dist; for n in 1 2 3; do npx electron-builder $2 --publish never -c.compression=store > b.log 2>&1 && break; tail -5 b.log; sleep 10; done; mkdir -p $HERE/r$1; }
+          if [ "$RUNNER_OS" = Windows ]; then
+            (cd $O; pack 2.7.0 "--win nsis -c.productName=AcclineVPN -c.win.executableName=Traverse"; mv dist/*.exe $HERE/r2.7.0/old.exe)
+            for v in 2.7.1 2.7.2; do pack $v "--win nsis"; mv dist/*.exe r$v/AcclineVPN-win-x64.exe; node scripts/patch.mjs dist/win-unpacked r$v/AcclineVPN-win-x64.patch $v r2.7.1/AcclineVPN-win-x64.patch; done
+          else
+            (cd $O; pack 2.7.0 "--mac dmg --x64"; mv dist/*.dmg $HERE/r2.7.0/old.dmg)
+            for v in 2.7.1 2.7.2; do pack $v "--mac dir --x64"; bash scripts/dmg.sh dist/mac/AcclineVPN.app r$v/AcclineVPN-mac-x64.dmg "AcclineVPN $v"; node scripts/patch.mjs dist/mac/AcclineVPN.app r$v/AcclineVPN-mac-x64.patch $v r2.7.1/AcclineVPN-mac-x64.patch; done
+          fi
+          ls -la r2.7.*; node test/update-real.mjs key.pem
   apk:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -40,7 +47,7 @@ jobs:
           node scripts/cap.mjs && npx cap sync android > /dev/null; cd android; chmod +x gradlew
           sed -i 's/abiFilters "arm64-v8a", "armeabi-v7a"/abiFilters "x86_64"/' app/build.gradle
           for v in 0 1 2; do sed -i "s/versionCode [0-9]*/versionCode 2070$v/; s/versionName \"[0-9.]*\"/versionName \"2.7.$v\"/" app/build.gradle
-            for i in 1 2 3; do ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon --console=plain -q && break; [ $i = 3 ] && exit 1; sleep 40; done; cp app/build/outputs/apk/debug/app-debug.apk ../out/2.7.$v.apk; done
+            for i in 1 2 3; do ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon --console=plain -q && break; [ $i = 3 ] && exit 1; sleep 40; done; cp app/build/outputs/apk/debug/app-debug.apk ../out/2.7.$v.apk; (cd ..; [ $v = 0 ] || node scripts/patch.mjs out/2.7.$v.apk out/2.7.$v.patch 2.7.$v out/2.7.1.patch); done
           cp app/build/outputs/apk/androidTest/debug/*.apk ../out/test.apk; KS=$(sudo find / -name debug.keystore -not -path '/proc/*' 2>/dev/null | head -1); echo "$KS"; keytool -importkeystore -srckeystore $KS -srcstorepass android -destkeystore ../k12 -deststoretype pkcs12 -deststorepass android; openssl pkcs12 -in ../k12 -passin pass:android -nocerts -nodes | openssl pkey > ../out/key.pem
       - uses: actions/upload-artifact@v4
         with: { name: apks, path: app/out, retention-days: 1 }

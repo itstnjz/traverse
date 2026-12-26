@@ -44,8 +44,10 @@ final class Updater {
     static final String NONE = "none", FOUND = "found", LOADING = "loading", READY = "ready", INSTALLING = "installing", ERROR = "error";
     static volatile String state = NONE, version = "", notes = "", error = "";
     static volatile int percent;
+    static volatile boolean paused;
     static volatile Runnable changed;
-    private static JSONObject file;
+    private static JSONObject file, small; // the complete app, and only what changed since the installed one
+    private static volatile String wanted = "";
     private static String from = "";
     private static final Object lock = new Object();
 
@@ -55,6 +57,7 @@ final class Updater {
 
     private static void set(String s, String e) {
         state = s;
+        if (!s.equals(LOADING)) paused = false;
         error = e == null ? "" : e;
         Runnable r = changed;
         if (r != null) r.run();
@@ -88,31 +91,33 @@ final class Updater {
         return false;
     }
 
-    private static HttpURLConnection open(String url, boolean vpn) throws Exception {
+    private static HttpURLConnection open(String url, boolean vpn, String range) throws java.io.IOException {
         Proxy p = vpn ? new Proxy(Proxy.Type.HTTP, new InetSocketAddress("127.0.0.1", VpnPlugin.proxyPort)) : Proxy.NO_PROXY;
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection(p);
         c.setConnectTimeout(12000);
-        c.setReadTimeout(30000);
+        c.setReadTimeout(15000);
         c.setUseCaches(false);
+        if (range != null) { c.setRequestProperty("Range", range); c.setRequestProperty("Accept-Encoding", "identity"); return c; }
         if (c.getResponseCode() != 200) { c.disconnect(); throw new java.io.IOException("status " + c.getResponseCode()); }
         return c;
     }
 
     /** Looks at every source and remembers the newest release that is meant for this app. */
     static void check(Context c) {
+        if (state.equals(LOADING)) return; // it may be waiting for the internet
         synchronized (lock) {
             if (state.equals(INSTALLING)) return;
             try {
                 String mine = installed(c), best = mine;
                 JSONArray src = new JSONArray(prefs(c).getString("sources", "[]"));
-                JSONObject pick = null;
+                JSONObject pick = null, less = null;
                 String at = "", text = "";
                 boolean answered = false;
                 for (int k = 0; k < 2 && !answered; k++) {
                     if (k == 1 && !TunnelService.running) break; // a second try goes through the VPN
                     for (int i = 0; i < src.length(); i++) {
                         try {
-                            HttpURLConnection h = open(src.getString(i) + "latest.json", k == 1);
+                            HttpURLConnection h = open(src.getString(i) + "latest.json", k == 1, null);
                             ByteArrayOutputStream o = new ByteArrayOutputStream();
                             byte[] b = new byte[8192];
                             try (InputStream in = h.getInputStream()) { for (int n; (n = in.read(b)) > 0 && o.size() < 1 << 20; ) o.write(b, 0, n); }
@@ -124,6 +129,8 @@ final class Updater {
                             if (f == null || compare(f.getString("version"), best) <= 0) continue;
                             best = f.getString("version");
                             pick = f;
+                            less = d.getJSONObject("files").optJSONObject("android-patch");
+                            if (less != null && (!best.equals(less.optString("version")) || less.getLong("size") > f.getLong("size") * 0.6)) less = null;
                             at = src.getString(i);
                             text = d.optString("notes", "");
                         } catch (Exception ignored) { }
@@ -132,7 +139,7 @@ final class Updater {
                 if (!answered) { if (state.equals(NONE) || state.equals(ERROR)) set(ERROR, "The update server did not answer. Try again later."); return; }
                 if (pick == null) { clean(c, null); version = ""; set(NONE, null); return; }
                 boolean same = best.equals(version) && state.equals(READY);
-                file = pick; from = at; version = best; notes = text;
+                file = pick; small = less; wanted = pick.getString("sha256"); from = at; version = best; notes = text;
                 clean(c, apk(c));
                 set(same || apk(c).length() == file.getLong("size") ? READY : FOUND, null);
             } catch (Exception e) {
@@ -149,15 +156,23 @@ final class Updater {
 
     private static void clean(Context c, File keep) {
         File[] l = new File(c.getFilesDir(), "update").listFiles();
-        if (l != null) for (File f : l) if (!f.equals(keep)) f.delete();
+        if (l != null) for (File f : l) if (keep == null || !f.getName().startsWith(keep.getName().substring(0, 16))) f.delete(); // what a download left unfinished stays, too
     }
 
-    private static String hex(byte[] b) {
-        StringBuilder s = new StringBuilder();
-        for (byte x : b) s.append(String.format("%02x", x));
-        return s.toString();
+    private static volatile long limit; // Android lets work in the background run for some minutes
+
+    private static boolean get(Context c, JSONObject f, File to) throws Exception {
+        java.util.LinkedHashSet<String> order = new java.util.LinkedHashSet<>();
+        order.add(from);
+        JSONArray src = new JSONArray(prefs(c).getString("sources", "[]"));
+        for (int i = 0; i < src.length(); i++) order.add(src.getString(i));
+        java.util.List<Fetch.Source> l = new java.util.ArrayList<>();
+        for (String u : order) l.add(new Fetch.Source(u, false));
+        if (TunnelService.running) for (String u : order) l.add(new Fetch.Source(u, true));
+        return new Fetch(f, to, l, Updater::open, (p, wait) -> { if (p == percent && wait == paused) return; percent = p; paused = wait; set(LOADING, null); }, () -> limit == 0 || System.currentTimeMillis() < limit || visible()).run();
     }
 
+    /** Normally only what changed is downloaded, a few MB. The complete app is the way out. */
     static boolean download(Context c) {
         synchronized (lock) {
             if (state.equals(READY)) return true;
@@ -165,36 +180,17 @@ final class Updater {
             percent = 0;
             set(LOADING, null);
             try {
-                long size = file.getLong("size");
-                JSONArray parts = file.getJSONArray("parts"), src = new JSONArray(prefs(c).getString("sources", "[]"));
-                java.util.LinkedHashSet<String> order = new java.util.LinkedHashSet<>();
-                order.add(from);
-                for (int i = 0; i < src.length(); i++) order.add(src.getString(i));
-                File out = apk(c), tmp = new File(out.getPath() + ".part");
-                for (int k = 0; k < (TunnelService.running ? 2 : 1); k++) for (String base : order) {
-                    boolean github = base.startsWith("https://raw.githubusercontent.com/"); // it holds large files in parts
-                    try (OutputStream o = new FileOutputStream(tmp)) {
-                        MessageDigest h = MessageDigest.getInstance("SHA-256");
-                        long done = 0;
-                        byte[] b = new byte[65536];
-                        for (int i = 0; i < (github ? parts.length() : 1); i++) {
-                            HttpURLConnection u = open(base + (github ? parts.getString(i) : file.getString("name")), k == 1);
-                            try (InputStream in = u.getInputStream()) {
-                                for (int n; (n = in.read(b)) > 0; ) {
-                                    if ((done += n) > size) throw new java.io.IOException("too long");
-                                    o.write(b, 0, n);
-                                    h.update(b, 0, n);
-                                    int p = (int) (done * 100 / size);
-                                    if (p != percent) { percent = p; set(LOADING, null); }
-                                }
-                            }
-                        }
-                        o.close();
-                        if (done == size && hex(h.digest()).equals(file.getString("sha256")) && tmp.renameTo(out)) { set(READY, null); return true; }
-                    } catch (Exception ignored) { }
-                    tmp.delete();
-                }
-            } catch (Exception ignored) { }
+                File out = apk(c);
+                if (small != null) try {
+                    File p = new File(out.getPath() + ".patch");
+                    if (get(c, small, p)) { Patch.apply(p, new File(c.getApplicationInfo().sourceDir), out, file.getString("sha256")); p.delete(); set(READY, null); return true; }
+                    set(FOUND, null);
+                    return false;
+                } catch (Exception e) { android.util.Log.i("UPTEST", "patch: " + e); small = null; percent = 0; set(LOADING, null); }
+                if (get(c, file, out)) { set(READY, null); return true; }
+                set(FOUND, null);
+                return false;
+            } catch (Exception e) { android.util.Log.i("UPTEST", "download: " + e); }
             set(ERROR, "The update could not be downloaded. Try again.");
             return false;
         }
@@ -221,7 +217,7 @@ final class Updater {
                         for (int n; (n = in.read(b)) > 0; ) { o.write(b, 0, n); h.update(b, 0, n); }
                         s.fsync(o);
                     }
-                    if (!hex(h.digest()).equals(file.getString("sha256"))) { apk(c).delete(); throw new IllegalStateException("damaged"); }
+                    if (!Fetch.hex(h.digest()).equals(file.getString("sha256"))) { apk(c).delete(); throw new IllegalStateException("damaged"); }
                     set(INSTALLING, null);
                     Intent i = new Intent(c, UpdateReceiver.class).setAction(UpdateReceiver.STATUS).setPackage(c.getPackageName());
                     s.commit(PendingIntent.getBroadcast(c, id, i, PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0)).getIntentSender());
@@ -242,12 +238,14 @@ final class Updater {
     }
 
     static boolean free(Context c) { return !c.getSystemService(ConnectivityManager.class).isActiveNetworkMetered(); }
+    /** What changed is so small that it may also use mobile data. */
+    static boolean light(Context c) { return free(c) || (small != null && small.optLong("size", 1L << 40) < 15 << 20); }
     static boolean auto(Context c) { return prefs(c).getBoolean("auto", true); }
 
     /** What happens without the app being open: look, download on Wi-Fi, then install if no VPN would be interrupted. */
     static void background(Context c) {
         check(c);
-        if (state.equals(FOUND) && auto(c) && free(c)) download(c);
+        if (state.equals(FOUND) && auto(c) && light(c)) { limit = System.currentTimeMillis() + 8 * 60000; try { download(c); } finally { limit = 0; } }
         if (!state.equals(FOUND) && !state.equals(READY)) return;
         boolean vpn = TunnelService.running || (Build.VERSION.SDK_INT >= 30 && Ikev2.up(c));
         if (state.equals(READY) && auto(c) && allowed(c) && Build.VERSION.SDK_INT >= 31 && !vpn && !visible()) { install(c); return; }
@@ -256,7 +254,7 @@ final class Updater {
         note(c, c.getString(R.string.update_title, version), c.getString(state.equals(READY) ? R.string.update_ready : R.string.update_found), open(c));
     }
 
-    /** Android has one switch per app, "Allow from this source". It has to be on before Traverse may install anything. */
+    /** Android has one switch per app, "Allow from this source". It has to be on before AcclineVPN may install anything. */
     static boolean allowed(Context c) { return Build.VERSION.SDK_INT < 26 || c.getPackageManager().canRequestPackageInstalls(); }
 
     static PendingIntent open(Context c) {

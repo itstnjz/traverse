@@ -60,7 +60,7 @@ The AcclineVPN app (2.0 or later) gets one `flux://` link with all of them. It t
 
 Flux is a way of finding and combining routes. The encryption is Xray's REALITY, Hysteria2 and TLS; Flux adds no cryptography of its own. It only looks for doors on your servers and on Cloudflare, never on other people's machines.
 
-A port that another program already uses is left out. Open the rest in your hosting provider's firewall. Locations need AcclineVPN 2.2 too: run `sudo traverse update` on each.
+A port that another program already uses is left out. Open the rest in your hosting provider's firewall. Locations need AcclineVPN 2.2 too: run `sudo acclinevpn update` on each.
 
 ### More protocols
 
@@ -114,13 +114,13 @@ A tunnel on your own domain removes the last two limits, not the first. Point it
 
 | Command | What it does |
 | --- | --- |
-| `traverse info` | Show the panel address, or the join code on a location |
-| `traverse status` | Show whether it is running |
-| `traverse logs` | Follow the log |
-| `traverse restart` | Restart it and Xray |
-| `traverse reset-admin` | Set a new password and turn off two-step sign-in |
-| `traverse update` | Upgrade AcclineVPN, Xray and cloudflared; users and settings stay |
-| `traverse uninstall` | Remove it, and its data if you agree |
+| `acclinevpn info` | Show the panel address, or the join code on a location |
+| `acclinevpn status` | Show whether it is running |
+| `acclinevpn logs` | Follow the log |
+| `acclinevpn restart` | Restart it and Xray |
+| `acclinevpn reset-admin` | Set a new password and turn off two-step sign-in |
+| `acclinevpn update` | Upgrade AcclineVPN, Xray and cloudflared; users and settings stay |
+| `acclinevpn uninstall` | Remove it, and its data if you agree |
 
 ## How limits behave
 
@@ -150,7 +150,7 @@ Quota is in bytes; dates are Unix seconds.
 
 ## Publishing a new version
 
-The installer downloads from the `release` branch: `install.sh`, `traverse-linux-amd64`, `traverse-linux-arm64` and `SHA256SUMS`. Replace all four together and push. Servers get the new version with `traverse update`.
+The installer downloads from the `release` branch: `install.sh`, `traverse-linux-amd64`, `traverse-linux-arm64` and `SHA256SUMS`. Replace all four together and push. Servers get the new version with `acclinevpn update`.
 
 ## Build from source
 
@@ -160,7 +160,7 @@ Needs Go 1.24 and Node 18. The server uses only Go's standard library.
 sh web/build.sh && go test ./... && CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" .
 ```
 
-The tests use stand-ins for Xray and cloudflared from `testdata`. The typefaces are Geist and Vazirmatn (SIL Open Font License); flags are from country-flag-icons (MIT); the icons inside the apps and on the customer page are from the Solar set by 480 Design (CC BY 4.0, sizes and line widths adapted).
+The tests use stand-ins for Xray and cloudflared from `testdata`. Persian is set in Vazirmatn (SIL Open Font License); flags are from country-flag-icons (MIT); the icons inside the apps and on the customer page are from the Solar set by 480 Design (CC BY 4.0, sizes and line widths adapted).
 
 ## Apps
 

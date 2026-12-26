@@ -16,7 +16,7 @@ jobs:
       # app/mac-built.txt: when this version of the Mac app was already built elsewhere (branch mac-built), no Mac is needed here.
       - id: l
         run: |
-          W='{"os":"windows-latest","name":"Traverse-Windows"}'; M='{"os":"macos-26-intel","name":"Traverse-Mac"}'
+          W='{"os":"windows-latest","name":"AcclineVPN-Windows"}'; M='{"os":"macos-26-intel","name":"AcclineVPN-Mac"}'
           if [ "$(head -1 app/mac-built.txt)" = "$(jq -r .version app/package.json)" ]; then echo "list=[$W]" >> $GITHUB_OUTPUT; echo "built=yes" >> $GITHUB_OUTPUT; else echo "list=[$W,$M]" >> $GITHUB_OUTPUT; fi
       - id: k
         env: { K: "${{ secrets.ANDROID_KEYSTORE }}", P: "${{ secrets.ANDROID_KEYSTORE_PASSWORD }}" }
@@ -53,9 +53,11 @@ jobs:
       - run: |
           cd android && chmod +x gradlew
           for n in 1 2 3; do ./gradlew assembleRelease --no-daemon --console=plain && break; [ $n = 3 ] && exit 1; sleep $((n * 60)); done
-      - run: cp android/app/build/outputs/apk/release/app-release.apk Traverse.apk && ls -la Traverse.apk && unzip -l Traverse.apk | grep -E "libgojni|geo|index.html"
+      - run: |
+          cp android/app/build/outputs/apk/release/app-release.apk AcclineVPN.apk && ls -la AcclineVPN.apk && unzip -l AcclineVPN.apk | grep -E "libgojni|geo|index.html"
+          bash scripts/before.sh AcclineVPN.patch; node scripts/patch.mjs AcclineVPN.apk AcclineVPN.patch "$(jq -r .version package.json)" before/AcclineVPN.patch
       - uses: actions/upload-artifact@v4
-        with: { name: Traverse-Android, path: app/Traverse.apk, if-no-files-found: error }
+        with: { name: AcclineVPN-Android, path: "app/AcclineVPN.apk\napp/AcclineVPN.patch", if-no-files-found: error }
   desktop:
     needs: key
     strategy: { fail-fast: false, matrix: { include: "${{ fromJSON(needs.key.outputs.list) }}" } }
@@ -75,13 +77,13 @@ jobs:
         env: { PUB: "${{ needs.key.outputs.pub }}" }
       - run: |
           if [ "$RUNNER_OS" = Windows ]; then bash scripts/xray.sh windows-64 bin/win-x64; bash scripts/helper.sh windows amd64 bin/win-x64; else bash scripts/xray.sh macos-arm64-v8a bin/mac-arm64; bash scripts/xray.sh macos-64 bin/mac-x64; bash scripts/helper.sh darwin arm64 bin/mac-arm64; bash scripts/helper.sh darwin amd64 bin/mac-x64; fi
-          # macOS sometimes reports a busy disk while making the image, so try again before giving up
+          # Downloads fail now and then, so try again before giving up
           # With an Apple Developer ID (repository secrets), the Mac app is signed and notarised, so macOS opens it without warnings.
-          SIGN=""; if [ "$RUNNER_OS" = macOS ] && [ -n "$CSC_LINK" ]; then SIGN="-c.mac.identity=$APPLE_TEAM_ID -c.mac.hardenedRuntime=true -c.mac.notarize=true"; else unset CSC_LINK; fi
-          # On Windows the name is given here: the program file stays Traverse.exe, which shortcuts and firewalls know (see README).
-          NAME=""; [ "$RUNNER_OS" = Windows ] && NAME="-c.productName=AcclineVPN -c.win.executableName=Traverse"
-          for n in 1 2 3; do npx electron-builder --publish never $NAME $SIGN && break; [ $n = 3 ] && exit 1; sleep 15; rm -rf dist; done
-          if [ "$RUNNER_OS" = macOS ]; then for d in dist/*.dmg; do hdiutil convert "$d" -quiet -format ULMO -o small.dmg && mv -f small.dmg "$d"; done; fi
+          SIGN=""; [ "$RUNNER_OS" = macOS ] && SIGN="--mac dir --arm64 --x64"; if [ "$RUNNER_OS" = macOS ] && [ -n "$CSC_LINK" ]; then SIGN="$SIGN -c.mac.identity=$APPLE_TEAM_ID -c.mac.hardenedRuntime=true -c.mac.notarize=true"; else unset CSC_LINK; fi
+          for n in 1 2 3; do npx electron-builder --publish never $SIGN && break; [ $n = 3 ] && exit 1; sleep 15; rm -rf dist; done
+          if [ "$RUNNER_OS" = macOS ]; then for x in "mac-arm64 arm64" "mac x64"; do set -- $x; bash scripts/dmg.sh dist/$1/AcclineVPN.app dist/AcclineVPN-mac-$2.dmg "AcclineVPN $(node -p "require('./package.json').version")"; done; fi
+          # What changed since the last release: the files that the updater of an installed app needs
+          V=$(node -p "require('./package.json').version"); for x in "win-unpacked win-x64" "mac-arm64/AcclineVPN.app mac-arm64" "mac/AcclineVPN.app mac-x64"; do set -- $x; [ -d "dist/$1" ] || continue; bash scripts/before.sh AcclineVPN-$2.patch; node scripts/patch.mjs "dist/$1" dist/AcclineVPN-$2.patch "$V" before/AcclineVPN-$2.patch; done
           ls -la dist
         env:
           CSC_LINK: ${{ secrets.MAC_CERTIFICATE }}
@@ -90,7 +92,7 @@ jobs:
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
       - uses: actions/upload-artifact@v4
-        with: { name: "${{ matrix.name }}", path: "app/dist/*.exe\napp/dist/*.dmg", if-no-files-found: error }
+        with: { name: "${{ matrix.name }}", path: "app/dist/*.exe\napp/dist/*.dmg\napp/dist/*.patch", if-no-files-found: error }
   # Puts the finished installers on the "apps" branch, so they have plain download links.
   publish:
     needs: [key, android, desktop]
@@ -103,15 +105,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with: { path: files, pattern: Traverse-*, merge-multiple: true }
+        with: { path: files, pattern: AcclineVPN-*, merge-multiple: true }
       - env: { K: "${{ secrets.ANDROID_KEYSTORE }}", P: "${{ secrets.ANDROID_KEYSTORE_PASSWORD }}", BUILT: "${{ needs.key.outputs.built }}" }
         run: |
-          mkdir out; find files -type f \( -name '*.apk' -o -name '*.exe' -o -name '*.dmg' \) -exec cp {} out/ \;
+          mkdir out; find files -type f \( -name '*.apk' -o -name '*.exe' -o -name '*.dmg' -o -name '*.patch' \) -exec cp {} out/ \;
           ls out/*.apk out/*.exe
           git fetch -q --depth 1 origin apps && git show FETCH_HEAD:latest.json > old.json || true
-          if [ "$BUILT" = yes ]; then mkdir m; git fetch -q --depth 1 origin mac-built:mac-built; git archive mac-built | tar -x -C m; for a in arm64 x64; do cat m/Traverse-mac-$a.dmg.part-* > out/Traverse-mac-$a.dmg; done; tail -n +2 app/mac-built.txt | (cd out; sha256sum -c -) || exit 1; fi
-          if ! ls out/*.dmg; then git archive FETCH_HEAD | tar -x -C out --wildcards 'Traverse-mac-*'; for f in out/*.part-aa; do [ -e "$f" ] || continue; n="${f%.part-aa}"; cat "$n".part-* > "$n"; rm "$n".part-*; done; for f in out/*.dmg; do touch "$f.old"; done; fi
-          (cd out; sha256sum *.apk *.exe *.dmg > SHA256SUMS)
+          if [ "$BUILT" = yes ]; then mkdir m; git fetch -q --depth 1 origin mac-built:mac-built; git archive mac-built | tar -x -C m; for a in arm64 x64; do cat m/AcclineVPN-mac-$a.dmg.part-* > out/AcclineVPN-mac-$a.dmg; cp m/AcclineVPN-mac-$a.patch out/; done; tail -n +2 app/mac-built.txt | (cd out; sha256sum -c -) || exit 1; fi
+          if ! ls out/*.dmg; then git archive FETCH_HEAD | tar -x -C out --wildcards 'AcclineVPN-mac-*'; for f in out/*.part-aa; do [ -e "$f" ] || continue; n="${f%.part-aa}"; cat "$n".part-* > "$n"; rm "$n".part-*; done; for f in out/*.dmg out/AcclineVPN-mac-*.patch; do touch "$f.old"; done; fi
+          (cd out; sha256sum *.apk *.exe *.dmg *.patch > SHA256SUMS)
           KEY=""; if [ -n "$K" ]; then KEY=$RUNNER_TEMP/key.pem; echo "$K" | base64 -di > $RUNNER_TEMP/k; export Q=$(openssl rand -hex 16); keytool -importkeystore -srckeystore $RUNNER_TEMP/k -srcstorepass:env P -srcalias traverse -destkeystore $RUNNER_TEMP/k12 -deststoretype pkcs12 -deststorepass:env Q; openssl pkcs12 -in $RUNNER_TEMP/k12 -passin env:Q -nocerts -nodes | openssl pkey > $KEY; fi
           node app/scripts/release.mjs out "$KEY" old.json; [ -z "$KEY" ] || rm $KEY $RUNNER_TEMP/k $RUNNER_TEMP/k12
           ls -la out; cd out

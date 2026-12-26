@@ -1,7 +1,8 @@
 // The iPhone and web version: a speed test and nothing else. It contains no VPN code.
 import { h, render } from "preact";
 import { useState } from "preact/hooks";
-import { Speed, LangSeg, Seg, Logo } from "./ui.jsx";
+import { LangSeg, Seg, Logo } from "./ui.jsx";
+import { Speed } from "./speed.jsx";
 import { mode, setTheme } from "./theme.js";
 import { t, lang, setLang } from "./i18n.js";
 function App() {

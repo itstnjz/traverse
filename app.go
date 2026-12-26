@@ -25,7 +25,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -176,6 +176,40 @@ func addDay(m map[int64]map[int64]int64, day, key, n int64) {
 	m[day][key] += n
 }
 
+// day is the day that a moment belongs to where the user lives, as the midnight of that date in UTC.
+func (u *User) day(ts int64) int64 { return (ts + int64(u.Zone)*60) / 86400 * 86400 }
+
+// zoned remembers the time zone that a user's app names in its requests.
+func (a *App) zoned(u *User, r *http.Request) {
+	z, err := strconv.Atoi(r.URL.Query().Get("tz"))
+	if err != nil || z < -840 || z > 840 || z == u.Zone {
+		return
+	}
+	u.Zone = z
+	a.st.edit(func(d *Data) error {
+		for _, x := range d.Users {
+			if x.ID == u.ID {
+				x.Zone = z
+			}
+		}
+		return nil
+	})
+}
+
+// dayList is what a user used on each of the last 35 days, on all devices together: the newest date, then the bytes, newest first.
+func (a *App) dayList(u *User) string {
+	day, l := u.day(time.Now().Unix()), []string{}
+	a.st.mu.RLock()
+	defer a.st.mu.RUnlock()
+	for i := int64(0); i < 35; i++ {
+		l = append(l, strconv.FormatInt(a.st.d.UserDays[day-i*86400][u.ID], 36))
+	}
+	for len(l) > 1 && l[len(l)-1] == "0" {
+		l = l[:len(l)-1]
+	}
+	return time.Unix(day, 0).UTC().Format("2006-01-02") + ";" + strings.Join(l, ",")
+}
+
 // account books the traffic one location measured over the last secs seconds.
 func (a *App) account(server int64, now time.Time, secs int64, us, is map[string]*traffic, ips map[string][]string, seq int64) {
 	ts := now.Unix()
@@ -209,7 +243,7 @@ func (a *App) account(server int64, now time.Time, secs int64, us, is map[string
 		sum.Up += t.Up
 		sum.Down += t.Down
 		lv.users[u.ID] = traffic{t.Up / secs, t.Down / secs}
-		addDay(d.UserDays, day, u.ID, t.Up+t.Down)
+		addDay(d.UserDays, u.day(ts), u.ID, t.Up+t.Down)
 		if u.StartDays > 0 && u.ExpiresAt == 0 {
 			u.ExpiresAt = ts + u.StartDays*86400
 		}
@@ -358,10 +392,10 @@ func (a *App) loop(ctx context.Context) {
 func (a *App) dailyBackup(now time.Time) {
 	dir := filepath.Join(a.st.dir, "backups")
 	os.MkdirAll(dir, 0o700)
-	b, name := a.st.Snapshot(), "traverse-"+now.Format("2006-01-02")+".json"
+	b, name := a.st.Snapshot(), "acclinevpn-"+now.Format("2006-01-02")+".json"
 	os.WriteFile(filepath.Join(dir, name), b, 0o600)
-	l, _ := filepath.Glob(filepath.Join(dir, "traverse-*.json"))
-	sort.Strings(l)
+	l, _ := filepath.Glob(filepath.Join(dir, "*-????-??-??.json"))
+	slices.SortFunc(l, func(a, b string) int { return strings.Compare(a[len(a)-15:], b[len(b)-15:]) }) // by date; older ones carry the old name
 	for len(l) > 14 {
 		os.Remove(l[0])
 		l = l[1:]

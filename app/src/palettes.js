@@ -59,6 +59,13 @@ export function colors(p, dark) {
       "g-blue": t(main), "g-violet": t(pop), "g-green": t(land), "g-yellow": t(water), "g-on": tint(main, 0.86, 0.55, 0.09), "m-violet": m(pop), "m-green": m(land), "m-yellow": m(water), "m-blue": m(main), "m-rose": tint(space, 0.85, 1.4, 0.09) });
   }
   v.line = v.ink + (dark ? "14" : "12"); v.space = space; v.pop = pop;
+  // Behind every page lies the planet's own light, out of focus: water, land and the color of the buttons. Glass needs something to show.
+  const glow = (at, hex, a) => `radial-gradient(${at},${hex}${a},${hex}00)`, k = p.black ? ["26", "1c", "1c"] : dark ? ["4a", "38", "34"] : ["5c", "46", "2e"];
+  v.scene = [glow("78% 46% at 4% 2%", water, k[0]), glow("70% 40% at 104% 26%", v.blue, k[2]), glow("84% 46% at 100% 98%", land, k[1]), glow("80% 44% at -6% 80%", water, k[1]), `linear-gradient(${page},${dark ? page : over(page, space, 0.5)})`].join(",");
+  // Under the power button: the lower half of the planet, seen through frosted glass.
+  const mist = dark ? page : "#ffffff"; v.frost = [`linear-gradient(${mist}${dark ? "a6" : "b8"},${mist}${dark ? "d0" : "9e"})`, glow("30% 24% at 20% 8%", land, "e6"), glow("26% 22% at 82% 16%", land, "d0"), glow("34% 20% at 56% 40%", land, "8c"), glow("92% 62% at 50% -6%", water, "f2"), glow("90% 40% at 50% 104%", v.blue, dark ? "66" : "4d"), `linear-gradient(${space},${page})`].join(",");
+  // The card with the plan: the main color, deep enough for white text in every palette.
+  v["plan-a"] = until(ok(0.5, Math.min(Math.max(aC, 0.03), 0.19), aH), "#ffffff", 5.4, -0.01); v["plan-b"] = ok(0.33, Math.min(Math.max(aC, 0.025) * 0.8, 0.14), aH + 14); v["plan-c"] = pop;
   return { css: v, earth: { space, water, land, pop, main: v.blue }, page, accent: v.blue, deep: v.deep, back: space, rim: tint(main, dark ? 0.9 : 0.96, 0.5, 0.08), mid: dark ? space : water, ink: v.ink, on: v.on, card: v.card, mute: v.mute, set: [space, water, land, main, pop] };
 }
 

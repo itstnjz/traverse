@@ -30,7 +30,7 @@ func outboundIP() string {
 
 func die(err error) {
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "traverse:", err)
+		fmt.Fprintln(os.Stderr, "acclinevpn:", err)
 		os.Exit(1)
 	}
 }
@@ -50,13 +50,13 @@ func printInfo(st *Store) {
 
 const help = `AcclineVPN ` + "%s" + `
 
-  traverse info            show the panel address and username, or the join code on a location
-  traverse status          show whether the panel and tunnel are running
-  traverse logs            follow the panel log
-  traverse restart         restart the panel and Xray
-  traverse reset-admin     set a new password and turn off two-step sign-in
-  traverse update          upgrade AcclineVPN, Xray and cloudflared; users and settings stay
-  traverse uninstall       remove AcclineVPN
+  acclinevpn info            show the panel address and username, or the join code on a location
+  acclinevpn status          show whether the panel and tunnel are running
+  acclinevpn logs            follow the panel log
+  acclinevpn restart         restart the panel and Xray
+  acclinevpn reset-admin     set a new password and turn off two-step sign-in
+  acclinevpn update          upgrade AcclineVPN, Xray and cloudflared; users and settings stay
+  acclinevpn uninstall       remove AcclineVPN
 `
 
 func main() {
@@ -156,7 +156,7 @@ func serve(dir, bin string) error {
 		return err
 	}
 	if st.Admin().Hash == "" {
-		return fmt.Errorf("run `traverse init` first")
+		return fmt.Errorf("run `acclinevpn init` first")
 	}
 	a := newApp(st, bin)
 	a.buildPanel()
