@@ -4,16 +4,14 @@ on:
   push: { branches: [style], paths: ["app/test/released.mjs", ".github/workflows/released.yml"] }
   workflow_dispatch:
 permissions: { contents: read }
-env: { OLD: ee1123d9c5732b66f3c7b9f25e687c07c19dc71e }
 jobs:
   update:
-    strategy: { fail-fast: false, matrix: { include: [{ os: windows-latest, whole: 1 }, { os: windows-2022, whole: 1 }, { os: macos-26-intel }] } }
+    strategy: { fail-fast: false, matrix: { os: [windows-latest, windows-2022, macos-26-intel], old: [ee1123d9c5732b66f3c7b9f25e687c07c19dc71e, 486f359876055e94b4746087b12c84f30b404064] } }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
-    env: { WHOLE: "${{ matrix.whole }}" }
     defaults: { run: { working-directory: app, shell: bash } }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
-      - run: npm i --no-save --ignore-scripts playwright-core@1.58 > /dev/null 2>&1; node test/released.mjs $OLD
+      - run: npm i --no-save --ignore-scripts playwright-core@1.58 > /dev/null 2>&1; node test/released.mjs ${{ matrix.old }}
