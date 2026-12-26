@@ -175,7 +175,7 @@ func TestMoreKinds(t *testing.T) {
 			t.Fatal(p, err)
 		}
 	}
-	if len(seen) != 12 {
+	if len(seen) != 16 {
 		t.Fatal(len(seen))
 	}
 	// What an app is told matches what the server expects of it.
@@ -391,7 +391,7 @@ func TestMoreFiles(t *testing.T) {
 			keys[strings.Fields(string(b))[3]]++
 		}
 	}
-	if len(keys) != 3 {
+	if len(keys) != 4 {
 		t.Fatal("devices share a key", keys)
 	}
 	if _, _, _, ok := a.vpnFile(u, "0-999-1.conf"); ok {

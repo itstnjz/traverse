@@ -79,3 +79,6 @@ pre.log{margin:0;direction:ltr;text-align:left;font:12.500px/1.6 ui-monospace,mo
 .mini{margin:12px -14px 0}.mini .hide{display:none}.mini .sites th:first-child{width:56%}
 .choice{display:flex;gap:12px;align-items:flex-start;width:100%;text-align:start;padding:12px 14px;border:1px solid var(--line);border-radius:12px}.choice.on{border-color:var(--s1)}.choice>i{width:20px;height:20px;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--edge);flex:none;display:grid;place-items:center;margin-top:1px}.choice.on>i{background:var(--s1);box-shadow:none;color:#fff}.choice>i svg{width:13px;height:13px;stroke-width:3}.choice b{display:block;font-weight:560}
 .brand svg.m{width:27px;height:27px}.word svg{width:108px;height:10.320px}
+/* scrolling: only a thin thumb, with nothing behind it */
+@media(hover:hover) and (pointer:fine){*::-webkit-scrollbar{width:14px;height:14px}*::-webkit-scrollbar-track,*::-webkit-scrollbar-corner{background:transparent}*::-webkit-scrollbar-thumb{min-height:52px;border-radius:9px;border:4px solid transparent;background:color-mix(in srgb,var(--ink) 24%,transparent) padding-box}*::-webkit-scrollbar-thumb:hover{border-width:3px;background:color-mix(in srgb,var(--ink) 40%,transparent) padding-box}}
+@supports not selector(::-webkit-scrollbar){*{scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--ink) 28%,transparent) transparent}}

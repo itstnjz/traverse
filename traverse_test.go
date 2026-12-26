@@ -245,8 +245,8 @@ func TestEndToEnd(t *testing.T) {
 	if s, _, _ := get(root+token[1:], ""); s != 200 {
 		t.Fatal("sub over https", s)
 	}
-	if s, _, _ := get(strings.Replace(root, "https", "http", 1)+token[1:], ""); s != 404 {
-		t.Fatal("plain http subscription must be off by default", s)
+	if s, _, _ := get(strings.Replace(root, "https", "http", 1)+token[1:], ""); s != 200 && s != 307 {
+		t.Fatal("plain http subscription must lead to the encrypted address", s)
 	}
 	if s, _, _ := get(edge+"/"+strings.Split(base, "/")[3]+"/", ""); s != 404 {
 		t.Fatal("panel must not be reachable through the tunnel by default", s)

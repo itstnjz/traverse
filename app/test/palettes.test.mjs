@@ -4,5 +4,5 @@ const lum = (h) => { const [r, g, b] = [1, 3, 5].map((i) => parseInt(h.slice(i, 
 for (const [name, list, dark] of [["light", LIGHT, false], ["dark", DARK, true]]) test(name + " palettes", () => {
   assert.equal(new Set(list.map((p) => p.k)).size, list.length);
   for (const p of list) { const { css: c } = colors(p, dark); if (!c) continue; for (const k in c) assert.ok(!/NaN|undefined/.test(c[k]), p.k + " " + k);
-    for (const [a, b, min] of [["ink", "page", 10], ["ink", "well", 9], ["mute", "well", 4.5], ["mute", "card", 4.5], ["on", "deep", 4.5], ["on", "blue", 3], ["blue", "card", 3], ["ghost", "sheet", 3]]) assert.ok(ratio(c[a], c[b]) >= min, `${p.k}: ${a} on ${b} is ${ratio(c[a], c[b]).toFixed(2)}`); }
+    for (const [a, b, min] of [["ink", "page", 10], ["ink", "well", 9], ["mute", "well", 4.5], ["mute", "card", 4.5], ["on", "fill", 4.5], ["on", "blue", 3], ["blue", "card", 3], ["ghost", "sheet", 3]]) assert.ok(ratio(c[a], c[b]) >= min, `${p.k}: ${a} on ${b} is ${ratio(c[a], c[b]).toFixed(2)}`); }
 });

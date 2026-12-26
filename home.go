@@ -171,7 +171,7 @@ func (a *App) serveHome(w http.ResponseWriter, r *http.Request, u *User, file st
 	case "home/manifest.json":
 		h.Set("Content-Type", "application/manifest+json")
 		h.Set("Cache-Control", "no-cache")
-		b, _ := json.Marshal(M{"name": "AcclineVPN", "short_name": "AcclineVPN", "display": "standalone", "start_url": "./?" + r.URL.RawQuery, "scope": "./", "background_color": "#f5f9fe", "theme_color": "#f5f9fe",
+		b, _ := json.Marshal(M{"name": "AcclineVPN", "short_name": "AcclineVPN", "display": "standalone", "start_url": "./?" + r.URL.RawQuery, "scope": "./", "background_color": "#f3f5f8", "theme_color": "#f3f5f8",
 			"icons": []M{{"src": "icon.png?c=" + url.QueryEscape(r.URL.Query().Get("c")), "type": "image/png", "sizes": "180x180"}}})
 		w.Write(b)
 	case "home/sub":
