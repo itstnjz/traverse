@@ -3,6 +3,7 @@ import G from "./glyphs.json";
 import { h, Fragment } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Spring, calm } from "./spring.js";
+import { sheetDrag } from "./drag.js";
 import { startDial } from "./dial.js";
 import { runTest } from "./speedtest.js";
 import { t, N, mbps, load, save, loc, lang } from "./i18n.js";
@@ -21,8 +22,10 @@ export const Tabs = ({ list, on, set }) => <nav aria-label={t("Menu")}><div clas
 export const Seg = ({ list, on, set, label }) => { const k = Math.max(0, list.findIndex((x) => x[0] === on)); return <div class="seg" role="group" aria-label={label} style={{ "--n": list.length }}><i style={{ transform: `translateX(${k * 100 * (lang === "fa" ? -1 : 1)}%)` }} />{list.map(([v, n]) => <button type="button" key={v} aria-pressed={on === v} onClick={() => set(v)}>{n}</button>)}</div>; };
 export const LangSeg = ({ set }) => <Seg label={t("Language")} list={[["en", "English"], ["fa", "فارسی"]]} on={lang} set={set} />;
 export function Sheet({ open, close, title, children, c = "" }) {
+  const box = useRef(), veil = useRef(), shut = useRef(); shut.current = close;
+  useEffect(() => (open ? sheetDrag(box.current, veil.current, () => shut.current()) : undefined), [open]);
   useEffect(() => { if (!open) return; const k = (e) => e.key === "Escape" && close(); addEventListener("keydown", k); return () => removeEventListener("keydown", k); }, [open]);
-  return <><div class={"veil" + (open ? " on" : "")} onClick={close} /><div class={"sheet " + c + (open ? " on" : "")} role="dialog" aria-hidden={!open} aria-label={title}><h2 class="h2">{title}</h2>{children}</div></>;
+  return <><div ref={veil} class={"veil" + (open ? " on" : "")} onClick={close} /><div ref={box} class={"sheet " + c + (open ? " on" : "")} role="dialog" aria-hidden={!open} aria-label={title}><h2 class="h2">{title}</h2>{children}</div></>;
 }
 
 const Tile = ({ c, i, l, v, f, u, now }) => <div class={"tile " + c + (now ? " now" : "") + (v === null ? " idle" : "")}><I n={i} /><span>{t(l)}</span><b>{v === null ? "–" : typeof v === "string" ? <span class="ltr one">{v}</span> : <><Num v={v} f={f} /> <small>{t(u)}</small></>}</b></div>;

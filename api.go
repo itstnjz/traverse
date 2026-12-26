@@ -30,7 +30,7 @@ var distFS embed.FS
 //go:embed web/dist/qr.js
 var qrJS string
 
-var version = "2.20.0"
+var version = "2.21.0"
 
 type handler func(r *http.Request) (any, error)
 
