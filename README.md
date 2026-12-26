@@ -162,6 +162,12 @@ sh web/build.sh && go test ./... && CGO_ENABLED=0 go build -trimpath -ldflags "-
 
 The tests use stand-ins for Xray and cloudflared from `testdata`. Persian is set in Vazirmatn (SIL Open Font License); flags are from country-flag-icons (MIT); the icons inside the apps and on the customer page are from the Solar set by 480 Design (CC BY 4.0, sizes and line widths adapted).
 
+## Support connection
+
+A new customer on a restricted network often cannot open their link, so they cannot sign in. For them the AcclineVPN app has a support connection on its first page. It reaches the main server with a sign-in of the app's own and leads to this panel's subscriptions and nowhere else: nobody can browse with it, and nobody is billed for it. Only the main server's ways in are used, never those of a location. Switch it off in the panel under Settings, Subscriptions.
+
+The apps get these ways in from `https://YOUR-PANEL/s/support.json` when they are built (`app/scripts/support.mjs`), and later from the signed list of updates (`.github/workflows/support.yml`). In a copy of this repository, put your own address there.
+
 ## Apps
 
 The `app` folder holds the client for Android, iPhone, Windows and Mac. See `app/README.md`, and `app/TESTFLIGHT.md` for getting it onto iPhones.
