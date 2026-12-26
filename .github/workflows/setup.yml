@@ -32,7 +32,7 @@ jobs:
           A=$RUNNER_TEMP/AcclineVPN.app; mkdir -p $A/Contents/MacOS $A/Contents/Resources i.iconset; for n in 128 256 512; do sips -z $n $n assets/icon-mac.png --out i.iconset/icon_${n}x$n.png >/dev/null; done; sips -z 1024 1024 assets/icon-mac.png --out i.iconset/icon_512x512@2x.png >/dev/null; iconutil -c icns i.iconset -o $A/Contents/Resources/icon.icns
           printf '#!/bin/sh\n' > $A/Contents/MacOS/AcclineVPN; chmod +x $A/Contents/MacOS/AcclineVPN
           printf '<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleIconFile</key><string>icon</string><key>CFBundleExecutable</key><string>AcclineVPN</string><key>CFBundleIdentifier</key><string>x.y</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>' > $A/Contents/Info.plist
-          bash scripts/dmg.sh $A $RUNNER_TEMP/a.dmg AcclineVPN; [ -f test/linux.dmg ] && cp test/linux.dmg $RUNNER_TEMP/b.dmg
-          sleep 20; for d in a b; do [ -f $RUNNER_TEMP/$d.dmg ] || continue; hdiutil attach $RUNNER_TEMP/$d.dmg; open /Volumes/AcclineVPN; sleep 9
+          bash scripts/dmg.sh $A $RUNNER_TEMP/a.dmg AcclineVPN; cp test/linux.dmg $RUNNER_TEMP/b.dmg; cp test/linux2.dmg $RUNNER_TEMP/c.dmg || true
+          sleep 20; for d in a b c; do [ -f $RUNNER_TEMP/$d.dmg ] || continue; hdiutil attach $RUNNER_TEMP/$d.dmg; ls -laO /Volumes/AcclineVPN; open /Volumes/AcclineVPN; sleep 14
           for m in light dark; do [ $m = dark ] && osascript -e 'tell app "System Events" to tell appearance preferences to set dark mode to true' && sleep 4; screencapture -x -t jpg s.jpg; sips -Z 1500 s.jpg >/dev/null; base64 -i s.jpg | fold -w 800 | sed "s/^/IMG $d-$m /"; done
           osascript -e 'tell app "System Events" to tell appearance preferences to set dark mode to false' || true; hdiutil detach /Volumes/AcclineVPN -force; done
