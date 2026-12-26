@@ -7,9 +7,10 @@ async function page() {
 }
 const run = (code) => new Promise((r, n) => { const i = ++id; calls.set(i, (j) => (j.result?.exceptionDetails ? n(new Error(j.result.exceptionDetails.exception?.description || "page")) : r(j.result?.result?.value))); ws.send(JSON.stringify({ id: i, method: "Runtime.evaluate", params: { expression: `(async()=>{${code}})()`, awaitPromise: true, returnByValue: true } })); setTimeout(() => n(new Error("the page did not answer")), 20000); });
 const until = async (code, s) => { for (const e = Date.now() + s * 1000; Date.now() < e; await wait(700)) try { if (await run("return " + code)) return true; } catch {} return false; }, text = () => run("return document.body.innerText.replace(/\\s+/g,' ').slice(0,300)");
-await page(); await until("!!document.querySelector('.slide')", 40); await run("document.querySelector('.slide').click()"); await wait(1200);
+await page(); await run("window.__c={};for(const e of ['online','offline','focus','blur','resize'])addEventListener(e,()=>{__c[e]=(__c[e]||0)+1});matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{__c.dark=(__c.dark||0)+1})"); await until("!!document.querySelector('.slide')", 40); await run("document.querySelector('.slide').click()"); await wait(1200);
 await run(`const i=document.querySelector('.field input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(i,${JSON.stringify(link)});i.dispatchEvent(new Event('input',{bubbles:true}));`); await wait(300); await run("document.querySelector('.duo3 .btn').click()");
 ok("the link is taken", await until("!!document.querySelector('.power')", 60), await text());
+await wait(6000); console.log("     events in the page:", await run("return JSON.stringify(window.__c)+' '+navigator.onLine").catch((e) => e.message));
 const kinds = await run("return JSON.parse(localStorage['tv-sub']).servers.map(s=>s.kind)"); console.log("    ", kinds.join(", "));
 const curl = () => adb("shell", "command -v curl >/dev/null && curl -s -m 12 https://1.1.1.1/cdn-cgi/trace || echo none"), had = curl(); console.log("     curl in this Android:", /ip=/.test(had));
 for (const k of [...new Set(kinds.filter((x) => !/^(IKEv2|OpenVPN)/.test(x))), "game"]) {
