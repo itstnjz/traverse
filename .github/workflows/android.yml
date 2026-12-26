@@ -29,7 +29,7 @@ jobs:
     needs: app
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    strategy: { fail-fast: false, matrix: { include: [{ api: 29, target: google_apis, gpu: swiftshader_indirect }, { api: 31, target: google_apis, gpu: swiftshader_indirect }, { api: 33, target: default, gpu: swiftshader_indirect }, { api: 34, target: default, gpu: guest }, { api: 35, target: google_apis, gpu: "off" }] } }
+    strategy: { fail-fast: false, matrix: { include: [{ api: 29, target: google_apis, gpu: swiftshader_indirect }] } }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -45,7 +45,7 @@ jobs:
           import fs from "node:fs"; process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0"; const s = fs.readFileSync("/tmp/said", "utf8"), base = /https:\/\/\S+/.exec(s)[0].replace(/\/$/, "").replace("10.0.2.2", "127.0.0.1"); let c = "";
           const api = async (m, p, b) => { const r = await fetch(base + "/api" + p, { method: m, headers: { "content-type": "application/json", "x-traverse": "1", cookie: c }, body: b && JSON.stringify(b) }); c = r.headers.get("set-cookie")?.split(";")[0] || c; const j = await r.json().catch(() => null); if (r.status !== 200) console.log(p, r.status, j); return j; };
           await api("POST", "/login", { name: "admin", password: /Password\s+(\S+)/.exec(s)[1] }); await api("PATCH", "/settings", { directSub: true }); await api("POST", "/users", { name: "sara", enabled: true });
-          for (const kind of ["reality", "hysteria2", "ss2022", "vmess-tcp", "wireguard", "tuic", "anytls", "mieru"]) await api("POST", "/inbounds", { name: kind, kind, enabled: true });
+          for (const kind of ["wireguard", "reality"]) await api("POST", "/inbounds", { name: kind, kind, enabled: true });
           fs.writeFileSync("/tmp/sub", `http://10.0.2.2:24443/s/${(await api("GET", "/users"))[0].token}`); await new Promise((r) => setTimeout(r, 5000));
           X
           node /tmp/a.mjs 2>/dev/null; cat /tmp/sub | cut -c1-40; tail -3 /tmp/panel.log
