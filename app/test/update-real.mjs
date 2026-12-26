@@ -49,4 +49,8 @@ if (win) { // The app is closed with an update waiting, and opened again at once
   const left = fs.readdirSync(name, { recursive: true }).filter((f) => /\.(old|new)$/.test(f)); console.log("     left behind:", left.join() || "nothing"); assert.ok(!left.length);
   for (const d of ["Traverse", "AcclineVPN"]) try { console.log(fs.readFileSync(path.join(process.env.APPDATA, d, "update/log.txt"), "utf8").replace(/^/gm, "     ")); } catch {}
 }
+{ // Delete AcclineVPN, from its own settings
+  await stop(); const e = await _electron.launch({ executablePath: exe(name), timeout: 60000 }), p = await e.firstWindow(); await p.waitForSelector(".slide"); const data = await e.evaluate(({ app }) => app.getPath("userData")); assert.ok(fs.existsSync(data));
+  p.evaluate((a) => globalThis[a].wipe().catch((x) => console.log(x)), globalThis.api).catch(() => {}); assert.ok(await until(() => !fs.existsSync(exe(name)), 90), "the app is still there"); assert.ok(await until(() => !fs.existsSync(data), 40), "left: " + (fs.existsSync(data) ? fs.readdirSync(data).join() : "")); await wait(3000); assert.ok(!running()); console.log("ok   deleted itself, with its settings");
+}
 await stop(); process.exit(0);
