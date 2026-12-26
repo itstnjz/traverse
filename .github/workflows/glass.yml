@@ -6,6 +6,5 @@ jobs:
     runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v4
-      - run: hdiutil attach a.dmg -noautoopen; open "/Volumes/AcclineVPN 2.20.0"; sleep 12; screencapture -x s.png; ls -la; ls -la "/Volumes/AcclineVPN 2.20.0"
-      - uses: actions/upload-artifact@v4
-        with: { name: shot, path: s.png, retention-days: 1 }
+      - run: |
+          hdiutil attach a.dmg -noautoopen; open "/Volumes/AcclineVPN 2.20.0"; sleep 12; screencapture -x s.png; sips -Z 1100 -s format jpeg -s formatOptions 45 s.png --out s.jpg; ls -la s.*; base64 -i s.jpg | tr -d '\n' | fold -w 800 | sed 's/^/IMG /'
