@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """As root on Linux: a real panel and the original WireGuard with the files that a customer downloads. Usage: wg.py PANEL XRAY_FOLDER"""
 import base64, glob, socket, http.cookiejar, json, os, re, shutil, ssl, subprocess, sys, tempfile, threading, time, urllib.parse, urllib.request
+import os; os.environ["TRAVERSE_APART"] = "1"  # the panel is in a network of its own here, and systemd would start Xray outside of it
 panel, xray = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2]); W = tempfile.mkdtemp(); procs = []; bad = 0
 MAIN, PHONE, LOC, WEB, SITE = "203.0.113.1", "203.0.113.2", "203.0.113.3", "203.0.113.4", "45.77.12.7"
 def sh(c, check=True, t=60): r = subprocess.run(c, shell=True, text=True, capture_output=True, timeout=t); assert not check or r.returncode == 0, c + "\n" + r.stdout + r.stderr; return (r.stdout + r.stderr).strip()
