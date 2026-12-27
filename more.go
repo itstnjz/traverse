@@ -163,7 +163,7 @@ func (x *Xray) alter(tag, kind string, op []byte) error {
 	typed := func(name string, b []byte) []byte { return append(pb(1, []byte(name)), pb(2, b)...) }
 	msg := append(pb(1, []byte(tag)), pb(2, typed("xray.app.proxyman.command."+kind, op))...)
 	b := binary.BigEndian.AppendUint32([]byte{0}, uint32(len(msg)))
-	q, err := http.NewRequest("POST", fmt.Sprintf("http://127.0.0.1:%d/xray.app.proxyman.command.HandlerService/AlterInbound", x.apiPort), bytes.NewReader(append(b, msg...)))
+	q, err := http.NewRequest("POST", fmt.Sprintf("http://127.0.0.1:%d/xray.app.proxyman.command.HandlerService/AlterInbound", x.port()), bytes.NewReader(append(b, msg...)))
 	if err != nil {
 		return err
 	}
@@ -303,6 +303,8 @@ func sideConf(ins []*Inbound, users []*User, allow allowFunc) M {
 }
 
 type sideMgr struct {
+	own    *proc // when it runs on its own
+	tried  bool
 	mu     sync.Mutex
 	x      *Xray
 	secret string
@@ -394,6 +396,10 @@ func (m *sideMgr) apply(c M) {
 		}()
 		return
 	}
+	if !m.tried && detached() {
+		m.tried = true
+		m.adopt()
+	}
 	if m.secret == "" {
 		m.secret = randHex(16)
 	}
@@ -416,6 +422,10 @@ func (m *sideMgr) apply(c M) {
 			r.Body.Close()
 			if r.StatusCode == 204 {
 				m.cur = string(b)
+				if m.own != nil {
+					m.own.Conf = sha(m.cur)
+					m.own.save(m.procFile())
+				}
 				return
 			}
 		}
@@ -447,11 +457,82 @@ func (m *sideMgr) stop() {
 	if m.cancel != nil {
 		m.cancel()
 		<-m.done
-		m.cancel, m.cur = nil, ""
+		m.cancel, m.cur, m.own = nil, "", nil
 	}
 }
 
+func (m *sideMgr) procFile() string { return filepath.Join(m.x.dir, "side.json") }
+
+// adopt takes over the program that an earlier process of this one left running, unless there is a newer one to start.
+func (m *sideMgr) adopt() {
+	p := loadProc(m.procFile())
+	if p == nil {
+		return
+	}
+	b, _ := os.ReadFile(filepath.Join(m.x.dir, "side", "config.yaml"))
+	c, err := fromJSON(b)
+	secret, _ := c["secret"].(string)
+	if err != nil || secret == "" || p.Conf != sha(string(b)) || p.Bin != sumFile(m.binary()) {
+		p.end()
+		return
+	}
+	m.secret, m.cur = secret, string(b)
+	m.watch(p)
+}
+
+// watch follows a program that runs on its own, and starts it again when it ends and nobody else does.
+func (m *sideMgr) watch(p *proc) {
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	m.cancel, m.done, m.own = cancel, done, p
+	go func() {
+		defer close(done)
+		for wait := time.Second; ; {
+			select {
+			case <-ctx.Done():
+				p.end()
+				os.Remove(m.procFile())
+				return
+			case <-time.After(wait):
+			}
+			if p.alive() {
+				wait = time.Second
+				continue
+			}
+			m.say("the program for TUIC, AnyTLS and Mieru stopped")
+			time.Sleep(1500 * time.Millisecond)
+			if !p.again() {
+				if q, err := m.launch(); err == nil {
+					q.Conf = p.Conf
+					*p = *q
+				}
+			}
+			p.save(m.procFile())
+			wait = min(2*wait, 30*time.Second)
+		}
+	}()
+}
+
+func (m *sideMgr) launch() (*proc, error) {
+	dir := filepath.Join(m.x.dir, "side")
+	return launch("traverse-side", "AcclineVPN TUIC, AnyTLS and Mieru", "/dev/null", memEnv(.3), m.binary(), "-d", dir, "-f", filepath.Join(dir, "config.yaml"))
+}
+
 func (m *sideMgr) start(dir, f string) {
+	if detached() {
+		p, err := m.launch()
+		if err != nil {
+			m.say("the program for TUIC, AnyTLS and Mieru did not start: " + err.Error())
+		}
+		if p == nil {
+			m.cur = ""
+			return
+		}
+		p.Conf = sha(m.cur)
+		p.save(m.procFile())
+		m.watch(p)
+		return
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	m.cancel, m.done = cancel, done

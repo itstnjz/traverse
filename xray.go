@@ -241,6 +241,12 @@ type Xray struct {
 	started time.Time
 	running bool
 	version string
+	core    *proc // when it runs on its own: the one in charge
+	told    time.Time
+	leaving *proc // and the one before, while it still has connections
+	tried   bool  // looked for one that was left running
+	omu     sync.Mutex
+	late    [2]map[string]*traffic // what that one moved: users, connections
 	vpn     *vpnMgr
 	side    *sideMgr
 	opened  []portUse
@@ -386,6 +392,15 @@ func (x *Xray) Apply(cfg M) error {
 	}
 	n := normalize(cfg)
 	path := filepath.Join(x.dir, "xray.json")
+	if !x.tried && detached() {
+		x.tried = true
+		x.current = x.adopt()
+		if x.side == nil { // switched off meanwhile
+			if p := loadProc(filepath.Join(x.dir, "side.json")); p != nil {
+				p.end()
+			}
+		}
+	}
 	if x.current != nil && reflect.DeepEqual(n, x.current) {
 		return nil
 	}
@@ -394,7 +409,9 @@ func (x *Xray) Apply(cfg M) error {
 		ns, nc, ni := splitClients(n)
 		if reflect.DeepEqual(os_, ns) && x.live(oc, nc, ni) {
 			x.current = n
-			return writeJSON(path, n)
+			err := writeJSON(path, n)
+			x.keepConf()
+			return err
 		}
 	}
 	next := filepath.Join(x.dir, "xray.next.json")
@@ -403,7 +420,7 @@ func (x *Xray) Apply(cfg M) error {
 	}
 	if _, err := x.run("run", "-test", "-c", next); err != nil {
 		// After an update or restart nothing runs yet: keep users online with the last configuration that worked.
-		if _, e := os.Stat(path); e == nil && x.cancel == nil {
+		if _, e := os.Stat(path); e == nil && x.cancel == nil && x.core == nil {
 			x.restart(path)
 		}
 		return fmt.Errorf("Xray rejected the configuration: %s", lastLine(err.Error()))
@@ -477,7 +494,7 @@ func openPorts(l []portUse) {
 
 func lastLine(s string) string { l := strings.Split(strings.TrimSpace(s), "\n"); return l[len(l)-1] }
 
-func (x *Xray) server() string { return fmt.Sprintf("--server=127.0.0.1:%d", x.apiPort) }
+func (x *Xray) server() string { return fmt.Sprintf("--server=127.0.0.1:%d", x.port()) }
 
 func (x *Xray) live(old, new map[string][]M, ins map[string]M) bool {
 	for tag, nc := range new {
@@ -529,6 +546,13 @@ func writeJSON(p string, v any) error {
 	return os.WriteFile(p, b, 0o600)
 }
 
+// Leave ends this process's part. Programs that run on their own go on without it, and the next process takes them over.
+func (x *Xray) Leave() {
+	if !detached() {
+		x.Stop()
+	}
+}
+
 // Stop ends both programs and waits for them.
 func (x *Xray) Stop() {
 	if x.side != nil {
@@ -539,6 +563,16 @@ func (x *Xray) Stop() {
 	x.stopCore()
 }
 func (x *Xray) stopCore() {
+	x.pmu.Lock()
+	p := x.core
+	x.core, x.running = nil, false
+	x.pmu.Unlock()
+	if p != nil {
+		p.end()
+	}
+	if x.leaving != nil {
+		x.finish(x.leaving)
+	}
 	if x.cancel != nil {
 		x.cancel()
 		<-x.done
@@ -552,6 +586,10 @@ func (x *Xray) Restart() {
 }
 
 func (x *Xray) restart(path string) {
+	if detached() {
+		x.handover(path)
+		return
+	}
 	x.stopCore()
 	path = fitFile(path)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -655,6 +693,7 @@ func (x *Xray) Stats() (users, inb map[string]*traffic, err error) {
 		}
 		users, inb = parseStats(o)
 	}
+	x.addLate(users, inb)
 	if x.vpn != nil {
 		x.vpn.stats(users, inb)
 	}

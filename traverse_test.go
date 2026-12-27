@@ -551,7 +551,7 @@ func TestFlux(t *testing.T) {
 	defer busy.Close()
 	b := busy.Addr().(*net.TCPAddr).Port
 	free := pickPort(false)
-	f := fitPorts(M{"inbounds": []M{{"tag": "a", "protocol": "vless", "listen": "0.0.0.0", "port": portList([]int{b, free})}, {"tag": "b", "protocol": "vless", "listen": "0.0.0.0", "port": strconv.Itoa(b)}, {"tag": "c", "port": 7}}})
+	f := fitPorts(M{"inbounds": []M{{"tag": "a", "protocol": "vless", "listen": "0.0.0.0", "port": portList([]int{b, free})}, {"tag": "b", "protocol": "vless", "listen": "0.0.0.0", "port": strconv.Itoa(b)}, {"tag": "c", "port": 7}}}, false)
 	if l := f["inbounds"].([]any); len(l) != 2 || l[0].(M)["port"] != strconv.Itoa(free) {
 		t.Fatal(f)
 	}

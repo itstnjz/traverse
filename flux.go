@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 )
 
 // Flux is AcclineVPN's own protocol. A Flux connection opens many doors on one server: REALITY on several TCP
@@ -216,7 +217,8 @@ func (e Endpoint) fluxLink(cdn []string) string {
 
 // fitPorts prepares a configuration for this machine: doors that another program already holds are left closed,
 // so one busy port cannot stop Xray. It must run while Xray is stopped.
-func fitPorts(c M) M {
+// Beside the Xray that is still running, the ports that this one holds count as free, because both can hold them.
+func fitPorts(c M, beside bool) M {
 	c = normalize(c)
 	l, _ := c["inbounds"].([]any)
 	keep := []any{}
@@ -230,7 +232,7 @@ func fitPorts(c M) M {
 		udp := in["protocol"] == "hysteria" || in["protocol"] == "wireguard"
 		free := func(addr string) (ok []string) {
 			for _, p := range strings.Split(s, ",") {
-				if bindable(addr, p, udp) {
+				if bindable(addr, p, udp, beside) {
 					ok = append(ok, p)
 				}
 			}
@@ -251,7 +253,24 @@ func fitPorts(c M) M {
 	c["inbounds"] = keep
 	return c
 }
-func bindable(addr, port string, udp bool) bool {
+func bindable(addr, port string, udp, beside bool) bool {
+	if beside { // taken, but never listened on, so that nobody's connection ends up here
+		n, _ := strconv.Atoi(port)
+		a := syscall.SockaddrInet4{Port: n}
+		copy(a.Addr[:], net.ParseIP(addr).To4())
+		kind := syscall.SOCK_STREAM
+		if udp {
+			kind = syscall.SOCK_DGRAM
+		}
+		fd, err := syscall.Socket(syscall.AF_INET, kind|syscall.SOCK_CLOEXEC, 0)
+		if err != nil {
+			return false
+		}
+		defer syscall.Close(fd)
+		syscall.SetsockoptInt(fd, syscall.SOL_SOCKET, syscall.SO_REUSEADDR, 1)
+		syscall.SetsockoptInt(fd, syscall.SOL_SOCKET, 15, 1) // SO_REUSEPORT
+		return syscall.Bind(fd, &a) == nil
+	}
 	if udp {
 		c, err := net.ListenPacket("udp", net.JoinHostPort(addr, port))
 		if err == nil {
@@ -277,7 +296,7 @@ func fitFile(path string) string {
 		return path
 	}
 	out := strings.TrimSuffix(path, ".json") + ".run.json"
-	c = fitPorts(c)
+	c = fitPorts(c, false)
 	lean(c, memTotal())
 	if writeJSON(out, c) != nil {
 		return path

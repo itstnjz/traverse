@@ -1,0 +1,20 @@
+name: Updates without interruption
+on: { push: { branches: [light], paths: ["*.go", "install.sh", "app/test/stay.mjs", ".github/workflows/stay.yml"] }, workflow_dispatch: {} }
+permissions: { contents: read }
+jobs:
+  stay:
+    strategy: { fail-fast: false, matrix: { os: [ubuntu-24.04, ubuntu-22.04] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/setup-go@v5
+        with: { go-version: "1.24", cache: false }
+      - run: |
+          sh web/build.sh > /dev/null; mkdir /tmp/rel; CGO_ENABLED=0 go build -o /tmp/rel/traverse-linux-amd64 .; cp install.sh /tmp/rel/
+          cd app; bash scripts/xray.sh linux-64 /tmp/x > /dev/null; bash scripts/side.sh linux amd64 /tmp/side; npm ci > /dev/null 2>&1
+          sudo ip addr add 45.77.12.7/32 dev lo; sudo env "PATH=$PATH" node test/stay.mjs /tmp/rel /tmp/x /tmp/side
+      - if: always()
+        run: cd /tmp; (cd $GITHUB_WORKSPACE; CGO_ENABLED=0 go vet .); sudo env "PATH=$PATH" TRAVERSE_REAL=/tmp/x TRAVERSE_SITE=45.77.12.7 bash -c "cd $GITHUB_WORKSPACE && $(which go) test -count=1 -run 'TestStay|TestAsk' -v . | tail -15"

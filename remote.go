@@ -615,7 +615,7 @@ func serveAgent(dir, bin string) error {
 	case <-ctx.Done():
 		err = nil
 	}
-	g.xr.Stop()
+	g.xr.Leave()
 	return err
 }
 

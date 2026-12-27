@@ -15,12 +15,14 @@ import (
 // Xray answers questions about its counters over gRPC. Its own command line can ask too, but every such question starts a whole
 // second Xray, which on a small server with many customers costs more than the panel itself. These few lines speak just enough of the
 // protocol to ask the running one directly.
-func (x *Xray) ask(method string, msg []byte) ([]byte, error) {
+const statsOf = "xray.app.stats.command.StatsService/"
+
+func (x *Xray) askAt(port int, method string, msg []byte) ([]byte, error) {
 	b := make([]byte, 5, 5+len(msg))
 	binary.BigEndian.PutUint32(b[1:], uint32(len(msg)))
 	ctx, stop := context.WithTimeout(context.Background(), 15*time.Second)
 	defer stop()
-	q, err := http.NewRequestWithContext(ctx, "POST", fmt.Sprintf("http://127.0.0.1:%d/xray.app.stats.command.StatsService/%s", x.apiPort, method), bytes.NewReader(append(b, msg...)))
+	q, err := http.NewRequestWithContext(ctx, "POST", fmt.Sprintf("http://127.0.0.1:%d/%s", port, method), bytes.NewReader(append(b, msg...)))
 	if err != nil {
 		return nil, err
 	}
@@ -93,8 +95,9 @@ func pbFields(m []byte, f func(tag int, n uint64, b []byte) error) error {
 }
 
 // counters reads all traffic since the last time.
-func (x *Xray) counters() (users, inb map[string]*traffic, err error) {
-	b, err := x.ask("QueryStats", []byte{2 << 3, 1}) // reset
+func (x *Xray) counters() (users, inb map[string]*traffic, err error) { return x.countersAt(x.port()) }
+func (x *Xray) countersAt(port int) (users, inb map[string]*traffic, err error) {
+	b, err := x.askAt(port, statsOf+"QueryStats", []byte{2 << 3, 1}) // reset
 	if err != nil {
 		return nil, nil, err
 	}
@@ -120,8 +123,9 @@ func (x *Xray) counters() (users, inb map[string]*traffic, err error) {
 }
 
 // online lists the addresses of everyone connected, by the user's key.
-func (x *Xray) online() (map[string][]string, error) {
-	b, err := x.ask("GetUsersStats", nil)
+func (x *Xray) online() (map[string][]string, error) { return x.onlineAt(x.port()) }
+func (x *Xray) onlineAt(port int) (map[string][]string, error) {
+	b, err := x.askAt(port, statsOf+"GetUsersStats", nil)
 	if err != nil {
 		return nil, err
 	}
