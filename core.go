@@ -291,6 +291,13 @@ func (x *Xray) begin(path string, slot int, beside bool) (*proc, error) {
 		return nil, err
 	}
 	c = fitPorts(c, beside)
+	if beside { // one that fails halfway would take people who reach its first doors down with it, so look before
+		for _, p := range publicPorts(c) {
+			if !bindable("0.0.0.0", strconv.Itoa(p.Port), p.UDP, true) {
+				return nil, fmt.Errorf("port %d is already used by another program", p.Port)
+			}
+		}
+	}
 	lean(c, memTotal())
 	port := x.apiPort + slot*3 // 30085, 30088, 30091 and 30094
 	if a, ok := c["api"].(M); ok {
