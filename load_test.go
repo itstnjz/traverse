@@ -133,6 +133,7 @@ func TestAsk(t *testing.T) {
 	if bin == "" || at == "" {
 		t.Skip("TRAVERSE_REAL is not set")
 	}
+	t.Setenv("TRAVERSE_APART", "1") // systemd would hide this folder from it
 	a := many(t, 1)
 	a.xr.bin, a.xr.apiPort = filepath.Join(bin, "xray"), 30985
 	c := M{"api": M{"tag": "api", "listen": "127.0.0.1:30985", "services": []string{"StatsService"}}, "stats": M{}, "policy": M{"levels": M{"0": M{"statsUserUplink": true, "statsUserDownlink": true, "statsUserOnline": true}}},
@@ -186,6 +187,7 @@ func TestCost(t *testing.T) {
 	if os.Getenv("TRAVERSE_COST") == "" {
 		t.Skip()
 	}
+	t.Setenv("TRAVERSE_APART", "1") // systemd would hide this folder from it
 	a := many(t, 1)
 	a.xr.bin, a.xr.apiPort = filepath.Join(bin, "xray"), 30985
 	acc := []M{}
