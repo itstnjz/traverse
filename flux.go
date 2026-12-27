@@ -277,7 +277,9 @@ func fitFile(path string) string {
 		return path
 	}
 	out := strings.TrimSuffix(path, ".json") + ".run.json"
-	if writeJSON(out, fitPorts(c)) != nil {
+	c = fitPorts(c)
+	lean(c, memTotal())
+	if writeJSON(out, c) != nil {
 		return path
 	}
 	return out

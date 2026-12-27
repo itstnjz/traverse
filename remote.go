@@ -103,6 +103,8 @@ type remote struct {
 	errMsg string
 	warned bool
 	synced time.Time // when the last exchange that went well began
+	made   lately    // the state that hash belongs to
+	hash   string
 }
 
 func pinnedClient(print string) *http.Client {
@@ -131,13 +133,15 @@ func (a *App) startRemote(v *Server) {
 	go func() {
 		t := time.NewTicker(10 * time.Second)
 		defer t.Stop()
-		for {
-			a.syncRemote(v.ID, false, false)
+		for whole := true; ; {
+			a.syncRemote(v.ID, false, false, whole)
 			select {
 			case <-ctx.Done():
 				return
 			case <-t.C:
+				whole = false
 			case <-r.kick:
+				whole = true
 			}
 		}
 	}()
@@ -190,8 +194,9 @@ func (r *remote) post(v *Server, path string, q, res any) error {
 	return json.NewDecoder(io.LimitReader(p.Body, 32<<20)).Decode(res)
 }
 
-// syncRemote brings one location up to date and books its traffic.
-func (a *App) syncRemote(id int64, renew, restart bool) error {
+// syncRemote brings one location up to date and books its traffic. Unless whole is set, its configuration is made only when
+// something has changed; the location compares it by its hash anyway.
+func (a *App) syncRemote(id int64, renew, restart, whole bool) error {
 	r := a.remote(id)
 	v, err := a.st.Server(id)
 	if err != nil || r == nil {
@@ -203,24 +208,25 @@ func (a *App) syncRemote(id int64, renew, restart bool) error {
 		return err
 	}
 	began := time.Now()
-	ps := a.st.Settings()
-	st := nodeState{Routes: []route{}, Tunnel: TunnelConf{TunnelMode: "off"}, Home: home{net.JoinHostPort(ps.ServerAddr, strconv.Itoa(ps.PanelPort)), a.pin}}
-	if v.Enabled {
-		if st.Config, err = a.configFor(id); err != nil {
-			return err
+	mark := a.st.mark(began.Unix())
+	q := syncReq{Ack: v.Seq, Hash: r.hash, Limited: a.limited(), Renew: renew, Restart: restart}
+	var res syncRes
+	if whole = whole || !r.made.still(mark); !whole {
+		if res, err = r.call(v, q); err == nil && res.NeedState {
+			whole = true
 		}
-		st.Routes, st.Tunnel = a.routesFor(id), v.TunnelConf
-		st.Tunnel.ArvanKey = "" // only the panel needs it
-	} else if st.Config, err = buildConfig(a.st.Settings(), nil, nil, nil, nil, a.xr.apiPort, 0); err != nil {
-		return err
 	}
-	b, _ := json.Marshal(st)
-	st.Hash = sha(string(b))
-	q := syncReq{Ack: v.Seq, Hash: st.Hash, Limited: a.limited(), Renew: renew, Restart: restart}
-	res, err := r.call(v, q)
-	if err == nil && res.NeedState {
-		q.State = &st
+	if whole {
+		st, e := a.stateFor(v)
+		if e != nil {
+			return e
+		}
+		r.made, r.hash, q.Hash = lately{mark, began}, st.Hash, st.Hash
 		res, err = r.call(v, q)
+		if err == nil && res.NeedState {
+			q.State = st
+			res, err = r.call(v, q)
+		}
 	}
 	r.smu.Lock()
 	since := r.seen
@@ -238,7 +244,7 @@ func (a *App) syncRemote(id int64, renew, restart bool) error {
 	}
 	was := r.warned
 	r.last, r.seen, r.errMsg, r.warned = res, time.Now(), res.Error, false
-	if res.Error == "" {
+	if res.Error == "" && whole {
 		r.synced = began
 	}
 	r.smu.Unlock()
@@ -264,6 +270,25 @@ func (a *App) syncRemote(id int64, renew, restart bool) error {
 		return errors.New(res.Error)
 	}
 	return nil
+}
+
+// stateFor is everything that a location has to do.
+func (a *App) stateFor(v *Server) (*nodeState, error) {
+	ps := a.st.Settings()
+	st := &nodeState{Routes: []route{}, Tunnel: TunnelConf{TunnelMode: "off"}, Home: home{net.JoinHostPort(ps.ServerAddr, strconv.Itoa(ps.PanelPort)), a.pin}}
+	var err error
+	if v.Enabled {
+		if st.Config, err = a.configFor(v.ID); err != nil {
+			return nil, err
+		}
+		st.Routes, st.Tunnel = a.routesFor(v.ID), v.TunnelConf
+		st.Tunnel.ArvanKey = "" // only the panel needs it
+	} else if st.Config, err = buildConfig(ps, nil, nil, nil, nil, a.xr.apiPort, 0); err != nil {
+		return nil, err
+	}
+	b, _ := json.Marshal(st)
+	st.Hash = sha(string(b))
+	return st, nil
 }
 
 func (a *App) tunnelStatus(v *Server) TunnelStatus {

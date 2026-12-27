@@ -41,6 +41,7 @@ type App struct {
 	strangers strangers
 
 	syncMu sync.Mutex
+	synced lately // the last configuration of this server
 	loginM sync.Mutex
 	totpAt int64
 	totpNw string // secret waiting for confirmation
@@ -105,6 +106,47 @@ func (a *App) Sync() error {
 	}
 	a.kickRemotes()
 	return a.xr.Apply(c)
+}
+
+// lately remembers for which state of things a configuration was made. Making one for thousands of users is work, so what runs
+// every ten seconds makes a new one only when something that counts has changed, and once a minute in any case.
+type lately struct {
+	mark uint64
+	at   time.Time
+}
+
+func (l *lately) still(mark uint64) bool { return l.mark == mark && time.Since(l.at) < time.Minute }
+
+// mark is a number that changes with every setting and with everyone who may no longer, or may again, connect.
+func (s *Store) mark(now int64) uint64 {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	h := s.gen*0x9E3779B97F4A7C15 + 1
+	for _, u := range s.d.Users {
+		if u.CanConnect(now) {
+			h = (h ^ uint64(u.ID)) * 1099511628211
+		}
+	}
+	return h
+}
+
+// keepUp is the Sync of the loop.
+func (a *App) keepUp() error {
+	a.syncMu.Lock()
+	defer a.syncMu.Unlock()
+	m := a.st.mark(time.Now().Unix())
+	if a.synced.still(m) {
+		return nil
+	}
+	a.synced = lately{}
+	c, err := a.configFor(0)
+	if err == nil {
+		err = a.xr.Apply(c)
+	}
+	if err == nil {
+		a.synced = lately{m, time.Now()}
+	}
+	return err
 }
 
 func (a *App) configFor(server int64) (M, error) {
@@ -347,13 +389,13 @@ func (a *App) limited() []string {
 
 // readIPs asks for the addresses of limited users who moved traffic just now.
 func (x *Xray) readIPs(limited []string, us map[string]*traffic) map[string][]string {
-	out := map[string][]string{}
+	l := []string{}
 	for _, k := range limited {
 		if t := us[k]; t != nil && t.Up+t.Down > 0 {
-			out[k] = x.IPs(k)
+			l = append(l, k)
 		}
 	}
-	return out
+	return x.IPs(l)
 }
 
 func (a *App) loop(ctx context.Context) {
@@ -375,7 +417,7 @@ func (a *App) loop(ctx context.Context) {
 			a.account(0, now, secs, us, is, a.xr.readIPs(a.limited(), us), 0)
 			a.sites.book(a.xr.sites.take(), now, a.st.Settings().Sites == "users")
 			a.enforce(now.Unix(), secs)
-			if err := a.Sync(); err != nil {
+			if err := a.keepUp(); err != nil {
 				a.xr.log.add("[AcclineVPN] " + err.Error())
 			}
 			if n%18 == 0 {

@@ -157,14 +157,14 @@ func (a *App) buildPanel() {
 		if id(r) == 0 {
 			return nil, a.tun.Apply(a.st.Settings(), true)
 		}
-		return nil, a.syncRemote(id(r), true, false)
+		return nil, a.syncRemote(id(r), true, false, true)
 	})
 	api("POST /servers/{id}/restart", false, func(r *http.Request) (any, error) {
 		if id(r) == 0 {
 			a.xr.Restart()
 			return nil, nil
 		}
-		return nil, a.syncRemote(id(r), false, true)
+		return nil, a.syncRemote(id(r), false, true, true)
 	})
 	api("GET /groups", false, func(*http.Request) (any, error) { return a.groupsView(), nil })
 	api("POST /groups", false, a.saveGroup)
@@ -1037,7 +1037,7 @@ func (a *App) putInbound(in, old *Inbound) error {
 	}
 	err := a.Sync()
 	if err == nil && in.Server != 0 {
-		err = a.syncRemote(in.Server, false, false)
+		err = a.syncRemote(in.Server, false, false, true)
 	}
 	if err != nil { // put things back, so one bad entry cannot block every later change
 		if old != nil {
@@ -1140,7 +1140,7 @@ func (a *App) addKinds(server int64, want []string) (M, error) {
 	}
 	err := a.Sync()
 	if err == nil && server != 0 {
-		err = a.syncRemote(server, false, false)
+		err = a.syncRemote(server, false, false, true)
 	}
 	if err != nil { // something was refused: take them all back and find out which one it was
 		for _, in := range news {
@@ -1339,7 +1339,7 @@ func (a *App) patchServer(r *http.Request) (any, error) {
 			return nil, bad("%v", err)
 		}
 	}
-	if err := a.syncRemote(old.ID, false, false); err != nil && in.TunnelMode != nil {
+	if err := a.syncRemote(old.ID, false, false, true); err != nil && in.TunnelMode != nil {
 		a.st.EditServer(old.ID, func(v *Server) error { v.TunnelConf = old.TunnelConf; return nil })
 		return nil, bad("%v", err)
 	}
@@ -1375,7 +1375,7 @@ func (a *App) deleteServer(r *http.Request) (any, error) {
 		return nil, bad("the bridge %s sends its traffic here; choose another exit for it first", x.Name)
 	}
 	a.st.EditServer(v.ID, func(x *Server) error { x.Enabled = false; return nil })
-	a.syncRemote(v.ID, false, false) // closes its connections if it can be reached
+	a.syncRemote(v.ID, false, false, true) // closes its connections if it can be reached
 	a.stopRemote(v.ID)
 	return nil, a.after(a.st.edit(func(d *Data) error {
 		d.Servers = slices.DeleteFunc(d.Servers, func(o *Server) bool { return o.ID == v.ID })

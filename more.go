@@ -461,6 +461,7 @@ func (m *sideMgr) start(dir, f string) {
 		for wait := time.Second; ; {
 			t := time.Now()
 			cmd := exec.CommandContext(ctx, bin, "-d", dir, "-f", f)
+			cmd.Env = append(os.Environ(), memEnv(.3)...)
 			cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
 			cmd.WaitDelay = 5 * time.Second
 			cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGTERM}
@@ -495,22 +496,17 @@ func (m *sideMgr) start(dir, f string) {
 
 var sideRule = regexp.MustCompile(`IN-USER,([^)]+)\)\),\d+-(\d+)"`)
 
-// ips lists where a user of these protocols connects from. To Xray they all come from this server itself.
-func (m *sideMgr) ips(email string) (l []string) {
+// ips lists where the users of these protocols connect from, by the user's key. To Xray they all come from this server itself.
+func (m *sideMgr) ips() map[string][]string {
 	m.mu.Lock()
-	on, names := m.cancel != nil, map[string]bool{}
-	for _, r := range sideRule.FindAllStringSubmatch(m.cur, -1) { // a TUIC user goes by a longer name
-		if "u"+r[2] == email {
-			names[r[1]] = true
-		}
-	}
+	on, cur := m.cancel != nil, m.cur
 	m.mu.Unlock()
-	if !on || len(names) == 0 {
-		return
+	if !on {
+		return nil
 	}
 	r, err := m.api("GET", "/connections", nil)
 	if err != nil {
-		return
+		return nil
 	}
 	defer r.Body.Close()
 	var x struct {
@@ -522,12 +518,19 @@ func (m *sideMgr) ips(email string) (l []string) {
 		} `json:"connections"`
 	}
 	json.NewDecoder(io.LimitReader(r.Body, 32<<20)).Decode(&x)
+	if len(x.Connections) == 0 {
+		return nil
+	}
+	names, out := map[string]string{}, map[string][]string{}
+	for _, r := range sideRule.FindAllStringSubmatch(cur, -1) { // a TUIC user goes by a longer name
+		names[r[1]] = "u" + r[2]
+	}
 	for _, k := range x.Connections {
-		if names[k.Metadata.User] && k.Metadata.IP != "" && !slices.Contains(l, k.Metadata.IP) {
-			l = append(l, k.Metadata.IP)
+		if u := names[k.Metadata.User]; u != "" && k.Metadata.IP != "" && !slices.Contains(out[u], k.Metadata.IP) {
+			out[u] = append(out[u], k.Metadata.IP)
 		}
 	}
-	return
+	return out
 }
 
 /* ---------- links ---------- */

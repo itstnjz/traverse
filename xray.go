@@ -589,7 +589,7 @@ func (x *Xray) restart(path string) {
 
 func (x *Xray) once(ctx context.Context, path string) error {
 	cmd := exec.CommandContext(ctx, x.bin, "run", "-c", path)
-	cmd.Env = append(os.Environ(), "XRAY_LOCATION_ASSET="+filepath.Dir(x.bin))
+	cmd.Env = append(append(os.Environ(), "XRAY_LOCATION_ASSET="+filepath.Dir(x.bin)), memEnv(.65)...)
 	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
 	cmd.WaitDelay = 5 * time.Second
 	cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGTERM}
@@ -642,40 +642,23 @@ func parseStats(out string) (users, inb map[string]*traffic) {
 	}
 	json.Unmarshal([]byte(out), &r)
 	for _, s := range r.Stat {
-		p := strings.Split(s.Name, ">>>")
-		if len(p) != 4 || p[2] != "traffic" {
-			continue
-		}
-		m := users
-		if p[0] == "inbound" {
-			m = inb
-		} else if p[0] != "user" {
-			continue
-		}
-		t := m[p[1]]
-		if t == nil {
-			t = &traffic{}
-			m[p[1]] = t
-		}
-		if p[3] == "uplink" {
-			t.Up += toInt(s.Value)
-		} else {
-			t.Down += toInt(s.Value)
-		}
+		book(users, inb, s.Name, toInt(s.Value))
 	}
 	return
 }
 
 func (x *Xray) Stats() (users, inb map[string]*traffic, err error) {
-	o, err := x.run("api", "statsquery", x.server(), "-reset")
-	if err != nil {
-		return nil, nil, err
+	if users, inb, err = x.counters(); err != nil {
+		o, err := x.run("api", "statsquery", x.server(), "-reset")
+		if err != nil {
+			return nil, nil, err
+		}
+		users, inb = parseStats(o)
 	}
-	users, inb = parseStats(o)
 	if x.vpn != nil {
 		x.vpn.stats(users, inb)
 	}
-	return
+	return users, inb, nil
 }
 
 // parseIPs accepts the ip list as a map or as a list of objects.
@@ -703,14 +686,31 @@ func parseIPs(out string) []string {
 	}
 	return l
 }
-func (x *Xray) IPs(email string) []string {
-	o, err := x.run("api", "statsonlineiplist", x.server(), "-email", email)
-	if err != nil {
-		return nil
+
+// IPs lists where the given users connect from.
+func (x *Xray) IPs(emails []string) map[string][]string {
+	out := map[string][]string{}
+	if len(emails) == 0 {
+		return out
 	}
-	l := parseIPs(o)
+	all, err := x.online()
+	var side map[string][]string
 	if x.side != nil {
-		l = append(slices.DeleteFunc(l, func(s string) bool { return s == "127.0.0.1" }), x.side.ips(email)...)
+		side = x.side.ips()
 	}
-	return l
+	for _, e := range emails {
+		l := all[e]
+		if err != nil {
+			o, err := x.run("api", "statsonlineiplist", x.server(), "-email", e)
+			if err != nil {
+				continue
+			}
+			l = parseIPs(o)
+		}
+		if x.side != nil {
+			l = append(slices.DeleteFunc(l, func(s string) bool { return s == "127.0.0.1" }), side[e]...)
+		}
+		out[e] = l
+	}
+	return out
 }

@@ -67,6 +67,22 @@ migrate() {
   rm -f /etc/systemd/system/kariz.service /usr/local/bin/kariz /etc/sysctl.d/99-kariz.conf "$DATA/tunnel.key"; rm -rf /opt/kariz
 }
 
+# A server with little memory: less of it for each connection, and a swap file if there is none, so that Linux does not end
+# Xray, and with it everyone's connection, when many people are online.
+SWAP=/swapfile-acclinevpn
+small_server() {
+  local mem; mem=$(awk '/^MemTotal:/{print int($2/1024)}' /proc/meminfo)
+  [ "${mem:-9999}" -lt 2500 ] || return 0
+  sed -i -E 's/^(net\.(core\.[rw]mem_max=|ipv4\.tcp_[rw]mem=[0-9]+ [0-9]+ ))33554432$/\18388608/' /etc/sysctl.d/99-traverse.conf
+  printf '# keep programs in memory as long as possible\nvm.swappiness=10\n' >> /etc/sysctl.d/99-traverse.conf
+  [ "$(wc -l < /proc/swaps)" -le 1 ] && [ ! -e $SWAP ] || return 0
+  [ "$(df -Pm / | awk 'NR==2{print $4}')" -gt 5000 ] || return 0
+  if (umask 077; dd if=/dev/zero of=$SWAP bs=1M count=1024 status=none) 2>/dev/null && mkswap $SWAP >/dev/null 2>&1 && swapon $SWAP 2>/dev/null; then
+    grep -q "^$SWAP " /etc/fstab || echo "$SWAP none swap sw 0 0" >> /etc/fstab
+    say "Added 1 GB of swap, because this server has little memory"
+  else rm -f $SWAP; fi
+}
+
 do_install() {
   local role=panel; if [ "${1:-}" = location ]; then role=location; shift; fi
   local args=()
@@ -133,6 +149,7 @@ net.core.somaxconn=8192
 net.core.netdev_max_backlog=16384
 net.ipv4.tcp_max_syn_backlog=8192
 N
+  small_server
   sysctl -e -q -p /etc/sysctl.d/99-traverse.conf 2>/dev/null || true
 
   systemctl daemon-reload
@@ -160,6 +177,7 @@ N
 do_uninstall() {
   read -rp "Remove AcclineVPN from this server? [y/N] " a </dev/tty; [[ "$a" == [yY]* ]] || exit 0
   systemctl disable -q --now traverse 2>/dev/null || true; systemctl stop traverse-tunnel 2>/dev/null || true
+  if [ -e "$SWAP" ]; then swapoff "$SWAP" 2>/dev/null || true; rm -f "$SWAP"; sed -i "\\#^$SWAP #d" /etc/fstab; fi
   rm -f "$UNIT" /usr/local/bin/acclinevpn /usr/local/bin/traverse /etc/sysctl.d/99-traverse.conf; rm -rf "$APP"; systemctl daemon-reload
   read -rp "Also delete all users, keys and backups in $DATA? [y/N] " a </dev/tty
   if [[ "$a" == [yY]* ]]; then rm -rf "$DATA"; else echo "Kept $DATA"; fi

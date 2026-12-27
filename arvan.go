@@ -208,7 +208,7 @@ func (a *App) saveArvan(r *http.Request) (any, error) {
 	if err := a.st.EditServer(v.ID, func(x *Server) error { x.ArvanHost, x.ArvanKey = host, key; return nil }); err != nil {
 		return nil, err
 	}
-	return nil, a.syncRemote(v.ID, false, false)
+	return nil, a.syncRemote(v.ID, false, false, true)
 }
 
 // checkArvan opens the name the way a customer's app would, and says in plain words what is missing.

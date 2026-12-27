@@ -236,7 +236,7 @@ func (a *App) push(wait time.Duration) {
 	var g sync.WaitGroup
 	for _, id := range ids {
 		g.Add(1)
-		go func() { defer g.Done(); a.syncRemote(id, false, false) }()
+		go func() { defer g.Done(); a.syncRemote(id, false, false, true) }()
 	}
 	done := make(chan struct{})
 	go func() { g.Wait(); close(done) }()
@@ -482,7 +482,7 @@ func (a *App) phoneGo(u *User, dev, addr string) error {
 		if e.ID == 0 {
 			return a.Sync()
 		}
-		return a.syncRemote(e.ID, false, false)
+		return a.syncRemote(e.ID, false, false, true)
 	}
 	return bad("that location is not part of this plan any more")
 }
@@ -507,7 +507,7 @@ func (a *App) phoneSet(u *User, dev string, s PhoneSet) error {
 	if e.ID == 0 {
 		return a.Sync()
 	}
-	return a.syncRemote(e.ID, false, false)
+	return a.syncRemote(e.ID, false, false, true)
 }
 
 // phoneUse asks the entry server about a phone's session.

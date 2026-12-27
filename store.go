@@ -296,6 +296,7 @@ type Store struct {
 	mu    sync.RWMutex
 	d     Data
 	dirty bool
+	gen   uint64 // grows with every change that is not a counter
 }
 
 var errNotFound = errors.New("not found")
@@ -384,6 +385,7 @@ func (s *Store) edit(f func(d *Data) error) error {
 	if err := f(&s.d); err != nil {
 		return err
 	}
+	s.gen++
 	return s.save()
 }
 

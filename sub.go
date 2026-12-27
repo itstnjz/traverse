@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bytes"
 	"compress/gzip"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -15,6 +17,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	_ "embed"
@@ -590,12 +593,26 @@ func sendAsset(w http.ResponseWriter, r *http.Request, name string, b []byte) {
 	if (x == ".js" || x == ".css" || x == ".svg" || x == ".ttf") && strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
 		h.Set("Content-Encoding", "gzip")
 		h.Set("Vary", "Accept-Encoding")
-		z := gzip.NewWriter(w)
-		defer z.Close()
-		z.Write(b)
+		w.Write(squeezed(b))
 		return
 	}
 	w.Write(b)
+}
+
+var squeeze sync.Map
+
+// squeezed compresses a file once and keeps the result. These are a few files that never change while the program runs.
+func squeezed(b []byte) []byte {
+	k := sha256.Sum256(b)
+	if z, ok := squeeze.Load(k); ok {
+		return z.([]byte)
+	}
+	var o bytes.Buffer
+	z := gzip.NewWriter(&o)
+	z.Write(b)
+	z.Close()
+	squeeze.Store(k, o.Bytes())
+	return o.Bytes()
 }
 
 // font sends the typeface that the apps use for Persian. It is licensed, so it is not among this program's files: it is
