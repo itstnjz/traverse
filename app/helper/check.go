@@ -11,7 +11,7 @@ import (
 var (
 	sections  = []string{"log", "stats", "policy", "metrics", "inbounds", "dns", "outbounds", "routing", "observatory"}
 	inKinds   = []string{"mixed", "tun"}
-	outKinds  = []string{"vless", "vmess", "trojan", "shadowsocks", "hysteria", "wireguard", "socks", "freedom", "blackhole", "dns"}
+	outKinds  = []string{"vless", "vmess", "trojan", "shadowsocks", "hysteria", "wireguard", "socks", "freedom", "blackhole", "dns", "loopback"}
 	ruleKeys  = []string{"type", "domain", "ip", "port", "network", "inboundTag", "outboundTag", "balancerTag", "process", "user", "protocol"}
 	routeKeys = []string{"domainStrategy", "rules", "balancers"}
 	wgKeys    = []string{"secretKey", "address", "mtu", "noKernelTun", "peers"}

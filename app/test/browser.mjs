@@ -23,9 +23,13 @@ const all = async (t) => { for (const c of ["msedge", "chrome"]) { await browse(
 console.log(os.version(), os.release());
 try {
   await browse("without the VPN", "msedge");
+  const reg = (n, ty, d) => execFileSync("reg.exe", ["add", "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings", "/v", n, "/t", ty, "/d", d, "/f"], { stdio: "ignore" });
+  // What another VPN program leaves behind when it ends badly: a proxy that nobody answers.
+  reg("ProxyServer", "REG_SZ", "127.0.0.1:10808"); reg("ProxyEnable", "REG_DWORD", "1"); await proxy.clear(W + "/left.json");
   await helper.install(); await helper.call("start", { config: conf({ whole: true }), kill: false, dns: "1.1.1.1" }); await wait(5000); await all("whole computer");
   console.log(execFileSync("powershell", ["-NoProfile", "-Command", "Get-NetIPInterface | Sort InterfaceMetric | Format-Table InterfaceAlias,AddressFamily,InterfaceMetric,NlMtu -Auto | Out-String; Get-DnsClientServerAddress | Format-Table InterfaceAlias,AddressFamily,ServerAddresses -Auto | Out-String; Get-NetConnectionProfile | Format-List Name,InterfaceAlias,NetworkCategory,IPv4Connectivity,IPv6Connectivity | Out-String"]).toString());
-  console.log(JSON.stringify(await helper.call("status")).slice(-1500)); await helper.call("stop"); await wait(1500);
+  console.log(JSON.stringify(await helper.call("status")).slice(-1500)); await helper.call("stop"); await proxy.restore(W + "/left.json"); await wait(1500); await browse("after disconnecting", "msedge");
+  reg("AutoConfigURL", "REG_SZ", "http://127.0.0.1:10809/pac");
   fs.writeFileSync(W + "/p.json", JSON.stringify(conf({ whole: false }))); const x = spawn(path.join(bin, "xray.exe"), ["run", "-c", W + "/p.json"], { stdio: "inherit", env: { ...process.env, XRAY_LOCATION_ASSET: bin } }); await wait(2500); await proxy.set(23455, W + "/old.json"); await all("system proxy"); await proxy.restore(W + "/old.json"); x.kill();
 } catch (e) { bad++; console.log("FAIL", e.message, JSON.stringify(await helper.call("status").catch(() => ""))); }
 await helper.call("stop").catch(() => {}); s.kill(); console.log(bad ? "BAD " + bad : "ALL OK"); process.exit(bad ? 1 : 0);

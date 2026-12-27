@@ -8,10 +8,22 @@ const add = (n, t, d) => run("reg.exe", ["add", KEY, "/v", n, "/t", t, "/d", d, 
 const services = async () => (await run("networksetup", ["-listallnetworkservices"])).split("\n").slice(1).map((x) => x.trim()).filter((x) => x && !x.startsWith("*"));
 const TYPES = ["webproxy", "securewebproxy", "socksfirewallproxy"];
 
+const here = (s) => /(^|[=/;])(127\.|localhost|\[?::1)/i.test(s || "");
+const open = (s) => new Promise((ok) => { const m = /(?:^|[=/;])(127[\d.]*|localhost|\[::1\]):(\d+)/i.exec(s || ""); if (!m) return ok(true); const c = require("node:net").connect({ host: m[1].replace(/[[\]]/g, ""), port: +m[2] }), end = (v) => { c.destroy(); ok(v); }; c.setTimeout(700, () => end(false)); c.once("connect", () => end(true)); c.once("error", () => end(false)); });
+const keep = async (file) => { if (!fs.existsSync(file)) fs.writeFileSync(file, JSON.stringify({ on: await query("ProxyEnable"), server: await query("ProxyServer"), skip: await query("ProxyOverride"), pac: await query("AutoConfigURL") })); };
+const drop = (n) => run("reg.exe", ["delete", KEY, "/v", n, "/f"]);
+
+/** Before the whole computer is covered: another VPN program's own proxy on this computer, often long gone, would still catch every browser. */
+exports.clear = async (file) => {
+  if (process.platform === "win32") {
+    const on = /1$/.test((await query("ProxyEnable")) || "") && here(await query("ProxyServer")), pac = here(await query("AutoConfigURL")); if (!on && !pac) return;
+    await keep(file); if (on) await add("ProxyEnable", "REG_DWORD", "0"); if (pac) await drop("AutoConfigURL"); await poke();
+  }
+};
 exports.set = async (port, file) => {
   const first = !fs.existsSync(file);
   if (process.platform === "win32") {
-    if (first) fs.writeFileSync(file, JSON.stringify({ on: await query("ProxyEnable"), server: await query("ProxyServer"), skip: await query("ProxyOverride") }));
+    await keep(file); if (await query("AutoConfigURL")) await drop("AutoConfigURL"); // a proxy script would win over what is set here
     await add("ProxyServer", "REG_SZ", "127.0.0.1:" + port); await add("ProxyOverride", "REG_SZ", "localhost;127.*;10.*;172.16.*;192.168.*;<local>"); await add("ProxyEnable", "REG_DWORD", "1"); await poke();
   } else if (process.platform === "darwin") {
     const l = await services(), old = [];
@@ -23,7 +35,8 @@ exports.restore = async (file) => {
   if (!fs.existsSync(file)) return;
   let o; try { o = JSON.parse(fs.readFileSync(file, "utf8")); } catch { o = null; }
   if (process.platform === "win32") {
-    const on = o && /1$/.test(o.on || "") && o.server;
+    const on = o && /1$/.test(o.on || "") && o.server && (await open(o.server)); // a program that is gone must not get the browsers back
+    if (o?.pac && (await open(o.pac))) await add("AutoConfigURL", "REG_SZ", o.pac);
     if (on) await add("ProxyServer", "REG_SZ", o.server); else await run("reg.exe", ["delete", KEY, "/v", "ProxyServer", "/f"]);
     if (o?.skip) await add("ProxyOverride", "REG_SZ", o.skip); else await run("reg.exe", ["delete", KEY, "/v", "ProxyOverride", "/f"]);
     await add("ProxyEnable", "REG_DWORD", on ? "1" : "0"); await poke();

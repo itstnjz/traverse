@@ -235,6 +235,17 @@ function App() {
             const r = await attempt(s.main, 7000, s.backup, { lanes: turbo }); if (!live()) return;
             if (r) { keep = s.main; m = r; } else if (!(m = await attempt(doors, 9000))) continue;
           }
+          if (bridge.reaches && !(await bridge.reaches().catch(() => true))) {
+            // The route works, but this computer's programs do not get into it. Once more from the start, then the other way of covering it.
+            if (!live()) return; setSeek(2); await bridge.stop().catch(() => {}); if (!live()) return;
+            const again = await attempt(keep, 9000, [], { lanes: turbo && keep.length > 1 }); if (!live()) return; if (!again) continue; m = again;
+            if (!(await bridge.reaches().catch(() => true))) {
+              if (!live()) return;
+              if (o.whole && !o.kill) { toast(t("Another program on this computer, such as a second VPN or an antivirus, blocks whole-computer protection. Your browsers are protected for now."), 1, 12000); return connect(to, { ...o, whole: false, sysProxy: true }, lost, wish); }
+              toast(t("Another program on this computer, such as a second VPN or an antivirus, keeps your browsers out of the VPN. Close it and connect again."), 1, 12000);
+            }
+          }
+          if (!live()) return;
           used.current = keep.map(({ country: c, city, route, port, bridge: b, host, kind, own }) => ({ c: c || "??", city, route, port, bridge: b, host, kind, own })); save("used", used.current);
           setStat({ up: 0, down: 0, best: m.best }); setSince(Date.now()); setSt("on"); navigator.vibrate?.(18); if (any && pool === xr) toast(t("Your preferred route is closed on this network, so another one is used."), 0, 6000); return;
         }

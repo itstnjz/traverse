@@ -55,7 +55,7 @@ async function halt() {
 async function startWhole(cfg, side, o, old) {
   if (core && !whole) await halt();
   if (!(await helper.ready())) { win?.webContents.send("t:native", "helper"); await helper.install(); } if (old()) throw new Error("replaced");
-  clearInterval(watch); whole = true; const me = (core = { whole: true });
+  clearInterval(watch); whole = true; const me = (core = { whole: true }); if (!process.env.TRAVERSE_NO_PROXY) await proxy.clear(saved()).catch(() => {});
   await helper.call("start", { config: cfg, side, kill: !!o.kill, dns: o.dnsIp });
   for (let i = 0; ; i++) { if (core !== me || old()) throw new Error("stopped"); try { await vars(); break; } catch { await sleep(120); } if (i > 60) throw new Error((await helper.call("status")).error || "Xray did not start"); }
   since = Date.now();
@@ -76,12 +76,27 @@ async function start(cfg, title, o, old) {
   c.once("exit", async () => { dead = true; if (core === c) { core = null; await proxy.restore(saved()).catch(() => {}); win?.webContents.send("t:state", { running: false, error: "core" }); } });
   for (let i = 0; i < 60; i++) { if (old()) { await halt(); throw new Error("replaced"); } if (dead) { await halt(); throw new Error(out.trim().split("\n").pop() || "Xray did not start"); } try { await vars(); break; } catch { await sleep(120); } if (i === 59) { await halt(); throw new Error("Xray did not start"); } }
   if (core !== c) throw new Error("stopped");
-  if (!process.env.TRAVERSE_NO_PROXY && o.sysProxy !== false) await proxy.set(ports[0], saved());
+  byProxy = o.sysProxy !== false; if (!process.env.TRAVERSE_NO_PROXY && byProxy) await proxy.set(ports[0], saved());
   since = Date.now();
 }
 const probe = ({ host, port, udp, quick }) => new Promise((ok) => { if (udp) return ok(0); const t = process.hrtime.bigint(), s = N.connect({ host, port }); s.setTimeout(quick ? 1400 : 2500); const end = (v) => { s.destroy(); ok(v); }; s.once("connect", () => end(Math.max(1, Number((process.hrtime.bigint() - t) / 1000000n)))); s.once("timeout", () => end(-1)); s.once("error", () => end(-1)); });
 
+/** Whether this computer's own programs get through, by the same path that a browser takes. Xray's own check cannot see that. */
+let byProxy = false;
+async function reaches() {
+  const me = core; if (!me || !["win32", "darwin"].includes(process.platform) || process.env.TRAVERSE_NO_PROXY || (!whole && !byProxy)) return true;
+  const { session } = require("electron"), s = session.fromPartition("reach"), at = Date.now() + 15000; await s.setProxy({ mode: whole ? "direct" : "system" });
+  for (let i = 0; core === me && Date.now() < at; i++) {
+    await s.forceReloadProxyConfig().catch(() => {}); await s.closeAllConnections().catch(() => {}); const t = Date.now();
+    const used = whole || (await s.resolveProxy("https://www.google.com/")).includes(":" + ports[0]);
+    if (used && (await Promise.any(["https://www.gstatic.com/generate_204", "https://cp.cloudflare.com/generate_204"].map((u) => s.fetch(u, { cache: "no-store", signal: AbortSignal.timeout(6000) }))).catch(() => null))) return true;
+    await sleep(Math.max(0, 900 - (Date.now() - t)));
+  }
+  return core !== me;
+}
+
 const api = {
+  reaches,
   async fetchText(url, { vpn = false, pin = "" } = {}) {
     if (!/^https?:\/\//.test(url)) throw new Error("address"); if (vpn && !core) throw new Error("off");
     const o = { headers: { "User-Agent": `Traverse/${app.getVersion().startsWith("2.") ? app.getVersion() : "2.0"} (${{ win32: "win", darwin: "mac" }[process.platform] || "linux"}) v2ray` } }; let r;

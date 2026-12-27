@@ -250,12 +250,16 @@ export function buildConfig(servers, opts) {
   }
   if (whole && sides.length) rules.push({ type: "field", inboundTag: ["tun"], process: ["acclinevpn-side"], outboundTag: "direct" }); // its own connections must not come back in
   if (tun) rules.push({ type: "field", inboundTag: ["tun"], port: "53", outboundTag: "dns-out" });
-  if ((ios || whole) && o.ip !== "both") rules.push({ type: "field", ip: ["::/0"], outboundTag: "block" }); // or IPv6 would slip past the VPN
+  // Browsers that look names up by themselves also get IPv6 addresses. Most servers have none, so such a connection goes on by the
+  // website's name, which the server can always open. What has no name is closed, or it would slip past the VPN.
+  const six = whole && o.ip !== "both";
+  if (six) rules.push({ type: "field", inboundTag: ["tun"], ip: ["::/0"], network: "tcp", outboundTag: "six" });
+  if ((ios || whole) && o.ip !== "both") rules.push({ type: "field", ip: ["::/0"], outboundTag: "block" });
   const sites = (l) => (l || []).map(site).filter(Boolean).map((d) => "domain:" + d), sv = sites(o.sitesVpn), sd = sites(o.sitesDirect);
   // A person's own choices come first, sites before apps.
   if (sv.length) rules.push({ type: "field", domain: sv, ...to });
   if (sd.length) rules.push({ type: "field", domain: sd, outboundTag: "direct" });
-  if (whole && o.appsMode === "skip" && o.apps.length) rules.push({ type: "field", inboundTag: ["tun"], process: o.apps, outboundTag: "direct" });
+  if (whole && o.appsMode === "skip" && o.apps.length) rules.push({ type: "field", inboundTag: ["tun", "six"], process: o.apps, outboundTag: "direct" });
   rules.push({ type: "field", ip: ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8", "169.254.0.0/16", "fc00::/7", "fe80::/10"], outboundTag: "direct" });
   if (o.bypass && local !== "localhost") rules.push({ type: "field", ip: [local], port: "53", outboundTag: "direct" });
   if (o.ads && geo) rules.push({ type: "field", domain: ["geosite:category-ads-all"], outboundTag: "block" });
@@ -265,7 +269,7 @@ export function buildConfig(servers, opts) {
   }
   // QUIC inside a TCP route is slow, and Vision refuses it, which leaves some sites hanging. Without it, apps use TCP at once.
   if (o.quic || !servers.some((s) => s.udp)) rules.push({ type: "field", network: "udp", port: "443", outboundTag: "block" });
-  if (whole && o.appsMode === "only" && o.apps.length) rules.push({ type: "field", inboundTag: ["tun"], process: o.apps, ...to }, { type: "field", inboundTag: ["tun"], network: "tcp,udp", outboundTag: "direct" });
+  if (whole && o.appsMode === "only" && o.apps.length) rules.push({ type: "field", inboundTag: ["tun", "six"], process: o.apps, ...to }, { type: "field", inboundTag: ["tun", "six"], network: "tcp,udp", outboundTag: "direct" });
   rules.push({ type: "field", network: "tcp,udp", ...to });
   const dns = { servers: [remote], queryStrategy: o.ip === "both" ? "UseIP" : o.ip === "prefer4" ? "UseIP" : "UseIPv4", disableFallbackIfMatch: true, tag: "dns" };
   // A name server that is itself known by a name: that one name is asked for at an address, or the question would wait for its own answer.
@@ -274,7 +278,7 @@ export function buildConfig(servers, opts) {
   const c = {
     log: { loglevel: globalThis.__log || "warning", access: "none" }, stats: {}, policy: { system: { statsOutboundUplink: true, statsOutboundDownlink: true } },
     metrics: { tag: "metrics", listen: "127.0.0.1:" + ports[1] }, inbounds, dns,
-    outbounds: [...out, ...spare, { tag: "direct", protocol: "freedom", settings: { domainStrategy: o.ip === "v4" ? "UseIPv4" : o.ip === "prefer4" ? "UseIPv4v6" : "AsIs" } }, { tag: "block", protocol: "blackhole" }, ...extra, ...(tun ? [{ tag: "dns-out", protocol: "dns", settings: { nonIPQuery: "skip" } }] : [])],
+    outbounds: [...out, ...spare, { tag: "direct", protocol: "freedom", settings: { domainStrategy: o.ip === "v4" ? "UseIPv4" : o.ip === "prefer4" ? "UseIPv4v6" : "AsIs" } }, { tag: "block", protocol: "blackhole" }, ...extra, ...(tun ? [{ tag: "dns-out", protocol: "dns", settings: { nonIPQuery: "skip" } }] : []), ...(six ? [{ tag: "six", protocol: "loopback", settings: { inboundTag: "six", sniffing: { enabled: true, destOverride: ["http", "tls"] } } }] : [])],
     routing: { domainStrategy: "AsIs", rules },
     // One probe even for a single server, because it also provides the ping on screen.
     observatory: { subjectSelector: ["px-", "bk-"], probeURL: o.probe || ([...out, ...spare].some((x) => x.protocol === "wireguard") ? PROBE_AT : PROBE), probeInterval: backup.length ? "1m" : "15s", enableConcurrency: true },

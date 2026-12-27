@@ -160,3 +160,10 @@ test("WireGuard's check needs no name", () => {
   const wg = parseSubscription("wireguard://" + encodeURIComponent("a".repeat(43) + "=") + "@1.2.3.4:51820?publickey=" + encodeURIComponent("b".repeat(43) + "=") + "&address=10.0.0.2/32#US").servers, c = buildConfig(wg, { platform: "android", ports: [1, 2, 3] });
   assert.equal(c.outbounds[0].protocol, "wireguard"); assert.match(c.observatory.probeURL, /^https:\/\/[\d.]+\//); assert.equal(c.outbounds[0].targetStrategy, "UseIPv4");
 });
+
+test("IPv6 of browsers goes on by name when the whole computer is covered", () => {
+  const c = buildConfig([parseLink(FL("1.2.3.4")).doors[0]], { platform: "win32", whole: true, ports: [1, 2, 3], appsMode: "skip", apps: ["a"] }), r = c.routing.rules, i = r.findIndex((x) => x.outboundTag === "six");
+  assert.ok(i >= 0 && r[i + 1].outboundTag === "block" && r[i + 1].ip[0] === "::/0" && !r[i + 1].inboundTag); assert.ok(r.some((x) => x.process && x.inboundTag.includes("six")));
+  const o = c.outbounds.find((x) => x.tag === "six"); assert.equal(o.protocol, "loopback"); assert.ok(!o.settings.sniffing.routeOnly);
+  assert.ok(!buildConfig([parseLink(FL("1.2.3.4")).doors[0]], { platform: "win32", ports: [1, 2, 3] }).outbounds.some((x) => x.tag === "six"));
+});

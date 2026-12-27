@@ -281,6 +281,8 @@ const fa = {
   "Kill switch": "قطع اینترنت بدون VPN",
   "Protection": "محافظت",
   "Your computer asks for permission once.": "کامپیوتر یک بار اجازه می‌خواهد.",
+  "Another program on this computer, such as a second VPN or an antivirus, blocks whole-computer protection. Your browsers are protected for now.": "یک برنامهٔ دیگر روی این کامپیوتر، مثل یک VPN دیگر یا آنتی‌ویروس، نمی‌گذارد همهٔ کامپیوتر از VPN رد شود. فعلاً مرورگرها از VPN رد می‌شوند.",
+  "Another program on this computer, such as a second VPN or an antivirus, keeps your browsers out of the VPN. Close it and connect again.": "یک برنامهٔ دیگر روی این کامپیوتر، مثل یک VPN دیگر یا آنتی‌ویروس، نمی‌گذارد مرورگرها از VPN استفاده کنند. آن را ببندید و دوباره وصل شوید.",
   "Protect the whole computer": "همهٔ کامپیوتر از VPN رد شود",
   "Every app and game, not only browsers": "همهٔ برنامه‌ها و بازی‌ها، نه فقط مرورگر",
   "If the VPN drops, the internet stays blocked until it is back": "اگر VPN قطع شود، تا وصل شدن دوباره اینترنت بسته می‌ماند",
