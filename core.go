@@ -103,7 +103,7 @@ func launch(unit, title, log string, env []string, bin string, args ...string) (
 		exec.Command("systemctl", "stop", unit).Run()
 		exec.Command("systemctl", "reset-failed", unit).Run()
 		a := []string{"--unit=" + unit, "--collect", "--description=" + title, "-p", "Restart=always", "-p", "RestartSec=1", "-p", "StartLimitIntervalSec=0",
-			"-p", "LimitNOFILE=1048576", "-p", "UMask=0077", "-p", "ProtectHome=true", "-p", "PrivateTmp=true", "-p", "OOMScoreAdjust=-500", "-p", "TimeoutStopSec=5"}
+			"-p", "LimitNOFILE=1048576", "-p", "UMask=0077", "-p", "ProtectHome=true", "-p", "OOMScoreAdjust=-500", "-p", "TimeoutStopSec=5"}
 		for _, e := range env {
 			a = append(a, "--setenv="+e)
 		}
