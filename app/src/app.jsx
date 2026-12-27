@@ -190,7 +190,9 @@ function App() {
     }
   };
   /** Goes through sets of doors until one carries a real request. After a drop it keeps looking until told to stop. */
+  const stuck = useRef(false); useEffect(() => { stuck.current = false; }, [opt.whole]); // whole-computer protection did not get through here, so until it is switched on again only browsers are covered
   const connect = async (to = cur, o = { ...DEFAULTS, ...load("opt", {}) }, lost = false, wish = want) => {
+    if (stuck.current && o.whole && !o.kill) o = { ...o, whole: false, sysProxy: true };
     const { list: base, proto: kind } = choice(all, to, wish), xr = base.filter((s) => !s.native), ms = (s) => { const c = s.country || "??", v = pings[s.city ? c + "/" + s.city : c] ?? pings[c]; return v > 0 ? v : 9e5; };
     if (!xr.length && (base.length || bridge.clip)) return connectNative([...base].sort((a, b) => ms(a) - ms(b))[0] || { native: "ikev2" });
     const id = ++run.current, live = () => run.current === id; setSt("connecting"); await stopNative().catch(() => {}); if (!live()) return; setSeek(lost ? 2 : 1); setErr(""); setStat({ up: 0, down: 0, best: -1 }); prev.current = null;
@@ -239,10 +241,11 @@ function App() {
           if (bridge.reaches && !(await bridge.reaches().catch(() => true))) {
             // The route works, but this computer's programs do not get into it. Once more from the start, then the other way of covering it.
             if (!live()) return; setSeek(2); await bridge.stop().catch(() => {}); if (!live()) return;
-            const again = await attempt(keep, 9000, [], { ...how, lanes: turbo && keep.length > 1 }); if (!live()) return; if (!again) continue; m = again;
-            if (!(await bridge.reaches().catch(() => true))) {
+            const again = await attempt(keep, 9000, [], { ...how, lanes: turbo && keep.length > 1 }); if (!live()) return; m = again || m;
+            if (!again || !(await bridge.reaches().catch(() => true))) {
               if (!live()) return;
-              if (o.whole && !o.kill) { toast(t("Another program on this computer, such as a second VPN or an antivirus, blocks whole-computer protection. Your browsers are protected for now."), 1, 12000); return connect(to, { ...o, whole: false, sysProxy: true }, lost, wish); }
+              if (o.whole && !o.kill) { stuck.current = true; toast(t("Another program on this computer, such as a second VPN or an antivirus, blocks whole-computer protection. Your browsers are protected for now."), 1, 12000); return connect(to, o, lost, wish); }
+              if (!again) continue;
               toast(t("Another program on this computer, such as a second VPN or an antivirus, keeps your browsers out of the VPN. Close it and connect again."), 1, 12000);
             }
           }

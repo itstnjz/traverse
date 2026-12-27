@@ -54,11 +54,11 @@ async function halt() {
 /** The whole computer: Xray runs in the helper. A new configuration replaces the old one without lifting the kill switch. */
 async function startWhole(cfg, side, o, old) {
   if (core && !whole) await halt();
-  if (!(await helper.ready())) { win?.webContents.send("t:native", "helper"); await helper.install(); } if (old()) throw new Error("replaced");
+  if (!(await helper.ready())) { win?.webContents.send("t:native", "helper"); const t = Date.now(); await helper.install(); tell("helper installed", Date.now() - t); } if (old()) throw new Error("replaced");
   clearInterval(watch); whole = true; const me = (core = { whole: true }); if (!process.env.TRAVERSE_NO_PROXY) await proxy.clear(saved()).catch(() => {});
   await helper.call("start", { config: cfg, side, kill: !!o.kill, dns: o.dnsIp });
   for (let i = 0; ; i++) { if (core !== me || old()) throw new Error("stopped"); try { await vars(); break; } catch { await sleep(120); } if (i > 60) throw new Error((await helper.call("status")).error || "Xray did not start"); }
-  since = Date.now();
+  since = Date.now(); tell("whole started");
   watch = setInterval(async () => { const s = await helper.call("status").catch(() => null); if (core === me && s && !s.running) { clearInterval(watch); core = null; whole = s.blocked; win?.webContents.send("t:state", { running: false, error: "core" }); } }, 2000);
 }
 async function start(cfg, title, o, old) {
