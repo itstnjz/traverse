@@ -212,7 +212,7 @@ function FromIran({ v, close, go }) {
   const x = r && IRAN[r.verdict];
   return <Dialog title={t("{0} from Iran", v.name)} close={close} submit={start} foot={<><Btn onClick={close}>{t("Close")}</Btn><Btn kind="main" type="submit" busy={!r && !e}>{t("Check again")}</Btn></>}>
     {e ? <p class="note err">{t(e)}</p> : !r ? <p class="mute">{t("Computers in Iran are trying to open this server's ports. This takes up to 40 seconds.")}</p> : <><St k={x[0]} n={x[1]}>{t(x[2])}</St><p>{t(IRAN_DO[r.verdict])}</p>
-      <div class="tb"><table><thead><tr><th>{t("Port")}</th><th>{t("From Iran")}</th><th>{t("Other countries")}</th></tr></thead><tbody>{r.ports.map((p) => <tr><td><bdi class="ltr">{p.port}</bdi></td><td class={p.iranAll && !p.iran ? "bad" : ""}>{p.iranAll ? t("{0} of {1}", N(p.iran), N(p.iranAll)) : "–"}</td><td>{p.elseAll ? t("{0} of {1}", N(p.else), N(p.elseAll)) : "–"}</td></tr>)}</tbody></table></div>
+      <div class="tb"><table><thead><tr><th>{t("Port")}</th><th>{t("From Iran")}</th><th>{t("Other countries")}</th></tr></thead><tbody>{r.ports.map((p) => <tr><td><bdi class="ltr">{p.port}</bdi></td><td class={p.iranAll && !p.iran ? "bad" : ""}>{p.iranAll ? t("{0} of {1}", N(p.iran), N(p.iranAll)) : "–"}</td><td style="text-align:start">{p.elseAll ? t("{0} of {1}", N(p.else), N(p.elseAll)) : "–"}</td></tr>)}</tbody></table></div>
       {!r.cdn && ["some", "closed"].includes(r.verdict) && <Btn onClick={() => { close(); go("arvan"); }}>{t("Set up ArvanCloud")}</Btn>}</>}
     <p class="hint">{t("The test is done by check-host.net, which sees this server's address and ports. It cannot test UDP.")}</p></Dialog>;
 }
