@@ -23,14 +23,11 @@ func gone(x *Xray) {
 	x.Leave()
 	p := x.core
 	x.setCore(nil)
-	for _, p := range []*proc{p, x.leaving} {
-		if p != nil {
-			p.log.Close()
-		}
-	}
+	p.log.Close()
 	x.omu.Lock()
-	if x.leaving != nil {
-		x.leaving.over = true
+	for _, o := range x.leaving {
+		o.log.Close()
+		o.over = true
 	}
 	x.omu.Unlock()
 }
@@ -166,7 +163,7 @@ func TestStay(t *testing.T) {
 	if err := x.Apply(conf(M{"tag": "in-9", "listen": "0.0.0.0", "port": 20119, "protocol": "socks", "settings": M{}})); err != nil {
 		t.Fatal(err)
 	}
-	if x.core.Pid == first || !x.core.alive() || !x.leaving.alive() || x.leaving.Pid != first {
+	if x.core.Pid == first || !x.core.alive() || !x.leaving[0].alive() || x.leaving[0].Pid != first {
 		t.Fatal("no handover", x.log.all())
 	}
 	if k, err := net.Dial("tcp", "127.0.0.1:20119"); err != nil {
@@ -185,10 +182,22 @@ func TestStay(t *testing.T) {
 	gone(x)
 	x = mk()
 	last = x
-	if err := x.Apply(conf(M{"tag": "in-9", "listen": "0.0.0.0", "port": 20119, "protocol": "socks", "settings": M{}})); err != nil || x.core.Pid != second || x.leaving == nil || x.leaving.Pid != first {
+	if err := x.Apply(conf(M{"tag": "in-9", "listen": "0.0.0.0", "port": 20119, "protocol": "socks", "settings": M{}})); err != nil || x.core.Pid != second || x.leaving[0] == nil || x.leaving[0].Pid != first {
 		t.Fatal("taking over both", err, x.log.all())
 	}
 	check("a new panel with two")
+
+	// Several changes one after the other: the one with the download on it stays, others make room.
+	for i := range 5 {
+		if err := x.Apply(conf(M{"tag": "in-9", "listen": "0.0.0.0", "port": 20120 + i, "protocol": "socks", "settings": M{}})); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if x.leaving[0] == nil || x.leaving[0].Pid != first || !x.core.alive() {
+		t.Fatal("the busy one was ended", x.log.all())
+	}
+	check("five new ones")
+	second = x.core.Pid
 
 	// It crashes.
 	r.Body.Close()

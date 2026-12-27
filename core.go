@@ -176,8 +176,10 @@ func (p *proc) save(file string) { b, _ := json.Marshal(p); os.WriteFile(file, b
 
 // ---- Xray ----
 
-func (x *Xray) coreFile() string     { return filepath.Join(x.dir, "core.json") }
-func (x *Xray) oldFile() string      { return filepath.Join(x.dir, "core.old.json") }
+func (x *Xray) coreFile() string { return filepath.Join(x.dir, "core.json") }
+func (x *Xray) oldFile(slot int) string {
+	return filepath.Join(x.dir, fmt.Sprintf("core.old%d.json", slot))
+}
 func (x *Xray) pipe(slot int) string { return filepath.Join(x.dir, fmt.Sprintf("core-%d.log", slot)) }
 
 // port is where the Xray that is in charge answers questions.
@@ -219,8 +221,8 @@ func (x *Xray) listen(p *proc) error {
 // adopt takes over the Xray that an earlier process of this program left running. It returns the configuration that it has, or nil
 // when it has to be replaced, because the program on disk is a newer one or its configuration is not known for sure.
 func (x *Xray) adopt() M {
-	if o := loadProc(x.oldFile()); o != nil { // one that was already on its way out
-		if x.listen(o) == nil {
+	for i := range coreSlots {
+		if o := loadProc(x.oldFile(i)); o != nil && x.listen(o) == nil { // one that was already on its way out
 			x.retire(o, false)
 		}
 	}
@@ -288,7 +290,7 @@ func (x *Xray) begin(path string, slot int, beside bool) (*proc, error) {
 	}
 	c = fitPorts(c, beside)
 	lean(c, memTotal())
-	port := x.apiPort + slot*3 // 30085 and 30088
+	port := x.apiPort + slot*3 // 30085, 30088, 30091 and 30094
 	if a, ok := c["api"].(M); ok {
 		a["listen"] = fmt.Sprintf("127.0.0.1:%d", port)
 	}
@@ -331,6 +333,42 @@ func (x *Xray) begin(path string, slot int, beside bool) (*proc, error) {
 
 var coreUnit = "traverse-core"
 
+// coreSlots is how many Xrays there can be at once: the one in charge and others that still have connections.
+const coreSlots = 4
+
+// slot finds a free one. When there is none, the Xray with the fewest people on it has to go.
+func (x *Xray) slot(old *proc) int {
+	x.omu.Lock()
+	for i, p := range x.leaving {
+		if p.over || !p.alive() {
+			delete(x.leaving, i)
+		}
+	}
+	x.omu.Unlock()
+	for i := range coreSlots {
+		if x.leaving[i] == nil && !(old.alive() && old.Slot == i) {
+			return i
+		}
+	}
+	best, few := -1, 1<<30
+	for i, p := range x.leaving {
+		n := 0
+		b, _ := x.askAt(p.API, statsOf+"GetSysStats", nil)
+		pbFields(b, func(tag int, v uint64, _ []byte) error {
+			if tag == 1 { // its goroutines, of which every connection has some
+				n = int(v)
+			}
+			return nil
+		})
+		if n < few {
+			best, few = i, n
+		}
+	}
+	x.finish(x.leaving[best])
+	delete(x.leaving, best)
+	return best
+}
+
 // roomForTwo says whether the memory is enough for a second Xray for a while.
 func roomForTwo() bool {
 	for _, l := range strings.Split(read("/proc/meminfo"), "\n") {
@@ -346,23 +384,18 @@ func (x *Xray) handover(path string) {
 	x.pmu.Lock()
 	old := x.core
 	x.pmu.Unlock()
-	slot := 0
-	if o := x.leaving; o != nil && o.alive() {
-		slot = 1 - o.Slot
-	} else if old != nil {
-		slot = old.Slot
+	if old.alive() && !roomForTwo() {
+		for i, p := range x.leaving {
+			x.finish(p)
+			delete(x.leaving, i)
+		}
 	}
 	if old.alive() && !roomForTwo() {
 		x.setCore(nil)
 		old.end()
 	}
 	if old.alive() {
-		slot = 1 - old.Slot
-		if o := x.leaving; o != nil { // the one before still waits for its last connections, in the slot that is needed now
-			x.finish(o)
-			x.leaving = nil
-		}
-		p, err := x.begin(path, slot, true)
+		p, err := x.begin(path, x.slot(old), true)
 		if err == nil {
 			x.setCore(p)
 			p.save(x.coreFile())
@@ -376,12 +409,11 @@ func (x *Xray) handover(path string) {
 		}
 		x.setCore(nil)
 		old.end()
-		slot = old.Slot
 	}
 	if old != nil && old.log != nil {
 		old.log.Close()
 	}
-	p, err := x.begin(path, slot, x.leaving.alive())
+	p, err := x.begin(path, x.slot(nil), len(x.leaving) > 0)
 	if p == nil {
 		x.log.add("[AcclineVPN] " + err.Error())
 		x.setCore(nil)
@@ -458,10 +490,13 @@ func stay() time.Duration {
 
 // retire closes the doors of an Xray that was replaced, and ends it once its connections are over or its time is up.
 func (x *Xray) retire(p *proc, first bool) {
-	x.leaving = p
+	if x.leaving == nil {
+		x.leaving = map[int]*proc{}
+	}
+	x.leaving[p.Slot] = p
 	if first {
 		p.Since = time.Now().Unix()
-		p.save(x.oldFile())
+		p.save(x.oldFile(p.Slot))
 		b, _ := os.ReadFile(filepath.Join(x.dir, fmt.Sprintf("xray.run%d.json", p.Slot)))
 		c, _ := fromJSON(b)
 		l, _ := c["inbounds"].([]any)
@@ -556,9 +591,9 @@ func (x *Xray) finish(p *proc) {
 		x.collect(p)
 	}
 	p.end()
-	b, _ := os.ReadFile(x.oldFile())
+	b, _ := os.ReadFile(x.oldFile(p.Slot))
 	var o proc
 	if json.Unmarshal(b, &o) == nil && o.Pid == p.Pid {
-		os.Remove(x.oldFile())
+		os.Remove(x.oldFile(p.Slot))
 	}
 }

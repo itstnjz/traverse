@@ -243,8 +243,8 @@ type Xray struct {
 	version string
 	core    *proc // when it runs on its own: the one in charge
 	told    time.Time
-	leaving *proc // and the one before, while it still has connections
-	tried   bool  // looked for one that was left running
+	leaving map[int]*proc // by slot: those before it, while they still have connections
+	tried   bool          // looked for one that was left running
 	omu     sync.Mutex
 	late    [2]map[string]*traffic // what that one moved: users, connections
 	vpn     *vpnMgr
@@ -570,8 +570,8 @@ func (x *Xray) stopCore() {
 	if p != nil {
 		p.end()
 	}
-	if x.leaving != nil {
-		x.finish(x.leaving)
+	for _, o := range x.leaving {
+		x.finish(o)
 	}
 	if x.cancel != nil {
 		x.cancel()

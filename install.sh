@@ -176,7 +176,7 @@ N
 
 do_uninstall() {
   read -rp "Remove AcclineVPN from this server? [y/N] " a </dev/tty; [[ "$a" == [yY]* ]] || exit 0
-  systemctl disable -q --now traverse 2>/dev/null || true; systemctl stop traverse-tunnel traverse-core0 traverse-core1 traverse-side 2>/dev/null || true
+  systemctl disable -q --now traverse 2>/dev/null || true; systemctl stop traverse-tunnel traverse-core0 traverse-core1 traverse-core2 traverse-core3 traverse-side 2>/dev/null || true
   if [ -e "$SWAP" ]; then swapoff "$SWAP" 2>/dev/null || true; rm -f "$SWAP"; sed -i "\\#^$SWAP #d" /etc/fstab; fi
   rm -f "$UNIT" /usr/local/bin/acclinevpn /usr/local/bin/traverse /etc/sysctl.d/99-traverse.conf; rm -rf "$APP"; systemctl daemon-reload
   read -rp "Also delete all users, keys and backups in $DATA? [y/N] " a </dev/tty

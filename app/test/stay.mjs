@@ -17,12 +17,12 @@ try {
   const api = async (m, p, b) => { const r = await fetch(base + "/api" + p, { method: m, headers: { "content-type": "application/json", "x-traverse": "1", cookie }, body: b && JSON.stringify(b) }); cookie = r.headers.get("set-cookie")?.split(";")[0] || cookie; const j = await r.json().catch(() => null); if (r.status !== 200) throw new Error(p + " " + r.status + " " + JSON.stringify(j)); return j; };
   await wait(1500); await api("POST", "/login", { name: "admin", password: pw }); await api("POST", "/users", { name: "sara", enabled: true });
   const KINDS = ["reality", "ss2022", "vmess-tcp", "hysteria2", "tuic", "anytls"]; for (const kind of KINDS) await api("POST", "/inbounds", { name: kind, kind, enabled: true, ...(/reality/.test(kind) ? { target: "www.asus.com:8444" } : {}) });
-  for (let i = 0; i < 60 && !/traverse-side/.test(units()); i++) await wait(1000); await wait(2000); console.log("     " + units()); const id = (await api("GET", "/users")).list?.[0]?.id ?? 1, links = (await api("GET", `/users/${id}/share`)).links;
-  const people = []; for (const s of parseSubscription(links.join("\n")).servers) {
+  for (let i = 0; i < 60 && !/traverse-side/.test(units()); i++) await wait(1000); await wait(2000); console.log("     " + units()); const token = (await api("GET", "/users"))[0].token, r = await fetch(`https://${A}:24443/s/${token}`, { headers: { "user-agent": "Traverse/2.23.0 (win) v2ray" } }), sub = parseSubscription(await r.text(), Object.fromEntries(r.headers));
+  const people = []; for (const s of sub.servers) {
     const ports = await Promise.all([...Array(11)].map(free)), c = buildConfig(doorsOf(s).slice(0, 3), { platform: "linux", ports, geo: false, bypass: false, ads: false, probe: `http://${A}:8088/`, race: { port: ports[2], pass: "secret" } }), f = W + "/" + s.kind + ".json"; if (c.side) { fs.writeFileSync(f + ".side", JSON.stringify(c.side)); kids.push(spawn(side, [f + ".side"], { stdio: ["pipe", "ignore", "ignore"] })); await wait(800); } delete c.side; fs.writeFileSync(f, JSON.stringify(c)); kids.push(spawn(bin + "/xray", ["run", "-c", f], { stdio: "ignore", env: { ...process.env, XRAY_LOCATION_ASSET: bin } }));
     people.push({ kind: s.kind, port: ports[0], moved: 0, broke: 0, fine: 0, failed: 0, gap: 0, last: Date.now() });
   }
-  await wait(2500); for (const p of people) {
+  ok("everyone is there", people.length === KINDS.length, people.map((p) => p.kind)); await wait(2500); for (const p of people) {
     const load = () => { const q = http.request({ host: "127.0.0.1", port: p.port, path: `http://${A}:8088/slow`, headers: { host: A + ":8088" }, agent: false }, (a) => { a.on("data", (d) => { p.moved += d.length; p.gap = Math.max(p.gap, Date.now() - p.last); p.last = Date.now(); }); a.on("close", () => { p.broke++; setTimeout(load, 200); }); }); q.on("error", () => setTimeout(load, 200)); q.end(); }; load();
     (async () => { for (;;) { (await ask(p.port)) ? p.fine++ : p.failed++; await wait(40); } })();
   }
@@ -38,7 +38,7 @@ try {
   sh("kill -9 " + pid("traverse")); await wait(5000); tell("the panel crashes", () => true); ok("it is back", +pid("traverse") > 1);
   const c = core(); sh("kill -9 " + c.split(":")[1]); await wait(9000); for (const p of people) ok(`Xray crashes: ${p.kind} works again`, await ask(p.port)); zero();
   const e = await api("GET", "/state").catch(() => null); ok("the panel answers", !!e);
-  const seen = JSON.stringify((await api("GET", "/users")).list || []); ok("traffic is counted", /"used":[1-9]\d{4}/.test(seen), seen.slice(0, 300));
+  const seen = JSON.stringify(await api("GET", "/users")); ok("traffic is counted", /"used":[1-9]\d{4}/.test(seen), seen.slice(0, 300));
   sh("systemctl stop traverse"); ok("stopping the panel leaves people connected", (await ask(people[0].port))); sh("systemctl start traverse");
 } catch (e) { ok("the test itself", false, e.stack); }
 if (bad) console.log(out("journalctl -u traverse -u 'traverse-core*' --no-pager -n 60 | cut -c1-260; cat /var/lib/traverse/core*.json")); kids.forEach((k) => k.kill()); console.log(bad ? "BAD " + bad : "ALL OK"); process.exit(bad ? 1 : 0);

@@ -923,7 +923,7 @@ func (a *App) prepare(i *Inbound) error {
 		if i.Port < 1 || i.Port > 65535 {
 			return bad("the port must be between 1 and 65535")
 		}
-		if slices.Contains([]int{srv.Port, s.EdgePort, a.xr.apiPort, a.xr.apiPort + 3, a.tun.metrics, sidePort}, i.Port) || i.Port >= 31000 && i.Port < 33000 {
+		if slices.Contains([]int{srv.Port, s.EdgePort, a.xr.apiPort, a.xr.apiPort + 3, a.xr.apiPort + 6, a.xr.apiPort + 9, a.tun.metrics, sidePort}, i.Port) || i.Port >= 31000 && i.Port < 33000 {
 			return bad("port %d is used by AcclineVPN itself", i.Port)
 		}
 	} else {
