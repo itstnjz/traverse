@@ -134,8 +134,9 @@ export function parseSubscription(text, headers = {}) {
 /** Identifies one server in a subscription, even as the traffic in its name changes. */
 export const skey = (s) => (s.country || "??") + "|" + s.kind + "|" + s.host + ":" + s.port;
 
-/** Tried only when they are chosen: the others start faster and are enough on most networks. */
+/** Tried when they are chosen, or when a network closes everything else: the others start faster and are enough on most networks. */
 const ASKED = ["WireGuard", "TUIC", "AnyTLS", "Mieru"];
+export const asked = (l) => l.filter((s) => ASKED.includes(s.kind));
 /** Every protocol, in the order they are offered. `core` ones are shown even when a subscription lacks them. */
 export const PROTOCOLS = [
   { k: "Flux", d: "Finds an open route by itself. Best choice", core: 1 }, { k: "REALITY", d: "Fast, looks like a normal website", core: 1 }, { k: "Hysteria2", d: "For weak or mobile internet", core: 1 },
@@ -227,7 +228,7 @@ export function buildConfig(servers, opts) {
   for (const x of [...out, ...spare]) {
     const ss = x.streamSettings;
     // Splitting the TLS greeting hides the site name from filters that read it. REALITY and QUIC do not need it.
-    if (o.fragment && !o.game && ss?.security === "tls" && ss.network !== "hysteria") ss.sockopt = { ...ss.sockopt, dialerProxy: "frag" };
+    if (o.fragment && !o.game && (ss?.security === "tls" || (o.fragment === "all" && ss?.security === "reality")) && ss.network !== "hysteria") ss.sockopt = { ...ss.sockopt, dialerProxy: "frag" };
     // Several requests share one connection: fewer handshakes through Cloudflare. Vision cannot be shared.
     if (o.mux && !o.game && ["ws", "httpupgrade", "grpc"].includes(ss?.network) && ["vless", "vmess", "trojan"].includes(x.protocol)) x.mux = { enabled: true, concurrency: 8, xudpConcurrency: 16, xudpProxyUDP443: "reject" };
   }

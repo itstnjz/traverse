@@ -82,6 +82,19 @@ export async function* tries(servers, { ping, memory = {}, pings = {}, rnd, roun
     if (l.length) yield l;
   }
 }
+/**
+ * What to go through until something answers: the usual ways, then, when a network closes all of them, the ones that are
+ * otherwise used only when chosen, and at last the usual ones with their greeting cut into pieces, which hides the name in it
+ * from filters. What helped here last time comes first for a few hours.
+ */
+export function plans(usual, asked, { fragment, last, now = Date.now() } = {}) {
+  const l = usual.map((s, i) => ({ k: "usual" + i, s }));
+  if (asked.length) l.push({ k: "asked", s: asked, rounds: 1, wide: 8 });
+  if (!fragment) l.push({ k: "cut", s: usual[0], rounds: 2, more: { fragment: "all" } });
+  const first = last && now - last.at < 216e5 && l.findIndex((x) => x.k === last.k);
+  if (first > 0) l.unshift(...l.splice(first, 1));
+  return l;
+}
 /** Rebuilds Cloudflare entrances that worked before; they are not part of the subscription. */
 function remembered(servers, memory) {
   const l = [];

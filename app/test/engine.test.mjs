@@ -167,3 +167,9 @@ test("IPv6 of browsers goes on by name when the whole computer is covered", () =
   const o = c.outbounds.find((x) => x.tag === "six"); assert.equal(o.protocol, "loopback"); assert.ok(!o.settings.sniffing.routeOnly);
   assert.ok(!buildConfig([parseLink(FL("1.2.3.4")).doors[0]], { platform: "win32", ports: [1, 2, 3] }).outbounds.some((x) => x.tag === "six"));
 });
+import { plans } from "../src/flux.js";
+test("when a network closes the usual ways, the others are tried by themselves", () => {
+  const u = [["a"]], x = ["w"]; assert.deepEqual(plans(u, x).map((p) => p.k), ["usual0", "asked", "cut"]); assert.deepEqual(plans(u, []).map((p) => p.k), ["usual0", "cut"]); assert.deepEqual(plans(u, x, { fragment: true }).map((p) => p.k), ["usual0", "asked"]);
+  assert.deepEqual(plans(u, x, { last: { k: "cut", at: Date.now() } }).map((p) => p.k), ["cut", "usual0", "asked"]); assert.equal(plans(u, x, { last: { k: "cut", at: 1 } })[0].k, "usual0"); assert.equal(plans(u, [], { last: { k: "asked", at: Date.now() } })[0].k, "usual0");
+  const c = buildConfig([parseLink(FL("1.2.3.4")).doors[0]], { platform: "android", ports: [1, 2, 3], fragment: "all" }); assert.equal(c.outbounds[0].streamSettings.security, "reality"); assert.equal(c.outbounds[0].streamSettings.sockopt.dialerProxy, "frag"); assert.ok(c.outbounds.some((x) => x.tag === "frag"));
+});

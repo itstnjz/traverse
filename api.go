@@ -176,6 +176,7 @@ func (a *App) buildPanel() {
 			return nil
 		}))
 	})
+	api("POST /servers/{id}/iran", true, a.fromIran)
 	api("POST /servers/{id}/best", true, func(r *http.Request) (any, error) {
 		if _, err := a.st.Server(id(r)); err != nil {
 			return nil, err

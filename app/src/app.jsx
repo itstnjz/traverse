@@ -2,9 +2,9 @@ import "./old.js";
 import { h, render, Fragment } from "preact";
 import { useEffect, useRef, useState, useCallback } from "preact/hooks";
 import { bridge } from "./bridge.js";
-import { parseSubscription, parseLink, groups, inPlace, countryIn, choice, oldChoice, buildConfig, readMetrics, preferRoute, DEFAULTS, dnsIp, setSide, GAMES } from "./engine.js";
+import { parseSubscription, parseLink, groups, inPlace, countryIn, choice, oldChoice, buildConfig, readMetrics, preferRoute, DEFAULTS, dnsIp, setSide, asked, GAMES } from "./engine.js";
 import { Toggle, Row, ConnSheet, DnsSheet, AppsSheet, Mine, summary, OvpnSheet, DataSheet, SitesSheet, LooksRow, LooksSheet, ModeSheet } from "./settings.jsx";
-import { tries, learn, settle, settleBySpeed, racers, keyOf, gameDoors, feel } from "./flux.js";
+import { tries, learn, settle, settleBySpeed, racers, keyOf, gameDoors, feel, plans } from "./flux.js";
 import { startGlobe } from "./globe.js";
 import { mode, pick, now, isDark, setPalette, setAuto, onTheme } from "./theme.js";
 import { cardOf, alerts, flagImage, drawIcon } from "./card.js";
@@ -195,7 +195,7 @@ function App() {
     if (!xr.length && (base.length || bridge.clip)) return connectNative([...base].sort((a, b) => ms(a) - ms(b))[0] || { native: "ikev2" });
     const id = ++run.current, live = () => run.current === id; setSt("connecting"); await stopNative().catch(() => {}); if (!live()) return; setSeek(lost ? 2 : 1); setErr(""); setStat({ up: 0, down: 0, best: -1 }); prev.current = null;
     const rest = () => lost || (o.whole && o.kill) || bridge.stop().catch(() => {}); // between two tries the normal internet works, unless it is to stay blocked
-    const game = !!bridge.trips && GAMES[o.game], servers = preferRoute(xr, o.route), any = !game && o.route !== "auto" && servers.some((s, i) => s !== xr[i]), players = game && kind === "auto" ? inPlace(all, to).filter((s) => !s.native) : servers, title = placeName(to) + (kind === "auto" ? "" : " · " + kind);
+    const game = !!bridge.trips && GAMES[o.game], servers = preferRoute(xr, o.route), any = !game && o.route !== "auto" && servers.some((s, i) => s !== xr[i]), players = game && kind === "auto" ? inPlace(all, to).filter((s) => !s.native) : servers, players0 = inPlace(all, to).filter((s) => !s.native), title = placeName(to) + (kind === "auto" ? "" : " · " + kind);
     let geo = o.ads || o.bypass;
     const pass = Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2), turbo = !game && o.turbo && !!bridge.race;
     const attempt = async (doors, wait, backup = [], more = {}) => {
@@ -208,9 +208,10 @@ function App() {
       for (let round = 0; live(); round++) {
         let n = 0; if (!(await online())) { setSeek(-2); await calmDown(0, live); if (!live()) return; setSeek(1); }
         // The preferred kind of route first. If it is closed on this network, every other one.
-        for (const pool of any ? [servers, xr] : [servers]) for await (const doors of tries(pool, { first: game && !round ? gameDoors(players, pings) : null, ping: bridge.ping, memory: load("doors", {}), pings, wide: bridge.platform === "ios" ? 8 : 16, rounds: any && pool === servers ? 2 : 3 })) {
+        for (const plan of plans(any ? [servers, xr] : [servers], kind === "auto" ? asked(players0) : [], { fragment: o.fragment, last: game ? null : load("plan", null) })) for await (const doors of tries(plan.s, { first: game && !round && plan.k === "usual0" ? gameDoors(players, pings) : null, ping: bridge.ping, memory: load("doors", {}), pings, wide: plan.wide || (bridge.platform === "ios" ? 8 : 16), rounds: plan.rounds || (any && plan.s === servers ? 2 : 3) })) {
+          const pool = plan.s, how = plan.more || {};
           if (!live()) return; if (n++) setSeek(n);
-          let m = await attempt(doors, n === 1 ? 8000 : 10000, [], { race: turbo || !!game }); if (!live()) return;
+          let m = await attempt(doors, n === 1 ? 8000 : 10000, [], { ...how, race: turbo || !!game }); if (!live()) return;
           if (!m) continue;
           // Give the slower doors a moment to answer too, then keep only the fastest kind of route.
           await sleep(1500); m = (live() && (await metrics())) || m; if (!live()) return;
@@ -232,20 +233,20 @@ function App() {
           }
           setPlay(best);
           if (s.main.length + s.backup.length < doors.length) {
-            const r = await attempt(s.main, 7000, s.backup, { lanes: turbo }); if (!live()) return;
-            if (r) { keep = s.main; m = r; } else if (!(m = await attempt(doors, 9000))) continue;
+            const r = await attempt(s.main, 7000, s.backup, { ...how, lanes: turbo }); if (!live()) return;
+            if (r) { keep = s.main; m = r; } else if (!(m = await attempt(doors, 9000, [], how))) continue;
           }
           if (bridge.reaches && !(await bridge.reaches().catch(() => true))) {
             // The route works, but this computer's programs do not get into it. Once more from the start, then the other way of covering it.
             if (!live()) return; setSeek(2); await bridge.stop().catch(() => {}); if (!live()) return;
-            const again = await attempt(keep, 9000, [], { lanes: turbo && keep.length > 1 }); if (!live()) return; if (!again) continue; m = again;
+            const again = await attempt(keep, 9000, [], { ...how, lanes: turbo && keep.length > 1 }); if (!live()) return; if (!again) continue; m = again;
             if (!(await bridge.reaches().catch(() => true))) {
               if (!live()) return;
               if (o.whole && !o.kill) { toast(t("Another program on this computer, such as a second VPN or an antivirus, blocks whole-computer protection. Your browsers are protected for now."), 1, 12000); return connect(to, { ...o, whole: false, sysProxy: true }, lost, wish); }
               toast(t("Another program on this computer, such as a second VPN or an antivirus, keeps your browsers out of the VPN. Close it and connect again."), 1, 12000);
             }
           }
-          if (!live()) return;
+          if (!live()) return; if (!game) { const was = load("plan", null); if (was?.k !== plan.k || Date.now() - was.at > 216e5) save("plan", { k: plan.k, at: Date.now() }); }
           used.current = keep.map(({ country: c, city, route, port, bridge: b, host, kind, own }) => ({ c: c || "??", city, route, port, bridge: b, host, kind, own })); save("used", used.current);
           setStat({ up: 0, down: 0, best: m.best }); setSince(Date.now()); setSt("on"); navigator.vibrate?.(18); if (any && pool === xr) toast(t("Your preferred route is closed on this network, so another one is used."), 0, 6000); return;
         }
