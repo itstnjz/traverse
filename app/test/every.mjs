@@ -39,4 +39,4 @@ try {
   const doors = gameDoors(sub.servers), c = await start(doors, { game: "eu" }), rr = await race.trips(c.ports[2], "secret", doors.map((_, i) => "px-" + i), A); console.log("    ", doors.map((d, i) => `${d.kind} ${rr[i] ? rr[i].ms + "±" + rr[i].jitter : "-"}`).join(", "));
   ok("game mode measures them all", rr.filter((x) => feel(x) < Infinity).length >= doors.length - 1, JSON.stringify(rr) + c.log()); ok("a wrong password measures nothing", (await race.trips(c.ports[2], "wrong", ["px-0"], A))[0] === null); c.end();
 } catch (e) { console.log("FAILED", e); bad++; }
-kids.forEach((p) => p.kill()); await wait(400); console.log(bad ? "BAD " + bad : "ALL OK"); if (bad) console.log(kids[0].log.slice(0, 14000), fs.readdirSync(W + "/p").join(" ")); process.exit(bad ? 1 : 0);
+kids.forEach((p) => p.kill()); await wait(400); console.log(bad ? "BAD " + bad : "ALL OK"); if (bad) console.log(kids[0].log.split("\n").filter((l) => !/Warning\]|Penetrates|unified|use of closed/.test(l)).join("\n").slice(0, 14000), fs.readdirSync(W + "/p").join(" ")); process.exit(bad ? 1 : 0);
