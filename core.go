@@ -38,6 +38,7 @@ type proc struct {
 	Slot  int    `json:"slot"`
 	API   int    `json:"api"`
 	Since int64  `json:"since"`
+	Held  int64  `json:"held,omitempty"` // seconds it was in charge
 
 	log  *os.File
 	up   chan struct{} // closed when Xray says that it has started
@@ -336,7 +337,8 @@ var coreUnit = "traverse-core"
 // coreSlots is how many Xrays there can be at once: the one in charge and others that still have connections.
 const coreSlots = 4
 
-// slot finds a free one. When there is none, the Xray with the fewest people on it has to go.
+// slot finds a free one. When there is none, the Xray that was in charge for the shortest time has to go: it has the fewest
+// connections, as after a few changes one right after the other.
 func (x *Xray) slot(old *proc) int {
 	x.omu.Lock()
 	for i, p := range x.leaving {
@@ -350,18 +352,10 @@ func (x *Xray) slot(old *proc) int {
 			return i
 		}
 	}
-	best, few := -1, 1<<30
+	best, few := -1, int64(1)<<62
 	for i, p := range x.leaving {
-		n := 0
-		b, _ := x.askAt(p.API, statsOf+"GetSysStats", nil)
-		pbFields(b, func(tag int, v uint64, _ []byte) error {
-			if tag == 1 { // its goroutines, of which every connection has some
-				n = int(v)
-			}
-			return nil
-		})
-		if n < few {
-			best, few = i, n
+		if p.Held < few {
+			best, few = i, p.Held
 		}
 	}
 	x.finish(x.leaving[best])
@@ -495,7 +489,7 @@ func (x *Xray) retire(p *proc, first bool) {
 	}
 	x.leaving[p.Slot] = p
 	if first {
-		p.Since = time.Now().Unix()
+		p.Held, p.Since = time.Now().Unix()-p.Since, time.Now().Unix()
 		p.save(x.oldFile(p.Slot))
 		b, _ := os.ReadFile(filepath.Join(x.dir, fmt.Sprintf("xray.run%d.json", p.Slot)))
 		c, _ := fromJSON(b)
