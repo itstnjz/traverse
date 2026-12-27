@@ -6,7 +6,7 @@ on:
 permissions: { contents: write }
 jobs:
   images:
-    runs-on: macos-26-intel
+    runs-on: macos-26
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
