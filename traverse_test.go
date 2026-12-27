@@ -173,7 +173,7 @@ func TestEndToEnd(t *testing.T) {
 	var cmd *exec.Cmd
 	start := func() {
 		cmd = exec.Command(bin, "serve", "-data", dir+"/d", "-bin", td)
-		cmd.Env = append(os.Environ(), "FAKE_DIR="+fake)
+		cmd.Env = append(os.Environ(), "FAKE_DIR="+fake, "TRAVERSE_APART=off")
 		cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
 		if err := cmd.Start(); err != nil {
 			t.Fatal(err)
@@ -383,7 +383,7 @@ func TestEndToEnd(t *testing.T) {
 	var ag *exec.Cmd
 	startAgent := func() {
 		ag = exec.Command(bin, "agent", "-data", d2, "-bin", td)
-		ag.Env = append(os.Environ(), "FAKE_DIR="+fake2, "TRAVERSE_PORT_SHIFT=500")
+		ag.Env = append(os.Environ(), "FAKE_DIR="+fake2, "TRAVERSE_APART=off", "TRAVERSE_PORT_SHIFT=500")
 		ag.Stderr = os.Stderr
 		if err := ag.Start(); err != nil {
 			t.Fatal(err)

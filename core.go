@@ -25,7 +25,11 @@ import (
 // the old one, which then takes nobody new and ends only after the connections it still has.
 
 // detached says whether programs can run on their own here. Tests set TRAVERSE_APART to do without systemd.
-func detached() bool { return hasSystemd() || os.Getenv("TRAVERSE_APART") != "" }
+// "off" starts them under this program, as stand-ins for them need it.
+func detached() bool {
+	e := os.Getenv("TRAVERSE_APART")
+	return e != "off" && (e != "" || hasSystemd())
+}
 
 // proc is a program that runs by itself.
 type proc struct {
