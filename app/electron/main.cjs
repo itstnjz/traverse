@@ -82,14 +82,14 @@ async function start(cfg, title, o, old) {
 const probe = ({ host, port, udp, quick }) => new Promise((ok) => { if (udp) return ok(0); const t = process.hrtime.bigint(), s = N.connect({ host, port }); s.setTimeout(quick ? 1400 : 2500); const end = (v) => { s.destroy(); ok(v); }; s.once("connect", () => end(Math.max(1, Number((process.hrtime.bigint() - t) / 1000000n)))); s.once("timeout", () => end(-1)); s.once("error", () => end(-1)); });
 
 /** Whether this computer's own programs get through, by the same path that a browser takes. Xray's own check cannot see that. */
-let byProxy = false;
+let byProxy = false; const tell = (...a) => process.env.TRAVERSE_SAY && console.log(...a);
 async function reaches() {
   const me = core; if (!me || !["win32", "darwin"].includes(process.platform) || process.env.TRAVERSE_NO_PROXY || (!whole && !byProxy)) return true;
   const { session } = require("electron"), s = session.fromPartition("reach"), at = Date.now() + 15000; await s.setProxy({ mode: whole ? "direct" : "system" });
   for (let i = 0; core === me && Date.now() < at; i++) {
     await s.forceReloadProxyConfig().catch(() => {}); await s.closeAllConnections().catch(() => {}); const t = Date.now();
     const used = whole || (await s.resolveProxy("https://www.google.com/")).includes(":" + ports[0]);
-    if (used && (await Promise.any(["https://www.gstatic.com/generate_204", "https://cp.cloudflare.com/generate_204"].map((u) => s.fetch(u, { cache: "no-store", signal: AbortSignal.timeout(6000) }))).catch(() => null))) return true;
+    if (used && (await Promise.any(["https://www.gstatic.com/generate_204", "https://cp.cloudflare.com/generate_204"].map((u) => s.fetch(u, { cache: "no-store", signal: AbortSignal.timeout(6000) }))).catch((e) => (tell("reach", (e.errors || [e]).map((x) => x.message).join(" | ")), null)))) return tell("reach yes", Date.now() - t), true;
     await sleep(Math.max(0, 900 - (Date.now() - t)));
   }
   return core !== me;
