@@ -414,8 +414,6 @@ func TestMoreFiles(t *testing.T) {
 	}
 }
 
-func fileExists(p string) bool { _, err := os.Stat(p); return err == nil }
-
 // What a user used is counted for all of their devices together, by the days of the place they live in.
 func TestDays(t *testing.T) {
 	st, err := openStore(t.TempDir())

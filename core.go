@@ -45,7 +45,8 @@ type proc struct {
 	over bool
 }
 
-func bootID() string { return strings.TrimSpace(read("/proc/sys/kernel/random/boot_id")) }
+func fileExists(p string) bool { _, err := os.Stat(p); return err == nil }
+func bootID() string           { return strings.TrimSpace(read("/proc/sys/kernel/random/boot_id")) }
 func startOf(pid int) string {
 	_, s, ok := strings.Cut(read(fmt.Sprintf("/proc/%d/stat", pid)), ") ")
 	if f := strings.Fields(s); ok && len(f) > 19 && f[0] != "Z" && f[0] != "X" {
