@@ -217,6 +217,9 @@ type ring struct {
 }
 
 func (r *ring) add(s string) {
+	if os.Getenv("TRAVERSE_SAY") != "" { // for tests
+		fmt.Fprintln(os.Stderr, time.Now().Format("05.000"), s)
+	}
 	r.mu.Lock()
 	r.l = append(r.l, s)
 	if len(r.l) > 500 {
