@@ -19,4 +19,4 @@ jobs:
           cd app; bash scripts/xray.sh linux-64 /tmp/x > /dev/null; bash scripts/side.sh linux amd64 /tmp/side; npm ci > /dev/null 2>&1
           sudo ip addr add 45.77.12.7/32 dev lo; sudo env "PATH=$PATH" node test/stay.mjs /tmp/rel /tmp/x /tmp/side ${{ matrix.from }}
       - if: always()
-        run: cd /tmp; (cd $GITHUB_WORKSPACE; CGO_ENABLED=0 go vet .); sudo env "PATH=$PATH" TRAVERSE_REAL=/tmp/x TRAVERSE_SITE=45.77.12.7 bash -c "cd $GITHUB_WORKSPACE && $(which go) test -count=1 -run 'TestStay|TestAsk' -v . | tail -15"
+        run: cd /tmp; (cd $GITHUB_WORKSPACE; CGO_ENABLED=0 go vet .); sudo env "PATH=$PATH" TRAVERSE_REAL=/tmp/x TRAVERSE_SITE=45.77.12.7 bash -c "cd $GITHUB_WORKSPACE && $(which go) test -count=6 -run 'TestStay|TestAsk' -v . | tail -40"

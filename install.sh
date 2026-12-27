@@ -148,6 +148,8 @@ net.ipv4.tcp_fastopen=3
 net.core.somaxconn=8192
 net.core.netdev_max_backlog=16384
 net.ipv4.tcp_max_syn_backlog=8192
+# connections waiting at a door that closes go on to the program that takes over
+net.ipv4.tcp_migrate_req=1
 N
   small_server
   sysctl -e -q -p /etc/sysctl.d/99-traverse.conf 2>/dev/null || true

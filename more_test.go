@@ -390,7 +390,7 @@ func TestMoreFiles(t *testing.T) {
 		}
 		for _, x := range f["files"].([]M) {
 			n, _, b, ok := a.vpnFile(u, x["file"].(string))
-			if !ok || n != "frankfurt-am.conf" || strings.Contains(string(b), "Jc") != (x["label"] == "AmneziaWG") {
+			if !ok || n != "frankfurt-am.conf" || strings.Contains(string(b), "\nJc") != (x["label"] == "AmneziaWG") {
 				t.Fatal(x, n, string(b))
 			}
 			keys[strings.Fields(string(b))[3]]++

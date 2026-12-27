@@ -482,6 +482,12 @@ func stay() time.Duration {
 	return 10 * time.Minute
 }
 
+// moveWaiting lets Linux (5.14 and later) hand connections that wait at a closing door to the other program on the same port,
+// instead of refusing them.
+func moveWaiting() {
+	os.WriteFile("/proc/sys/net/ipv4/tcp_migrate_req", []byte("1\n"), 0o644)
+}
+
 // retire closes the doors of an Xray that was replaced, and ends it once its connections are over or its time is up.
 func (x *Xray) retire(p *proc, first bool) {
 	if x.leaving == nil {
@@ -489,6 +495,7 @@ func (x *Xray) retire(p *proc, first bool) {
 	}
 	x.leaving[p.Slot] = p
 	if first {
+		moveWaiting()
 		p.Held, p.Since = time.Now().Unix()-p.Since, time.Now().Unix()
 		p.save(x.oldFile(p.Slot))
 		b, _ := os.ReadFile(filepath.Join(x.dir, fmt.Sprintf("xray.run%d.json", p.Slot)))
