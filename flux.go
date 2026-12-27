@@ -267,7 +267,9 @@ func bindable(addr, port string, udp, beside bool) bool {
 			return false
 		}
 		defer syscall.Close(fd)
-		syscall.SetsockoptInt(fd, syscall.SOL_SOCKET, syscall.SO_REUSEADDR, 1)
+		if !udp { // exactly what Xray does: with this one, UDP would seem free although it is not
+			syscall.SetsockoptInt(fd, syscall.SOL_SOCKET, syscall.SO_REUSEADDR, 1)
+		}
 		syscall.SetsockoptInt(fd, syscall.SOL_SOCKET, 15, 1) // SO_REUSEPORT
 		return syscall.Bind(fd, &a) == nil
 	}

@@ -373,8 +373,11 @@ func roomForTwo() bool {
 	return true
 }
 
-// handover brings a new Xray into service with as little interruption as possible.
-func (x *Xray) handover(path string) {
+var errKept = errors.New("the new Xray could not start, so the one before goes on")
+
+// handover brings a new Xray into service with as little interruption as possible. When it cannot start, the old one stays, and the
+// answer is errKept. Only when that has happened several times for the same thing is the old one ended first.
+func (x *Xray) handover(path string) error {
 	x.pmu.Lock()
 	old := x.core
 	x.pmu.Unlock()
@@ -395,19 +398,41 @@ func (x *Xray) handover(path string) {
 			p.save(x.coreFile())
 			go x.guard(p)
 			x.retire(old, true)
-			return
+			x.refused = 0
+			return nil
 		}
 		x.log.add(time.Now().Format("2006/01/02 15:04:05") + " [AcclineVPN] the new Xray could not start beside the old one: " + err.Error())
 		if p != nil {
 			p.end()
 		}
+		if x.refused++; x.refused < 4 {
+			return errKept
+		}
 		x.setCore(nil)
 		old.end()
 	}
+	x.refused = 0
 	if old != nil && old.log != nil {
 		old.log.Close()
 	}
 	p, err := x.begin(path, x.slot(nil), len(x.leaving) > 0)
+	if good := x.goodFile(); err != nil && old != nil && path != good && fileExists(good) { // rather what worked before
+		x.log.add("[AcclineVPN] back to the last configuration that worked: " + err.Error())
+		if p != nil {
+			p.end()
+		}
+		if q, e := x.begin(good, x.slot(nil), len(x.leaving) > 0); e == nil {
+			b, _ := os.ReadFile(good)
+			os.WriteFile(path, b, 0o600)
+			x.setCore(q)
+			q.save(x.coreFile())
+			go x.guard(q)
+			return errKept
+		} else if q != nil {
+			q.end()
+		}
+		p, err = x.begin(path, x.slot(nil), len(x.leaving) > 0)
+	}
 	if p == nil {
 		x.log.add("[AcclineVPN] " + err.Error())
 		x.setCore(nil)
@@ -418,12 +443,15 @@ func (x *Xray) handover(path string) {
 			}
 			x.mu.Unlock()
 		})
-		return
+		return nil
 	}
 	x.setCore(p)
 	p.save(x.coreFile())
 	go x.guard(p)
+	return nil
 }
+
+func (x *Xray) goodFile() string { return filepath.Join(x.dir, "xray.good.json") }
 
 // guard watches the Xray in charge and starts it again if it ends by itself.
 func (x *Xray) guard(p *proc) {

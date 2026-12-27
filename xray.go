@@ -246,6 +246,9 @@ type Xray struct {
 	version string
 	core    *proc // when it runs on its own: the one in charge
 	told    time.Time
+	refused int    // how often in a row a new one could not start
+	refuse  string // for which configuration
+	again   time.Time
 	leaving map[int]*proc // by slot: those before it, while they still have connections
 	tried   bool          // looked for one that was left running
 	omu     sync.Mutex
@@ -421,6 +424,13 @@ func (x *Xray) Apply(cfg M) error {
 	if err := writeJSON(next, n); err != nil {
 		return err
 	}
+	b, _ := os.ReadFile(next)
+	want := sha(string(b))
+	if x.refuse == want && time.Now().Before(x.again) {
+		return errKept
+	} else if x.refuse != want {
+		x.refuse, x.refused = "", 0
+	}
 	if _, err := x.run("run", "-test", "-c", next); err != nil {
 		// After an update or restart nothing runs yet: keep users online with the last configuration that worked.
 		if _, e := os.Stat(path); e == nil && x.cancel == nil && x.core == nil {
@@ -428,11 +438,22 @@ func (x *Xray) Apply(cfg M) error {
 		}
 		return fmt.Errorf("Xray rejected the configuration: %s", lastLine(err.Error()))
 	}
+	if x.core.alive() {
+		if b, err := os.ReadFile(path); err == nil && x.core.Conf == sha(string(b)) {
+			os.WriteFile(x.goodFile(), b, 0o600)
+		}
+	}
 	if err := os.Rename(next, path); err != nil {
 		return err
 	}
+	if err := x.restart(path); err != nil {
+		if b, e := os.ReadFile(x.goodFile()); e == nil {
+			os.WriteFile(path, b, 0o600)
+		}
+		x.refuse, x.again = want, time.Now().Add(time.Minute)
+		return err
+	}
 	x.current = n
-	x.restart(path)
 	return nil
 }
 
@@ -588,10 +609,9 @@ func (x *Xray) Restart() {
 	x.restart(filepath.Join(x.dir, "xray.json"))
 }
 
-func (x *Xray) restart(path string) {
+func (x *Xray) restart(path string) error {
 	if detached() {
-		x.handover(path)
-		return
+		return x.handover(path)
 	}
 	x.stopCore()
 	path = fitFile(path)
@@ -626,6 +646,7 @@ func (x *Xray) restart(path string) {
 			}
 		}
 	}(x.done)
+	return nil
 }
 
 func (x *Xray) once(ctx context.Context, path string) error {

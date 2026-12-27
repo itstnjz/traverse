@@ -199,6 +199,38 @@ func TestStay(t *testing.T) {
 	check("five new ones")
 	second = x.core.Pid
 
+	// One that cannot start, because something else holds its port: the old one simply goes on, and is not bothered every time.
+	held, err := net.Listen("tcp", "0.0.0.0:20140")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := conf(M{"tag": "in-9", "listen": "0.0.0.0", "port": 20140, "protocol": "socks", "settings": M{}})
+	if err := x.Apply(want); err != errKept || x.core.Pid != second {
+		t.Fatal("it should stay", err, x.log.all())
+	}
+	began := time.Now()
+	if err := x.Apply(want); err != errKept || time.Since(began) > 100*time.Millisecond {
+		t.Fatal(err, time.Since(began))
+	}
+	check("a new one that cannot start")
+	for range 3 { // and when it still cannot after the old one was ended for it, the old settings come back
+		x.again = time.Time{}
+		err = x.Apply(want)
+	}
+	if err != errKept || !x.core.alive() || x.leaving[0] == nil || x.leaving[0].Pid != first {
+		t.Fatal("back to what worked", err, x.log.all())
+	}
+	time.Sleep(300 * time.Millisecond)
+	failed.Store(0)
+	check("back to what worked")
+	held.Close()
+	x.again = time.Time{}
+	if err := x.Apply(want); err != nil {
+		t.Fatal(err, x.log.all())
+	}
+	check("at last")
+	second = x.core.Pid
+
 	// It crashes.
 	r.Body.Close()
 	broke.Store(false)
@@ -225,4 +257,25 @@ func TestStay(t *testing.T) {
 		t.Fatal("after a crash:", err, x.log.all())
 	}
 	fmt.Println("connections made meanwhile:", fine.Load(), "failed:", failed.Load())
+}
+
+// Ubuntu's resolver holds UDP port 53 on a loopback address, in a way that lets others in only when they ask as Xray does not.
+func TestBindable(t *testing.T) {
+	c := net.ListenConfig{Control: func(_, _ string, r syscall.RawConn) error {
+		return r.Control(func(fd uintptr) { syscall.SetsockoptInt(int(fd), syscall.SOL_SOCKET, syscall.SO_REUSEADDR, 1) })
+	}}
+	u, err := c.ListenPacket(t.Context(), "udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer u.Close()
+	_, p, _ := net.SplitHostPort(u.LocalAddr().String())
+	if bindable("0.0.0.0", p, true, true) || bindable("0.0.0.0", p, true, false) {
+		t.Error("held by another program")
+	}
+	l, _ := net.Listen("tcp", "0.0.0.0:0")
+	defer l.Close()
+	if _, p, _ = net.SplitHostPort(l.Addr().String()); bindable("0.0.0.0", p, false, true) {
+		t.Error("tcp held by another program")
+	}
 }
