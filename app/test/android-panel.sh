@@ -6,7 +6,7 @@ curl -fsSL https://github.com/MetaCubeX/mihomo/releases/download/v1.19.36/mihomo
 # two servers, each with an address of its own, and Tor for one of them
 sudo ip netns add loc; sudo ip link add v0 type veth peer name eth0 netns loc; sudo ip addr add 45.77.12.7/24 dev v0; sudo ip link set v0 up; for c in "addr add 45.77.12.8/24 dev eth0" "link set eth0 up" "link set lo up" "route add default via 45.77.12.7"; do sudo ip netns exec loc ip $c; done
 sudo mkdir -p /etc/netns/loc; echo "nameserver 1.1.1.1" | sudo tee /etc/netns/loc/resolv.conf > /dev/null; sudo sysctl -qw net.ipv4.ip_forward=1; sudo iptables -t nat -A POSTROUTING -s 45.77.12.8 ! -d 45.77.12.0/24 -j MASQUERADE; sudo iptables -I FORWARD -i v0 -j ACCEPT; sudo iptables -I FORWARD -o v0 -j ACCEPT
-sudo apt-get install -y -qq tor > /dev/null; sudo systemctl disable --now tor tor@default 2> /dev/null || true
+sudo apt-get update -qq > /dev/null 2>&1 || true; sudo apt-get install -y -qq tor > /dev/null; sudo systemctl disable --now tor tor@default 2> /dev/null || true
 /tmp/panel init -data /tmp/p -port 24443 -addr 45.77.12.7 > /tmp/said; nohup /tmp/panel serve -data /tmp/p -bin /tmp/x > /tmp/panel.log 2>&1 &
 sudo ip netns exec loc /tmp/panel init-location -data /tmp/l -port 24444 -addr 45.77.12.8 | grep -o 'acclinevpn1-[^ ]*' > /tmp/join; sudo ip netns exec loc env TRAVERSE_APART=1 nohup /tmp/panel agent -data /tmp/l -bin /tmp/x > /tmp/loc.log 2>&1 &
 sleep 4; cat > /tmp/a.mjs <<'X'
