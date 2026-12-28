@@ -117,7 +117,8 @@ type Server struct {
 	TunnelConf
 	Seq      int64  `json:"seq"`
 	LastHost string `json:"lastHost"`
-	App      string `json:"app,omitempty"` // AcclineVPN version, as last heard
+	Onion    bool   `json:"onion,omitempty"` // runs Tor, for Onion over VPN
+	App      string `json:"app,omitempty"`   // AcclineVPN version, as last heard
 }
 
 // TunnelConf is how one location reaches Cloudflare.
@@ -213,6 +214,7 @@ type Settings struct {
 	ConfigName   string `json:"configName"` // name of each entry in a user's app
 	SubName      string `json:"subName"`    // name of the subscription
 	LocationName string `json:"locationName"`
+	Onion        bool   `json:"onion,omitempty"` // the main server runs Tor
 	Country      string `json:"country"`
 	City         string `json:"city"`
 	ServerAddr   string `json:"serverAddr"`
@@ -606,7 +608,7 @@ func (s *Store) Servers() []*Server {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	c := s.d.Settings
-	out := []*Server{{Name: c.LocationName, Country: c.Country, City: c.City, Addr: c.ServerAddr, Host: c.ServerAddr, Port: c.PanelPort, Enabled: true, TunnelConf: c.TunnelConf}}
+	out := []*Server{{Name: c.LocationName, Country: c.Country, City: c.City, Addr: c.ServerAddr, Host: c.ServerAddr, Port: c.PanelPort, Enabled: true, Onion: c.Onion, TunnelConf: c.TunnelConf}}
 	for _, v := range s.d.Servers {
 		n := *v
 		out = append(out, &n)

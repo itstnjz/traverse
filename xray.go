@@ -255,6 +255,7 @@ type Xray struct {
 	late    [2]map[string]*traffic // what that one moved: users, connections
 	vpn     *vpnMgr
 	side    *sideMgr
+	tor     *torMgr
 	opened  []portUse
 	sites   siteWatch
 }
@@ -395,6 +396,24 @@ func (x *Xray) Apply(cfg M) error {
 		cfg = maps.Clone(cfg)
 		delete(cfg, "_side")
 		defer x.side.apply(c) // after Xray, which holds the doors it leads to
+	}
+	if l, ok := cfg["_own"].([]any); ok {
+		cfg = maps.Clone(cfg)
+		delete(cfg, "_own")
+		own := map[string]bool{}
+		for _, v := range l {
+			own[fmt.Sprint(v)] = true
+		}
+		x.sites.mu.Lock()
+		x.sites.own = own
+		x.sites.mu.Unlock()
+	}
+	if _, ok := cfg["_tor"]; ok {
+		cfg = maps.Clone(cfg)
+		delete(cfg, "_tor")
+		defer x.applyTor(true)
+	} else {
+		defer x.applyTor(false)
 	}
 	n := normalize(cfg)
 	path := filepath.Join(x.dir, "xray.json")
@@ -579,6 +598,7 @@ func (x *Xray) Leave() {
 
 // Stop ends both programs and waits for them.
 func (x *Xray) Stop() {
+	x.applyTor(false)
 	if x.side != nil {
 		x.side.mu.Lock()
 		x.side.stop()

@@ -30,7 +30,7 @@ var distFS embed.FS
 //go:embed web/dist/qr.js
 var qrJS string
 
-var version = "2.26.0"
+var version = "2.27.0"
 
 type handler func(r *http.Request) (any, error)
 
@@ -1223,6 +1223,7 @@ type serverInput struct {
 	Enabled *bool   `json:"enabled"`
 	Bridge  *bool   `json:"bridge"`
 	Exit    *int64  `json:"exit"`
+	Onion   *bool   `json:"onion"`
 
 	TunnelMode  *string `json:"tunnelMode"`
 	TunnelToken *string `json:"tunnelToken"`
@@ -1249,6 +1250,9 @@ func (in serverInput) apply(v *Server) error {
 	}
 	if in.Exit != nil {
 		v.Exit = *in.Exit
+	}
+	if in.Onion != nil {
+		v.Onion = *in.Onion
 	}
 	v.Country = strings.ToUpper(v.Country)
 	switch {
@@ -1310,11 +1314,11 @@ func (a *App) patchServer(r *http.Request) (any, error) {
 	if id(r) == 0 {
 		in.Enabled = nil
 		_, err := a.changeSettings(func(n *Settings) error {
-			v := &Server{Name: n.LocationName, Country: n.Country, City: n.City, Addr: n.ServerAddr, TunnelConf: n.TunnelConf}
+			v := &Server{Name: n.LocationName, Country: n.Country, City: n.City, Addr: n.ServerAddr, Onion: n.Onion, TunnelConf: n.TunnelConf}
 			if err := in.apply(v); err != nil {
 				return err
 			}
-			n.LocationName, n.Country, n.City, n.ServerAddr, n.TunnelConf = v.Name, v.Country, v.City, v.Addr, v.TunnelConf
+			n.LocationName, n.Country, n.City, n.ServerAddr, n.Onion, n.TunnelConf = v.Name, v.Country, v.City, v.Addr, v.Onion, v.TunnelConf
 			return nil
 		})
 		return nil, err

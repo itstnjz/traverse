@@ -1,4 +1,5 @@
 // Turns a subscription into servers, and servers into an Xray configuration.
+import { serversAt, endOf } from "./special.js";
 const b64 = (s) => { s = s.trim().replace(/\s/g, "").replace(/-/g, "+").replace(/_/g, "/"); return new TextDecoder().decode(Uint8Array.from(atob(s + "=".repeat((4 - (s.length % 4)) % 4)), (c) => c.charCodeAt(0))); };
 const dec = (s) => { try { return decodeURIComponent(s); } catch { return s; } };
 
@@ -122,7 +123,7 @@ export function parseSubscription(text, headers = {}) {
   for (const k in headers) h[k.toLowerCase()] = headers[k];
   // The panel says which country and city each line belongs to. Links of other panels carry only a flag in their name.
   let pl = null; try { pl = JSON.parse(b64(h["traverse-places"] || "")); } catch {}
-  const servers = t.split(/\r?\n/).map((l, i) => { const s = l.trim() && parseLink(l), at = pl?.p?.[pl.i?.[i]]; if (s && at) { if (/^[A-Z]{2}$/.test(at[0])) s.country = at[0]; if (typeof at[1] === "string" && at[1]) s.city = at[1].slice(0, 40); } return s; }).filter(Boolean);
+  const servers = t.split(/\r?\n/).map((l, i) => { const s = l.trim() && parseLink(l), at = pl?.p?.[pl.i?.[i]]; if (s && at) { if (/^[A-Z]{2}$/.test(at[0])) s.country = at[0]; if (typeof at[1] === "string" && at[1]) s.city = at[1].slice(0, 40); } if (s && pl?.o?.includes(i)) s.onion = true; return s; }).filter(Boolean);
   let title = h["profile-title"] || "";
   if (title.startsWith("base64:")) try { title = b64(title.slice(7)); } catch {}
   const told = /\bsites\b/.test(h["traverse-notes"] || "");
@@ -145,8 +146,9 @@ export const PROTOCOLS = [
   { k: "IKEv2", d: "This device's own VPN", core: 1, vpn: 1 }, { k: "OpenVPN UDP", d: "Opens in the OpenVPN app", core: 1, vpn: 1 }, { k: "OpenVPN TCP", d: "Opens in the OpenVPN app", core: 1, vpn: 1 },
 ];
 /** Servers of a place: "auto", a country ("DE"), a city in it ("DE/Berlin"), or one address in it ("DE|1.2.3.4"). */
-export const inPlace = (all, at) => { if (at === "auto") return all; const [area, host] = at.split("|"), [c, city] = area.split("/"); return all.filter((s) => (s.country || "??") === c && (!city || s.city === city) && (!host || s.host === host)); };
-export const countryIn = (at) => at.split(/[|/]/)[0];
+export const inPlace = serversAt;
+/** The country in which the traffic comes out. */
+export const countryIn = (at) => endOf(at).split(/[|/]/)[0];
 /** The cities of a list of servers, in the order they appear. */
 export const citiesIn = (l) => [...new Set(l.map((s) => s.city).filter(Boolean))];
 /** The servers to use for a place and a protocol. A protocol the place does not have counts as automatic. */
@@ -165,6 +167,8 @@ export function groups(servers) {
 
 const PROBE = "https://www.gstatic.com/generate_204";
 // Xray's check never looks a name up through targetStrategy, so WireGuard would ask 1.1.1.1 over plain UDP and look dead. An address needs no lookup.
+// Through Tor every step takes long, and Xray waits five seconds, so the question is asked without a TLS greeting.
+const PROBE_TOR = "http://www.gstatic.com/generate_204";
 const PROBE_AT = "https://1.1.1.1/cdn-cgi/trace";
 
 /** Name servers people can choose. Remote ones are reached through the VPN; local ones answer for Iranian sites. */
@@ -216,17 +220,19 @@ export const MAC_ROUTES = [...Array(8)].flatMap((_, i) => [`${2 ** i}.0.0.0/${9 
 export function buildConfig(servers, opts) {
   const o = { ...DEFAULTS, ...opts }, { platform, ports, backup = [], race, lanes } = o, ios = platform === "ios", geo = o.geo !== false && !ios, android = platform === "android", inApp = ios && o.free, desk = ["win32", "darwin", "linux"].includes(platform), whole = desk && !!o.whole, phone = android || (ios && !inApp), tun = phone || whole;
   // An iPhone gives a VPN about 50 MB of memory, so it goes without the large site lists and the local proxy.
-  const out = servers.map((s, i) => ({ ...structuredClone(s.out), tag: "px-" + i })), spare = backup.map((s, i) => ({ ...structuredClone(s.out), tag: "bk-" + i }));
+  // A route with a way in of its own (Double VPN, Onion) is a chain: its outbound is opened through that of the way in. Ways in are shared.
+  const into = [], behind = (s, x) => { if (!s.through) return x; let i = into.findIndex((y) => y.of === s.through.out); if (i < 0) i = into.push({ of: s.through.out, door: s.through, x: { ...structuredClone(s.through.out), tag: "in-" + into.length } }) - 1; x.streamSettings = { ...x.streamSettings, sockopt: { ...x.streamSettings?.sockopt, dialerProxy: "in-" + i } }; return x; };
+  const out = servers.map((s, i) => behind(s, { ...structuredClone(s.out), tag: "px-" + i })), spare = backup.map((s, i) => behind(s, { ...structuredClone(s.out), tag: "bk-" + i })), first = into.map((y) => y.x), tor = servers.some((s) => s.tor);
   // Each server that Xray does not speak to itself gets a door on this device, behind which the small program stands.
   const sides = [], word = () => Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
-  [...servers, ...backup].forEach((s, i) => {
-    if (!s.side) return; const x = i < out.length ? out[i] : spare[i - out.length], listen = ports[3 + sides.length], pass = word();
+  [...servers.map((s, i) => [s, out[i]]), ...backup.map((s, i) => [s, spare[i]]), ...into.map((y) => [y.door, y.x])].forEach(([s, x]) => {
+    if (!s.side || s.through) return; const listen = ports[3 + sides.length], pass = word();
     if (!listen) { x.protocol = "blackhole"; x.settings = {}; return; }
     x.settings.servers[0].port = listen; x.settings.servers[0].users[0].pass = pass; sides.push({ listen, pass, ...s.side });
   });
-  const many = out.length > 1 || spare.length > 0, to = many ? { balancerTag: "best" } : { outboundTag: "px-0" }, extra = [];
-  for (const x of [...out, ...spare]) {
-    const ss = x.streamSettings;
+  const many = out.length > 1 || spare.length > 0, to = o.hold ? { outboundTag: "block" } : many ? { balancerTag: "best" } : { outboundTag: "px-0" }, extra = [];
+  for (const x of [...out, ...spare, ...first]) {
+    const ss = x.streamSettings; if (ss?.sockopt?.dialerProxy) continue; // already inside another connection
     // Splitting the TLS greeting hides the site name from filters that read it. REALITY and QUIC do not need it.
     if (o.fragment && !o.game && (ss?.security === "tls" || (o.fragment === "all" && ss?.security === "reality")) && ss.network !== "hysteria") ss.sockopt = { ...ss.sockopt, dialerProxy: "frag" };
     // Several requests share one connection: fewer handshakes through Cloudflare. Vision cannot be shared.
@@ -242,7 +248,8 @@ export function buildConfig(servers, opts) {
     name: platform === "darwin" ? "utun233" : "Traverse", mtu: 9000, gateway: ["172.19.0.1/30", "fdfe:dcba:9876::1/126"], dns: [dnsIp(o)], autoOutboundsInterface: "auto",
     autoSystemRoutingTable: platform === "darwin" ? MAC_ROUTES : ["0.0.0.0/2", "64.0.0.0/2", "128.0.0.0/2", "192.0.0.0/2", "::/2", "4000::/2", "8000::/2", "c000::/2"], ...(platform === "win32" ? { autoSystemWfpBlockLeak: ["dns"] } : {}) } });
   if (phone) inbounds.push({ tag: "tun", port: 0, protocol: "tun", settings: { name: "xray0", mtu: ios ? 1500 : 9000 }, sniffing });
-  const rules = [], remote = dnsAddress(o) || DNS.cloudflare.doh, local = localAddress(o), irDomains = ["regexp:\\.ir$", ...(geo ? ["geosite:category-ir"] : [])];
+  // Tor carries only TCP, so names are asked for over it as well.
+  const ask = dnsAddress(o) || DNS.cloudflare.doh, rules = [], remote = tor && ipRe.test(ask) ? "tcp://" + (ask.includes(":") ? `[${ask}]` : ask) : ask, local = localAddress(o), irDomains = ["regexp:\\.ir$", ...(geo ? ["geosite:category-ir"] : [])];
   // Answer the phone's name lookups from Xray's cache, through the chosen name servers.
   // Measures each route on its own: the user name of a request to this port picks the route.
   if (race?.port) {
@@ -268,6 +275,8 @@ export function buildConfig(servers, opts) {
     rules.push({ type: "field", domain: irDomains, outboundTag: "direct" });
     if (geo) rules.push({ type: "field", ip: ["geoip:ir"], outboundTag: "direct" });
   }
+  // Tor has no way for UDP. What cannot go through it must not go at all.
+  if (tor) rules.push({ type: "field", network: "udp", outboundTag: "block" });
   // QUIC inside a TCP route is slow, and Vision refuses it, which leaves some sites hanging. Without it, apps use TCP at once.
   if (o.quic || !servers.some((s) => s.udp)) rules.push({ type: "field", network: "udp", port: "443", outboundTag: "block" });
   if (whole && o.appsMode === "only" && o.apps.length) rules.push({ type: "field", inboundTag: ["tun", "six"], process: o.apps, ...to }, { type: "field", inboundTag: ["tun", "six"], network: "tcp,udp", outboundTag: "direct" });
@@ -279,11 +288,16 @@ export function buildConfig(servers, opts) {
   const c = {
     log: { loglevel: globalThis.__log || "warning", access: "none" }, stats: {}, policy: { system: { statsOutboundUplink: true, statsOutboundDownlink: true } },
     metrics: { tag: "metrics", listen: "127.0.0.1:" + ports[1] }, inbounds, dns,
-    outbounds: [...out, ...spare, { tag: "direct", protocol: "freedom", settings: { domainStrategy: o.ip === "v4" ? "UseIPv4" : o.ip === "prefer4" ? "UseIPv4v6" : "AsIs" } }, { tag: "block", protocol: "blackhole" }, ...extra, ...(tun ? [{ tag: "dns-out", protocol: "dns", settings: { nonIPQuery: "skip" } }] : []), ...(six ? [{ tag: "six", protocol: "loopback", settings: { inboundTag: "six", sniffing: { enabled: true, destOverride: ["http", "tls"] } } }] : [])],
+    outbounds: [...out, ...spare, ...first, { tag: "direct", protocol: "freedom", settings: { domainStrategy: o.ip === "v4" ? "UseIPv4" : o.ip === "prefer4" ? "UseIPv4v6" : "AsIs" } }, { tag: "block", protocol: "blackhole" }, ...extra, ...(tun ? [{ tag: "dns-out", protocol: "dns", settings: { nonIPQuery: "skip" } }] : []), ...(six ? [{ tag: "six", protocol: "loopback", settings: { inboundTag: "six", sniffing: { enabled: true, destOverride: ["http", "tls"] } } }] : [])],
     routing: { domainStrategy: "AsIs", rules },
     // One probe even for a single server, because it also provides the ping on screen.
-    observatory: { subjectSelector: ["px-", "bk-"], probeURL: o.probe || ([...out, ...spare].some((x) => x.protocol === "wireguard") ? PROBE_AT : PROBE), probeInterval: backup.length ? "1m" : "15s", enableConcurrency: true },
+    observatory: { subjectSelector: ["px-", "bk-"], probeURL: o.probe || (tor ? PROBE_TOR : [...out, ...spare].some((x) => x.protocol === "wireguard") ? PROBE_AT : PROBE), probeInterval: tor ? "10s" : backup.length ? "1m" : "15s", enableConcurrency: true },
   };
+  if (tor && tun) {
+    // Names that end in .onion exist only inside Tor. Apps that look them up get a stand-in address, which leads back to the name.
+    c.fakedns = [{ ipPool: "198.18.0.0/16", poolSize: 4096 }]; dns.servers.push({ address: "fakedns", domains: ["domain:onion"], skipFallback: true });
+    for (const i of inbounds) if (i.tag === "tun") i.sniffing = { ...i.sniffing, destOverride: [...i.sniffing.destOverride, "fakedns"] };
+  }
   if (sides.length) c.side = sides; // taken out again before Xray sees it
   if (many) c.routing.balancers = [{ tag: "best", selector: ["px-"], strategy: { type: lanes ? "roundRobin" : "leastPing" }, fallbackTag: spare.length ? "bk-0" : "px-0" }];
   return c;

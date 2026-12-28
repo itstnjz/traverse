@@ -336,7 +336,7 @@ public class VpnPlugin extends Plugin {
             ExecutorService p = Executors.newCachedThreadPool();
             try {
                 String host = call.getString("host", ""), pass = call.getString("pass", "");
-                if (!host.matches("[a-z0-9.-]+\\.amazonaws\\.com")) throw new IllegalArgumentException("host");
+                if (!host.equals("1.1.1.1") && !host.matches("[a-z0-9.-]+\\.amazonaws\\.com")) throw new IllegalArgumentException("host");
                 JSONArray users = new JSONArray(call.getString("users", "[]")), out = new JSONArray();
                 List<Future<JSONObject>> l = new ArrayList<>();
                 for (int i = 0; i < Math.min(users.length(), 16); i++) { String u = users.getString(i); l.add(p.submit(() -> trip(u, pass, host, 8))); }

@@ -179,7 +179,7 @@ public class TunnelService extends VpnService {
                 if (alive) { worked = true; s[0] = 0; Card.warn(this, ""); return; }
                 if (!worked || q == null || q.length() == 0) return; // still being tried for the first time
                 if (s[0] == 0 || in - s[1] > 20000) { s[0] = now; s[1] = in; return; }
-                if (now - s[0] > 4500) Card.warn(this, "drop");
+                if (now - s[0] > (config != null && config.contains("onion.accline") ? 45000 : 4500)) Card.warn(this, "drop");
             } catch (Exception ignored) { }
         }, 3, 3, java.util.concurrent.TimeUnit.SECONDS);
     }

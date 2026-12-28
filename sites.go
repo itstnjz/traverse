@@ -108,6 +108,9 @@ type siteName struct {
 }
 
 // siteWatch joins the two sources.
+// doubleHost stands in the statistics for the way on to the second server of a Double VPN.
+const doubleHost = "double.accline"
+
 type siteWatch struct {
 	mu    sync.Mutex
 	names map[string]siteName    // session in the log: the name found in its first bytes
@@ -119,6 +122,7 @@ type siteWatch struct {
 	out   siteMap
 	told  time.Time
 	runs  bool
+	own   map[string]bool // our other servers: a Double VPN goes on to one of them
 	fail  func(string)
 }
 
@@ -208,6 +212,9 @@ func (w *siteWatch) line(s string) bool {
 	if n, ok := w.names[id]; ok {
 		host = n.v
 		delete(w.names, id)
+	}
+	if w.own[there.Addr().Unmap().String()] {
+		host = doubleHost // its greeting names the site it hides behind, which nobody visited
 	}
 	c.site = siteOf(host)
 	w.wait[dest] = append(w.wait[dest], c)

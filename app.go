@@ -16,11 +16,13 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"math/big"
 	"mime/multipart"
 	"net"
 	"net/http"
 	"net/http/httputil"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -164,6 +166,16 @@ func (a *App) configFor(server int64) (M, error) {
 	}
 	v, _ := a.st.Server(server)
 	c["log"] = siteLog(a.st.Settings(), v)
+	if len(a.st.Servers()) > 1 && c["log"].(M)["loglevel"] == "info" {
+		own := []any{}
+		for _, ip := range slices.Sorted(maps.Keys(a.chained())) {
+			own = append(own, ip)
+		}
+		c["_own"] = own
+	}
+	if v != nil && v.Onion && !v.Bridge && v.Enabled {
+		addOnion(c)
+	}
 	port := a.st.Settings().EdgePort
 	if server != 0 {
 		port = 30080
@@ -343,11 +355,15 @@ func (a *App) notifyAll(l []note) {
 // enforce renews periods, reports expiries and pauses users who are over their device limit.
 func (a *App) enforce(ts, secs int64) {
 	var notes []note
+	own := a.chained()
 	a.rmu.RLock()
 	seen := map[int64]map[string]bool{}
 	for _, l := range a.live {
 		for u, ips := range l.ips {
 			for _, ip := range ips {
+				if own[ip] { // on the way from one of our servers to the next
+					continue
+				}
 				if seen[u] == nil {
 					seen[u] = map[string]bool{}
 				}
@@ -365,13 +381,29 @@ func (a *App) enforce(ts, secs int64) {
 			u.Used, a.st.dirty = 0, true
 			u.ResetAt = nextReset(u.Reset, time.Unix(u.ResetAt, 0))
 		}
-		if n := len(seen[u.ID]); u.IPLimit > 0 && int64(n) > u.IPLimit && u.CanConnect(ts) {
+		if n := devices(seen[u.ID]); u.IPLimit > 0 && int64(n) > u.IPLimit && u.CanConnect(ts) {
 			u.PauseUntil, a.st.dirty = ts+300, true
 			notes = append(notes, note{"user", fmt.Sprintf("%s connected from %d devices (limit %d) and is paused for 5 minutes", u.Name, n, u.IPLimit)})
 		}
 	}
 	a.st.mu.Unlock()
 	a.notifyAll(notes)
+}
+
+var wgInner = netip.MustParsePrefix("10.80.0.0/12")
+
+// devices counts the devices behind a customer's addresses. WireGuard's connections show the address inside the tunnel, so a
+// device that uses it next to another protocol appears twice and must count once.
+func devices(ips map[string]bool) int {
+	real, inner := 0, 0
+	for s := range ips {
+		if ip, err := netip.ParseAddr(s); err == nil && wgInner.Contains(ip.Unmap()) {
+			inner++
+		} else {
+			real++
+		}
+	}
+	return max(real, inner)
 }
 
 // limited lists the users whose addresses must be counted.

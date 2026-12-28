@@ -539,10 +539,17 @@ func (a *App) places(at []int64) string {
 		srv[v.ID] = v
 	}
 	list, seen, idx := [][2]string{}, map[[2]string]int{}, []int{}
-	for _, id := range at {
+	onion, tor := []int{}, map[int64]bool{}
+	for id, v := range srv {
+		tor[id] = a.torOf(v).State == "ready"
+	}
+	for n, id := range at {
 		v := srv[id]
 		if v != nil && v.Bridge && srv[v.Exit] != nil { // a bridge counts as the place its traffic comes out in
 			v = srv[v.Exit]
+		}
+		if v != nil && tor[v.ID] {
+			onion = append(onion, n)
 		}
 		p := [2]string{}
 		if v != nil {
@@ -554,7 +561,11 @@ func (a *App) places(at []int64) string {
 		}
 		idx = append(idx, seen[p])
 	}
-	b, _ := json.Marshal(M{"p": list, "i": idx})
+	m := M{"p": list, "i": idx}
+	if len(onion) > 0 {
+		m["o"] = onion // the lines whose server has a way into the Tor network
+	}
+	b, _ := json.Marshal(m)
 	return base64.StdEncoding.EncodeToString(b)
 }
 

@@ -1,3 +1,4 @@
+import { modeOf } from "./special.js";
 import NAMES from "./names.js";
 import { cityName } from "./cities.js";
 export const city = (n) => cityName(n, lang);
@@ -637,6 +638,39 @@ const fa = {
   "The page shows a QR code and a Copy link button. Both hold your plan.": "آن صفحه یک کد QR و یک دکمهٔ «کپی لینک» دارد. هر دو همان اشتراک شماست.",
   "Scan the code, or paste the link": "کد را اسکن کنید یا لینک را بچسبانید",
   "On another screen: tap Scan QR code and point the camera at it. On this device: tap Copy link there, then Paste here.": "اگر صفحه روی یک دستگاه دیگر باز است، «اسکن کد QR» را بزنید و دوربین را روی کد بگیرید. اگر روی همین دستگاه است، آنجا «کپی لینک» و اینجا «چسباندن» را بزنید.",
+  "Double VPN": "دابل VPN",
+  "Onion over VPN": "Onion روی VPN",
+  "Obfuscated servers": "سرورهای پنهان",
+  "Recent locations": "لوکیشن‌های اخیر",
+  "Special servers": "سرورهای ویژه",
+  "All countries": "همهٔ کشورها",
+  "Through two servers, one after the other": "از دو سرور، یکی بعد از دیگری",
+  "Through the Tor network, and to .onion sites": "از شبکهٔ Tor، همراه با سایت‌های \u2066.onion\u2069",
+  "For networks that block VPNs": "برای شبکه‌هایی که VPN را می‌بندند",
+  "Your traffic is encrypted twice and goes through two servers. The first one knows you but not what you open, the second one the other way round. It is a little slower, and counts twice on your plan.": "اینترنت شما دو بار رمز می‌شود و از دو سرور می‌گذرد. سرور اول شما را می‌شناسد ولی نمی‌داند چه باز می‌کنید؛ سرور دوم برعکس. کمی کندتر است و حجم مصرفی دو برابر حساب می‌شود.",
+  "Your traffic goes through a VPN server and then through three more in the Tor network, so nobody can tell where it came from. It is much slower, and calls and games do not work in it.": "اینترنت شما اول از یک سرور VPN و بعد از سه سرور شبکهٔ Tor می‌گذرد تا کسی نفهمد از کجا آمده است. خیلی کندتر است و تماس و بازی با آن کار نمی‌کند.",
+  "Only routes that look exactly like visits to ordinary websites. Use them where a VPN is blocked or slowed down: in Iran, at work, at school or in a hotel.": "فقط مسیرهایی که درست مثل باز کردن یک سایت معمولی‌اند. جایی استفاده کنید که VPN بسته یا کند می‌شود: در ایران، سر کار، در دانشگاه یا هتل.",
+  "Needs two locations on your plan": "اشتراک‌تان باید دو لوکیشن داشته باشد",
+  "Not on your plan yet": "هنوز در اشتراک شما نیست",
+  "First server, the way in": "سرور اول، ورود",
+  "Second server, the way out": "سرور دوم، خروج",
+  "Swap the two servers": "جابه‌جا کردن دو سرور",
+  "Choose the first server": "سرور اول را انتخاب کنید",
+  "Choose the second server": "سرور دوم را انتخاب کنید",
+  "Cannot be used here": "اینجا قابل انتخاب نیست",
+  "New identity": "هویت جدید",
+  "A new path through the Tor network is being built.": "یک مسیر جدید در شبکهٔ Tor ساخته می‌شود.",
+  ".onion sites open in browsers that allow them, such as Brave and Firefox with one setting. For the strongest privacy, use Tor Browser.": "سایت‌های \u2066.onion\u2069 در مرورگرهایی باز می‌شوند که اجازه بدهند؛ مثل Brave، یا Firefox با یک تنظیم. برای بیشترین حریم خصوصی از Tor Browser استفاده کنید.",
+  "This location is not available any more. Choose another one.": "این لوکیشن دیگر در دسترس نیست. یکی دیگر انتخاب کنید.",
+  "Building a path through the Tor network. This can take a minute.": "در حال ساختن مسیر در شبکهٔ Tor. شاید یک دقیقه طول بکشد.",
+  "Going on to the second server": "در حال رفتن به سرور دوم",
+  "Double": "دابل",
+  "First server": "سرور اول",
+  "Second server": "سرور دوم",
+  "Then": "بعد",
+  "Tor network": "شبکهٔ Tor",
+  "Websites see the address of a Tor server, not yours.": "سایت‌ها آدرس یک سرور Tor را می‌بینند، نه آدرس شما را.",
+  "Websites see the address of the second server.": "سایت‌ها آدرس سرور دوم را می‌بینند.",
   "Your plan appears at once. Press the round power button, and you are protected.": "اشتراک‌تان همان لحظه می‌آید. دکمهٔ گرد روشن را بزنید؛ تمام!",
 };
 const ls = { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} } };
@@ -648,8 +682,11 @@ export const t = (s, ...a) => ((lang === "fa" && fa[s]) || s).replace(/\{(\d)\}/
 export const N = (n, d = 0) => Number(n).toLocaleString(loc(), { minimumFractionDigits: d, maximumFractionDigits: d });
 // Web engines before 2020 cannot name countries, and old Android phones still have one.
 let rn; export const country = (c) => { if (c === "??") return t("Other"); if (!Intl.DisplayNames) return NAMES[c]?.[lang === "fa" ? 1 : 0] || c; rn = rn?.l === lang ? rn : { l: lang, f: new Intl.DisplayNames([loc()], { type: "region" }) }; try { return rn.f.of(c); } catch { return c; } };
+/** What a place code is called. A special one is named by its places alone, or with its kind in front. */
+export const placeName = (at, full) => { const m = modeOf(at); return !m.k ? plainName(at) : m.k === "double" ? (full ? t("Double VPN") + ": " : "") + (m.at === "auto" ? t("Fastest") : plainName(m.at)) + (lang === "fa" ? " ← " : " → ") + plainName(m.to) : full ? t(KINDNAME[m.k]) + (m.at === "auto" ? "" : lang === "fa" ? "، " + plainName(m.at) : ", " + plainName(m.at)) : plainName(m.at); };
+export const KINDNAME = { double: "Double VPN", onion: "Onion over VPN", obf: "Obfuscated servers" };
 /** "Berlin", "Germany" or "Fastest", for any choice of place. */
-export const placeName = (at) => { const [area] = at.split("|"), [c, city] = area.split("/"); return at === "auto" ? t("Fastest location") : city ? cityName(city, lang) : country(c); };
+const plainName = (at) => { const [area] = at.split("|"), [c, city] = area.split("/"); return at === "auto" ? t("Fastest location") : city ? cityName(city, lang) : country(c); };
 export const size = (b) => { const g = b / 2 ** 30; return "\u2066" + (g >= 1 || !b ? N(g, g < 100 && g % 1 > 0.04 ? 1 : 0) + " GB" : N(b / 2 ** 20) + " MB") + "\u2069"; };
 export const mbps = (v) => N(v, v < 10 ? 2 : v < 100 ? 1 : 0);
 export const phrases = fa;

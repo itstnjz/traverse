@@ -9,7 +9,7 @@ import (
 )
 
 var (
-	sections  = []string{"log", "stats", "policy", "metrics", "inbounds", "dns", "outbounds", "routing", "observatory"}
+	sections  = []string{"log", "stats", "policy", "metrics", "inbounds", "dns", "outbounds", "routing", "observatory", "fakedns"}
 	inKinds   = []string{"mixed", "tun"}
 	outKinds  = []string{"vless", "vmess", "trojan", "shadowsocks", "hysteria", "wireguard", "socks", "freedom", "blackhole", "dns", "loopback"}
 	ruleKeys  = []string{"type", "domain", "ip", "port", "network", "inboundTag", "outboundTag", "balancerTag", "process", "user", "protocol"}
@@ -65,14 +65,22 @@ func check(raw json.RawMessage) error {
 			}
 		}
 	}
-	for _, x := range list(c["outbounds"]) { // only the doors of acclinevpn-side, on this computer
+	for _, x := range list(c["fakedns"]) { // stand-in addresses for .onion names
+		m, _ := x.(map[string]any)
+		for k := range m {
+			if k != "ipPool" && k != "poolSize" {
+				return refused(k)
+			}
+		}
+	}
+	for _, x := range list(c["outbounds"]) { // only the doors of acclinevpn-side, on this computer, and Tor's door on a server
 		o, _ := x.(map[string]any)
 		if o["protocol"] != "socks" {
 			continue
 		}
 		s, _ := o["settings"].(map[string]any)
 		for _, v := range list(s["servers"]) {
-			if m, _ := v.(map[string]any); m["address"] != "127.0.0.1" {
+			if m, _ := v.(map[string]any); m["address"] != "127.0.0.1" && !(m["address"] == "onion.accline" && inside(o)) {
 				return refused("socks")
 			}
 		}
@@ -92,6 +100,14 @@ func check(raw json.RawMessage) error {
 		}
 	}
 	return walk("", c)
+}
+
+// inside says whether an outbound goes only through one of the ways in to a server, never straight to the network.
+func inside(o map[string]any) bool {
+	ss, _ := o["streamSettings"].(map[string]any)
+	so, _ := ss["sockopt"].(map[string]any)
+	p, _ := so["dialerProxy"].(string)
+	return strings.HasPrefix(p, "in-")
 }
 
 func refused(what string) error { return fmt.Errorf("not allowed in a configuration: %s", what) }

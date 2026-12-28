@@ -18,8 +18,8 @@ import (
 )
 
 // good is made by the app's own engine: "node test/config.mjs".
-func good(t *testing.T) string {
-	b, err := exec.Command("node", "../test/config.mjs").Output()
+func good(t *testing.T, more ...string) string {
+	b, err := exec.Command("node", append([]string{"../test/config.mjs"}, more...)...).Output()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,6 +49,24 @@ func TestCheck(t *testing.T) {
 		}
 		if check(json.RawMessage(b)) == nil {
 			t.Error("accepted: ", what)
+		}
+	}
+}
+
+// Double VPN and Onion are chains; only a way in may lead to Tor's door, and stand-in addresses need nothing else.
+func TestCheckChains(t *testing.T) {
+	double, onion := good(t, "darwin", "double"), good(t, "win32", "onion")
+	for _, g := range []string{double, onion} {
+		if err := check(json.RawMessage(g)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !strings.Contains(onion, `"dialerProxy":"in-0"`) || !strings.Contains(onion, `"fakedns":[{"ipPool"`) {
+		t.Fatal(onion)
+	}
+	for _, x := range [][2]string{{`"dialerProxy":"in-0"`, `"dialerProxy":"direct"`}, {`"address":"onion.accline"`, `"address":"evil.example"`}, {`"poolSize"`, `"file"`}} {
+		if check(json.RawMessage(strings.Replace(onion, x[0], x[1], 1))) == nil {
+			t.Error("accepted: ", x[1])
 		}
 	}
 }

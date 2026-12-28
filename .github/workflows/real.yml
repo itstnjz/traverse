@@ -1,6 +1,6 @@
 name: Real traffic tests
 on:
-  push: { branches: [main, style], paths: ["app/helper/**", "app/electron/**", "app/src/engine.js", "app/src/flux.js", "app/side/**", "app/scripts/side.sh", "app/test/every.mjs", "app/test/whole.mjs", "vpn.go", "phone.go", "home.go", "more.go", "more_test.go", "testdata/real/**", ".github/workflows/real.yml"] }
+  push: { branches: [main, style], paths: ["app/helper/**", "app/electron/**", "app/src/engine.js", "app/src/flux.js", "app/src/special.js", "tor.go", "app/test/chain.mjs", "app/test/tor.mjs", "app/side/**", "app/scripts/side.sh", "app/test/every.mjs", "app/test/whole.mjs", "vpn.go", "phone.go", "home.go", "more.go", "more_test.go", "testdata/real/**", ".github/workflows/real.yml"] }
   workflow_dispatch:
 permissions: { contents: read }
 env: { XRAY: v26.10.31, ELECTRON_SKIP_BINARY_DOWNLOAD: 1 }
@@ -91,3 +91,31 @@ jobs:
           curl -fsSL https://github.com/MetaCubeX/mihomo/releases/download/v1.19.36/mihomo-linux-amd64-compatible-v1.19.36.gz | gunzip > /tmp/mihomo
           cd app; bash scripts/xray.sh linux-64 /tmp/x > /dev/null; mv /tmp/mihomo /tmp/x/; chmod +x /tmp/x/mihomo; bash scripts/side.sh linux amd64 /tmp/side; npm ci > /dev/null 2>&1
           sudo ip addr add 45.77.12.7/32 dev lo; sudo env NET=1 "PATH=$PATH" node test/every.mjs /tmp/panel /tmp/x /tmp/side || { sudo journalctl -o short-precise -u "traverse-*" --no-pager | cut -c1-220 | tail -60; exit 1; }
+  chain:
+    strategy: { fail-fast: false, matrix: { time: [1, 2, 3] } }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/setup-go@v5
+        with: { go-version: "1.24", cache: false }
+      - run: |
+          sh web/build.sh > /dev/null; CGO_ENABLED=0 go build -o /tmp/panel .
+          curl -fsSL https://github.com/MetaCubeX/mihomo/releases/download/v1.19.36/mihomo-linux-amd64-compatible-v1.19.36.gz | gunzip > /tmp/mihomo
+          cd app; bash scripts/xray.sh linux-64 /tmp/x > /dev/null; mv /tmp/mihomo /tmp/x/; chmod +x /tmp/x/mihomo; bash scripts/side.sh linux amd64 /tmp/side; npm ci > /dev/null 2>&1; cd ..
+          sudo env "PATH=$PATH" python3 -u testdata/real/chain.py /tmp/panel /tmp/x /tmp/side
+  onion:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/setup-go@v5
+        with: { go-version: "1.24", cache: false }
+      - run: |
+          sh web/build.sh > /dev/null; CGO_ENABLED=0 go build -o /tmp/panel .
+          cd app; bash scripts/xray.sh linux-64 /tmp/x > /dev/null; npm ci > /dev/null 2>&1
+          sudo env "PATH=$PATH" node test/tor.mjs /tmp/panel /tmp/x
