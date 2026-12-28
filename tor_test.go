@@ -69,6 +69,22 @@ func TestTor(t *testing.T) {
 	}
 }
 
+// A Tor that cannot start is shown with its own reason.
+func TestTorFalls(t *testing.T) {
+	t.Setenv("TRAVERSE_APART", "1")
+	d := t.TempDir()
+	torPath = filepath.Join(d, "torbin")
+	defer func() { torPath = "" }()
+	os.WriteFile(torPath, []byte("#!/bin/sh\necho 'Dec 28 [warn] first'; echo 'Dec 28 [err] Reading config failed'; sleep .2; exit 1\n"), 0o755)
+	x := &Xray{dir: d}
+	x.applyTor(true)
+	defer x.applyTor(false)
+	until(t, "no reason", 40, func() bool {
+		s := x.torStatus()
+		return s.State == "error" && strings.HasSuffix(s.Error, ": Reading config failed")
+	})
+}
+
 // Without a program to install it from, the panel says so instead of waiting for ever.
 func TestTorNotThere(t *testing.T) {
 	old, run := sysHas, sysRun

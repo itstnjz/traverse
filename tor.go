@@ -52,6 +52,7 @@ type torMgr struct {
 	retry   time.Time
 	err     string
 	own     *proc
+	falls   int // how often in a row it ended at once
 	started time.Time
 	cancel  context.CancelFunc
 	done    chan struct{}
@@ -65,6 +66,7 @@ func (m *torMgr) dir() string {
 }
 func (m *torMgr) procFile() string { return filepath.Join(m.x.dir, "tor.json") }
 func (m *torMgr) logFile() string  { return filepath.Join(m.dir(), "notices.log") }
+func (m *torMgr) outFile() string  { return filepath.Join(m.dir(), "out.log") }
 func (m *torMgr) say(s string)     { m.x.log.add("[onion] " + s) }
 func (m *torMgr) bin() string {
 	if torPath != "" {
@@ -89,12 +91,17 @@ MaxMemInQueues 128 MB
 DataDirectory %s/data
 Log notice file %s
 `, torPort, m.dir(), m.logFile())
-	if u := torUser(); u != nil && os.Geteuid() == 0 {
+	if u := m.user(); u != nil {
 		s += "User " + u.Username + "\n"
 	}
 	return s
 }
-func torUser() *user.User {
+
+// user is whom Tor runs as, where it has a folder that this user can reach.
+func (m *torMgr) user() *user.User {
+	if os.Geteuid() != 0 || !strings.HasPrefix(m.dir(), "/var/lib/") {
+		return nil
+	}
 	for _, n := range []string{"debian-tor", "toranon", "tor"} {
 		if u, err := user.Lookup(n); err == nil {
 			return u
@@ -120,7 +127,7 @@ func (m *torMgr) apply(on bool) {
 	}
 	if !on {
 		m.stop()
-		m.err = ""
+		m.err, m.falls = "", 0
 		return
 	}
 	if m.cancel != nil {
@@ -183,11 +190,12 @@ func (m *torMgr) launch() (*proc, error) {
 	d, c := m.dir(), m.conf()
 	os.MkdirAll(filepath.Join(d, "data"), 0o700)
 	os.Remove(m.logFile())
+	os.WriteFile(m.outFile(), nil, 0o600)
 	rc := filepath.Join(d, "torrc")
 	if err := os.WriteFile(rc, []byte(c), 0o644); err != nil {
 		return nil, err
 	}
-	if u := torUser(); u != nil && os.Geteuid() == 0 {
+	if u := m.user(); u != nil {
 		uid, _ := strconv.Atoi(u.Uid)
 		gid, _ := strconv.Atoi(u.Gid)
 		filepath.Walk(d, func(p string, _ os.FileInfo, err error) error {
@@ -198,7 +206,7 @@ func (m *torMgr) launch() (*proc, error) {
 		})
 	}
 	m.started = time.Now()
-	p, err := launch("traverse-tor", "AcclineVPN Onion over VPN", "/dev/null", nil, m.bin(), "--defaults-torrc", filepath.Join(d, "none"), "--ignore-missing-torrc", "-f", rc)
+	p, err := launch("traverse-tor", "AcclineVPN Onion over VPN", m.outFile(), nil, m.bin(), "--defaults-torrc", filepath.Join(d, "none"), "--ignore-missing-torrc", "-f", rc)
 	if p != nil {
 		p.Conf = sha(c)
 	}
@@ -243,6 +251,11 @@ func (m *torMgr) watch(p *proc) {
 			}
 			if p.alive() {
 				wait = time.Second
+				if time.Since(time.Unix(p.Since, 0)) > time.Minute {
+					m.mu.Lock()
+					m.falls = 0
+					m.mu.Unlock()
+				}
 				continue
 			}
 			time.Sleep(1500 * time.Millisecond)
@@ -251,6 +264,7 @@ func (m *torMgr) watch(p *proc) {
 			}
 			m.say("Tor stopped and is started again")
 			m.mu.Lock()
+			m.falls++
 			if !p.again() {
 				if q, err := m.launch(); err == nil {
 					*p = *q
@@ -275,6 +289,8 @@ func (m *torMgr) status() TorStatus {
 		return TorStatus{State: "install"}
 	case m.err != "":
 		return TorStatus{State: "error", Error: m.err}
+	case m.falls > 2:
+		return TorStatus{State: "error", Error: "Tor does not start on this server" + m.reason()}
 	case m.own == nil || !m.own.alive():
 		return TorStatus{State: "start"}
 	}
@@ -289,6 +305,22 @@ func (m *torMgr) status() TorStatus {
 		return TorStatus{State: "error", Done: n, Error: "Tor does not reach its network. This server's provider or country may block it."}
 	}
 	return TorStatus{State: "start", Done: n}
+}
+
+// reason is what Tor said before it gave up.
+func (m *torMgr) reason() string {
+	l := strings.Split(tailOf(m.outFile(), 8<<10)+"\n"+tailOf(m.logFile(), 8<<10), "\n")
+	for i := len(l) - 1; i >= 0; i-- {
+		if _, w, ok := strings.Cut(l[i], "[err] "); ok {
+			return ": " + w
+		}
+	}
+	for i := len(l) - 1; i >= 0; i-- {
+		if _, w, ok := strings.Cut(l[i], "[warn] "); ok {
+			return ": " + w
+		}
+	}
+	return ""
 }
 
 // tailOf reads the end of a file.

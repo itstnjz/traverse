@@ -170,4 +170,14 @@ The apps get these ways in from `https://YOUR-PANEL/s/support.json` when they ar
 
 ## Apps
 
+### Double VPN, Onion over VPN and obfuscated servers
+
+The AcclineVPN apps offer three special kinds of connection above the list of countries:
+
+- **Double VPN** goes through two of your locations. The customer chooses the first and the second. It needs two locations, and the traffic counts on both, so twice on the plan. Going from one of your servers to the other does not count as another device.
+- **Onion over VPN** goes on from a location through the Tor network and opens `.onion` sites. Switch it on under Locations, Edit. The panel installs Tor there and runs it as `traverse-tor`; it is a client only, never a relay or an exit. A country or provider that blocks Tor shows up there as an error.
+- **Obfuscated servers** use only routes that look like visits to ordinary websites: Flux over TCP or a CDN, REALITY, XHTTP, AnyTLS and TLS through a CDN. There is nothing to set up.
+
+The same Android file also runs on Android TV and Google TV, with a layout for the remote control. Customers find the steps on their page under TV.
+
 The `app` folder holds the client for Android, iPhone, Windows and Mac. See `app/README.md`, and `app/TESTFLIGHT.md` for getting it onto iPhones.

@@ -7,7 +7,7 @@ export default {
   "Addresses without a name": "آدرس‌های بدون نام",
   "Double VPN, on to the second server": "دابل VPN، به‌سمت سرور دوم", "Onion over VPN": "Onion روی VPN", "Onion ready": "Onion آماده است", "Onion does not work": "Onion کار نمی‌کند", "Installing Tor": "در حال نصب Tor", "Onion starting, {0}%": "Onion در حال راه‌اندازی، {0}٪",
   "Installs Tor on this server, so that AcclineVPN apps can go on through the Tor network and open .onion sites. It uses about 100 MB of memory. The server is never an exit for other people's Tor traffic.": "برنامه‌ی Tor را روی این سرور نصب می‌کند تا کاربران AcclineVPN بتوانند از شبکه‌ی Tor رد شوند و سایت‌های \u2066.onion\u2069 را باز کنند. حدود ۱۰۰ مگابایت حافظه می‌گیرد. این سرور هیچ‌وقت خروجی ترافیک Tor دیگران نمی‌شود.",
-  "Update AcclineVPN on this server first.": "اول AcclineVPN را روی این سرور به‌روز کنید.", "Tor could not be installed": "نصب Tor انجام نشد", "Tor does not reach its network. This server's provider or country may block it.": "برنامه‌ی Tor به شبکه‌اش وصل نمی‌شود. شاید ارائه‌دهنده یا کشور این سرور آن را بسته باشد.",
+  "Update AcclineVPN on this server first.": "اول AcclineVPN را روی این سرور به‌روز کنید.", "Tor does not start on this server": "برنامه‌ی Tor روی این سرور اجرا نمی‌شود", "Tor could not be installed": "نصب Tor انجام نشد", "Tor does not reach its network. This server's provider or country may block it.": "برنامه‌ی Tor به شبکه‌اش وصل نمی‌شود. شاید ارائه‌دهنده یا کشور این سرور آن را بسته باشد.",
   "Smaller sites": "سایت‌های کوچک‌تر",
   "Counting is off.": "شمارش خاموش است.",
   "Nothing counted yet. The first sites appear about a minute after someone connects.": "هنوز چیزی ثبت نشده. حدود یک دقیقه بعد از وصل شدن یک کاربر، اولین سایت‌ها اینجا می‌آیند.",
