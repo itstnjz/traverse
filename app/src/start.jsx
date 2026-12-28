@@ -6,6 +6,7 @@ import { I, Logo, Sheet } from "./ui.jsx";
 import { parseLink } from "./engine.js";
 import { bridge } from "./bridge.js";
 import { startGlobe } from "./globe.js";
+import { PhoneSign } from "./tv.jsx";
 import { Scanner } from "./scan.jsx";
 import { DataNote } from "./settings.jsx";
 import { hasSupport, openSupport, closeSupport, supportOn } from "./support.js";
@@ -37,11 +38,11 @@ export function Start({ add, clip, learn }) {
   return <><div class="frame start"><div class="stage"><section class={"page on s" + step}><div class="globe" ref={cv} aria-hidden="true" /><div class="lead"><Logo /><button class="lang" onClick={words} lang={lang === "fa" ? "en" : "fa"}><I n="lang" />{lang === "fa" ? "English" : "فارسی"}</button></div><div class="sky" />
     <div class="base" ref={base}>{!step ? <div class="hello" key="0"><h1>{t("Internet without borders")}</h1><p class="mute">{t("AcclineVPN finds a way through and keeps to the fastest one.")}</p>
         <ul>{[["bolt", "Fastest route", "It tries every way out"], ["safe", "Protected", "Your address stays hidden"], ["globe", "Many countries", "Change with one tap"]].map(([i, a, b]) => <li key={i}><span class="ri"><I n={i} /></span><b>{t(a)}</b><small>{t(b)}</small></li>)}</ul>
-        <button class="btn slide" onClick={() => { setStep(1); if (matchMedia("(pointer: fine)").matches) setTimeout(() => field.current?.focus({ preventScroll: true }), 420); }}>{t("Get started")}<I n="next" c={lang === "fa" ? "flip" : ""} /></button></div>
-      : <div class="hello" key="1"><h1>{t("Add your subscription")}</h1><p class="mute">{t("Scan the QR code from your provider, or paste the link.")}</p>
-        <div class="card entry"><button class="qrbtn" onClick={() => { setE(""); setScan(true); }}><span class="ri"><I n="qr" /></span><span class="grow"><b>{t("Scan QR code")}</b><small>{t("With the camera, or from a picture")}</small></span><I n="next" c={"chev" + (lang === "fa" ? " flip" : "")} /></button>
-          <button class="howbtn" onClick={() => setHow(true)} aria-haspopup="dialog"><I n="help" />{t("Instructions")}</button></div>
-        <form noValidate onSubmit={(e) => { e.preventDefault(); take(url); }}><div class="field"><I n="link" /><input ref={field} aria-label={t("Subscription link")} type="url" inputMode="url" autocomplete="off" spellcheck={false} placeholder="https://" value={url} onInput={(e) => { setU(e.target.value); setE(""); }} /><button type="button" onClick={paste}>{t("Paste")}</button></div>
+        <button class="btn slide" onClick={() => { setStep(1); if (!bridge.tv && matchMedia("(pointer: fine)").matches) setTimeout(() => field.current?.focus({ preventScroll: true }), 420); }}>{t("Get started")}<I n="next" c={lang === "fa" ? "flip" : ""} /></button></div>
+      : <div class="hello" key="1"><h1>{t("Add your subscription")}</h1><p class="mute">{t(bridge.tv ? "The easiest way is with your phone." : "Scan the QR code from your provider, or paste the link.")}</p>
+        {bridge.tv ? <PhoneSign take={take} busy={busy} /> : <div class="card entry"><button class="qrbtn" onClick={() => { setE(""); setScan(true); }}><span class="ri"><I n="qr" /></span><span class="grow"><b>{t("Scan QR code")}</b><small>{t("With the camera, or from a picture")}</small></span><I n="next" c={"chev" + (lang === "fa" ? " flip" : "")} /></button>
+          <button class="howbtn" onClick={() => setHow(true)} aria-haspopup="dialog"><I n="help" />{t("Instructions")}</button></div>}
+        <form noValidate onSubmit={(e) => { e.preventDefault(); take(url); }}><div class="field"><I n="link" /><input ref={field} aria-label={t("Subscription link")} type="url" inputMode="url" autocomplete="off" spellcheck={false} placeholder="https://" value={url} onInput={(e) => { setU(e.target.value); setE(""); }} />{!bridge.tv && <button type="button" onClick={paste}>{t("Paste")}</button>}</div>
           {hasSupport() && <button type="button" class={"help " + help} role="switch" aria-checked={help === "on"} onClick={toggle}><span class="ri"><I n="help2" /></span><span class="grow"><b>{t("Support connection")}</b><small>{t({ "": "Is your internet restricted? Turn this on to sign in.", go: "Looking for a way through", on: "On, only for signing in to AcclineVPN", no: "No way through was found. Tap to try again." }[help])}</small></span><span class={"k" + (help === "go" ? " go" : "")} /></button>}
           <p class="err" role="alert">{err}</p>
           <div class="duo3"><button type="button" class="ib" aria-label={t("Back")} onClick={() => setStep(0)}><I n="back" c={lang === "fa" ? "flip" : ""} /></button><button class="btn" disabled={busy || !url}>{busy ? t("Adding") : bridge.platform === "ios" ? t("Agree and add") : t("Add")}</button></div></form>{bridge.platform === "ios" && <><h2 class="notehead">{t("Before you connect: your data")}</h2><DataNote /></>}</div>}</div></section></div></div>

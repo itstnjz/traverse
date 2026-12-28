@@ -58,7 +58,7 @@ const paints = (state) => {
 export function startGlobe(host, onPin = () => {}) {
   const layer = (c) => { const e = document.createElement("canvas"); e.className = c; host.appendChild(e); return e; }, stones = layer("stones"), spray = layer("spray"), canvas = layer("ball");
   let state = "off", box = { x: 0, y: 0, r: 70 }, W0 = 0, H0 = 0, R1 = 0, painted = "";
-  const measure = () => { W0 = host.clientWidth; H0 = host.clientHeight; const room = box.y - 64; R1 = Math.max(60, Math.min(W0 * 0.58, room - 40, 300)); };
+  const measure = () => { W0 = host.clientWidth; H0 = host.clientHeight; const room = box.y - 64; R1 = document.documentElement.classList.contains("tv") && document.querySelector(".home") ? box.r * 1.62 : Math.max(60, Math.min(W0 * 0.58, room - 40, 300)); };
   /** What stands still: stones, and the fine spray around the planet. Painted again only for new colors or a new size. */
   const paint = () => {
     const key = [W0, H0, R1, box.x, box.y, now.earth.space, isDark()].join(); if (key === painted || !W0 || !box.y) return; painted = key;
@@ -94,7 +94,7 @@ export function startGlobe(host, onPin = () => {}) {
   const col = paints("off").map((x) => new Spring(x, 6)), rise = new Bounce(0, 70, 11), pin = new Bounce(0, 150, 13), grow = new Spring(0, 4.2), orbit = new Spring(0, 5), trail = new Spring(0, 5), zoom = new Spring(0, 3.4), lat = new Spring(8, 2.2), turn = new Spring(6, 1.7), wind = new Spring(1, 1.6);
   const all = [grow, orbit, trail, zoom, lat, wind, ...col], CLOUDS = [[0, 0.30, 0.17, 0, 1.0], [66, 0.83, 0.13, 1, 1.35], [128, 0.16, 0.15, 2, 0.8], [186, 0.62, 0.16, 0, 1.15], [243, 0.95, 0.11, 2, 1.5], [304, 0.42, 0.14, 1, 0.9]];
   let lon = 40, land = null, head = 0, t = 0, air = 0, round = 0, last = 0, step = 1 / 60, raf = 0, scale = 1, slow = 0, seen = 0, shown = true, to = null, from = null, id = 0, top = 0, tag = "", rest = { lon: 0, t: 0 };
-  const size = () => { measure(); paint(); top = Math.max(0, box.y - R1 * 1.36); const k = Math.min(devicePixelRatio || 1, 1.85) * scale, h = Math.max(1, box.y + 52 - top); canvas.style.top = top + "px"; canvas.style.width = W0 + "px"; canvas.style.height = h + "px"; const w = Math.max(1, Math.round(W0 * k)), hh = Math.max(1, Math.round(h * k)); if (canvas.width !== w || canvas.height !== hh) { canvas.width = w; canvas.height = hh; } };
+  const size = () => { measure(); paint(); top = Math.max(0, box.y - R1 * 1.36); const k = Math.min(devicePixelRatio || 1, 1.85) * scale, h = Math.max(1, box.y + (document.documentElement.classList.contains("tv") ? R1 * 1.6 : 52) - top); canvas.style.top = top + "px"; canvas.style.width = W0 + "px"; canvas.style.height = h + "px"; const w = Math.max(1, Math.round(W0 * k)), hh = Math.max(1, Math.round(h * k)); if (canvas.width !== w || canvas.height !== hh) { canvas.width = w; canvas.height = hh; } };
   const ro = new ResizeObserver(() => { size(); wake(); }); ro.observe(host);
   /** From spinning to standing over a place: one smooth curve that begins with the speed the planet already has. */
   /** How high over the middle a place has to stand, so that neither the pin nor the rings around it reach the button. */

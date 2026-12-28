@@ -1,6 +1,6 @@
 name: Every protocol on Android
 on:
-  push: { branches: [style], paths: ["app/android/app/src/main/java/**", "app/android/app/build.gradle", "app/side/**", "app/src/engine.js", "app/src/flux.js", "app/src/special.js", "app/src/app.jsx", "app/test/android-traffic*", ".github/workflows/android.yml"] }
+  push: { branches: [style], paths: ["app/android/app/src/main/java/**", "app/android/app/build.gradle", "app/side/**", "app/src/engine.js", "app/src/flux.js", "app/src/special.js", "app/src/app.jsx", "app/test/android-*", ".github/workflows/android.yml"] }
 permissions: { contents: read }
 env: { XRAY: v26.10.31, ELECTRON_SKIP_BINARY_DOWNLOAD: 1 }
 defaults: { run: { shell: bash } }
@@ -19,9 +19,9 @@ jobs:
       - run: |
           cd app; npm ci > /dev/null; npm run build > /dev/null; mkdir -p android/app/libs android/app/src/main/assets
           curl -fsSL -o android/app/libs/libv2ray.aar https://github.com/2dust/AndroidLibXrayLite/releases/download/$XRAY/libv2ray.aar
-          bash scripts/side.sh linux amd64 android/app/src/main/jniLibs/x86_64/libside.so
+          bash scripts/side.sh linux amd64 android/app/src/main/jniLibs/x86_64/libside.so; bash scripts/side.sh linux 386 android/app/src/main/jniLibs/x86/libside.so
           node scripts/cap.mjs && npx cap sync android > /dev/null; cd android; chmod +x gradlew
-          sed -i 's/abiFilters "arm64-v8a", "armeabi-v7a"/abiFilters "x86_64"/' app/build.gradle
+          sed -i 's/abiFilters "arm64-v8a", "armeabi-v7a"/abiFilters "x86_64", "x86"/' app/build.gradle
           for i in 1 2 3; do ./gradlew :app:assembleDebug --no-daemon --console=plain -q && break; [ $i = 3 ] && exit 1; sleep 40; done; ls -la app/build/outputs/apk/debug
       - uses: actions/upload-artifact@v4
         with: { name: apk, path: "app/android/app/build/outputs/apk/debug/app-debug.apk", if-no-files-found: error, retention-days: 1 }
@@ -36,24 +36,8 @@ jobs:
         with: { node-version: 22 }
       - uses: actions/setup-go@v5
         with: { go-version: "1.24", cache: false }
-      - name: A real panel with every direct protocol
-        run: |
-          sh web/build.sh > /dev/null; CGO_ENABLED=0 go build -o /tmp/panel .; (cd app; bash scripts/xray.sh linux-64 /tmp/x > /dev/null)
-          curl -fsSL https://github.com/MetaCubeX/mihomo/releases/download/v1.19.36/mihomo-linux-amd64-compatible-v1.19.36.gz | gunzip > /tmp/x/mihomo; chmod +x /tmp/x/mihomo
-          # two servers, each with an address of its own, and Tor for one of them
-          sudo ip addr add 45.77.12.7/32 dev lo; sudo ip addr add 45.77.12.8/32 dev lo; sudo apt-get install -y -qq tor > /dev/null; sudo systemctl disable --now tor tor@default 2> /dev/null || true
-          /tmp/panel init -data /tmp/p -port 24443 -addr 45.77.12.7 > /tmp/said; nohup /tmp/panel serve -data /tmp/p -bin /tmp/x > /tmp/panel.log 2>&1 &
-          /tmp/panel init-location -data /tmp/l -port 24444 -addr 45.77.12.8 | grep -o 'acclinevpn1-[^ ]*' > /tmp/join; TRAVERSE_PORT_SHIFT=500 nohup /tmp/panel agent -data /tmp/l -bin /tmp/x > /tmp/loc.log 2>&1 &
-          sleep 4; cat > /tmp/a.mjs <<'X'
-          import fs from "node:fs"; process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0"; const s = fs.readFileSync("/tmp/said", "utf8"), base = /https:\/\/\S+/.exec(s)[0].replace(/\/$/, ""); let c = "";
-          const api = async (m, p, b) => { const r = await fetch(base + "/api" + p, { method: m, headers: { "content-type": "application/json", "x-traverse": "1", cookie: c }, body: b && JSON.stringify(b) }); c = r.headers.get("set-cookie")?.split(";")[0] || c; const j = await r.json().catch(() => null); if (r.status !== 200) console.log(p, r.status, j); return j; };
-          await api("POST", "/login", { name: "admin", password: /Password\s+(\S+)/.exec(s)[1] }); await api("PATCH", "/settings", { directSub: true }); await api("POST", "/users", { name: "sara", enabled: true });
-          for (const kind of ["reality", "hysteria2", "ss2022", "vmess-tcp", "wireguard", "tuic", "anytls", "mieru"]) await api("POST", "/inbounds", { name: kind, kind, enabled: true });
-          await api("PATCH", "/servers/0", { country: "de", city: "Berlin" }); const two = (await api("POST", "/servers", { code: fs.readFileSync("/tmp/join", "utf8").trim(), name: "New York", country: "us", city: "New York" })).id; for (const kind of ["reality", "reality-xhttp"]) await api("POST", "/inbounds", { server: two, name: kind, kind, enabled: true });
-          await api("PATCH", "/servers/" + two, { onion: true }); let t; for (let i = 0; i < 120 && (t = (await api("GET", "/state")).servers.find((v) => v.id === two).tor).state !== "ready"; i++) await new Promise((r) => setTimeout(r, 1000)); console.log("Tor:", JSON.stringify(t));
-          fs.writeFileSync("/tmp/sub", `http://45.77.12.7:24443/s/${(await api("GET", "/users"))[0].token}`); await new Promise((r) => setTimeout(r, 5000));
-          X
-          node /tmp/a.mjs 2>/dev/null; cat /tmp/sub | cut -c1-40; tail -3 /tmp/panel.log
+      - name: A real panel with every direct protocol, and a second location with Tor
+        run: bash app/test/android-panel.sh
       - uses: actions/download-artifact@v4
         with: { name: apk, path: app/android/app/build/outputs/apk/debug }
       - run: echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules; sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
@@ -66,3 +50,31 @@ jobs:
           ram-size: 4096M
           emulator-options: -no-window -gpu ${{ matrix.gpu }} -noaudio -no-boot-anim -camera-back none
           script: bash app/test/android-traffic.sh
+  tv:
+    needs: app
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy: { fail-fast: false, matrix: { include: [{ api: 30, target: android-tv }, { api: 34, target: android-tv }] } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/setup-go@v5
+        with: { go-version: "1.24", cache: false }
+      - run: bash app/test/android-panel.sh
+      - uses: actions/download-artifact@v4
+        with: { name: apk, path: app/android/app/build/outputs/apk/debug }
+      - run: echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules; sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: ${{ matrix.target }}
+          arch: x86
+          profile: tv_1080p
+          cores: 4
+          ram-size: 3072M
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: bash app/test/android-tv.sh
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: "tv-${{ matrix.api }}", path: /tmp/tv, retention-days: 3 }

@@ -312,6 +312,42 @@ public class VpnPlugin extends Plugin {
         });
     }
 
+    // ---- Android TV ----
+
+    /** A TV, or a box that is used like one. */
+    static boolean tv(Context c) {
+        android.app.UiModeManager m = (android.app.UiModeManager) c.getSystemService(Context.UI_MODE_SERVICE);
+        android.content.pm.PackageManager p = c.getPackageManager();
+        return (m != null && m.getCurrentModeType() == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION) || p.hasSystemFeature("android.software.leanback") || p.hasSystemFeature("amazon.hardware.fire_tv");
+    }
+
+    private final PhoneSign phone = new PhoneSign();
+
+    @PluginMethod
+    public void phoneStart(PluginCall call) {
+        pool.execute(() -> {
+            try { call.resolve(new JSObject().put("url", phone.start((text) -> notifyListeners("phone", new JSObject().put("text", text))))); } catch (Exception e) { call.reject(e.toString()); }
+        });
+    }
+
+    @PluginMethod
+    public void phoneStop(PluginCall call) { pool.execute(() -> { phone.stop(); call.resolve(); }); }
+
+    /** Opens the keyboard on the screen, and says whether it was open already. */
+    @PluginMethod
+    public void keyboard(PluginCall call) {
+        getActivity().runOnUiThread(() -> {
+            android.view.View w = getBridge().getWebView();
+            androidx.core.view.WindowInsetsCompat i = androidx.core.view.ViewCompat.getRootWindowInsets(w);
+            boolean was = i != null && i.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime());
+            if (!was) {
+                w.requestFocus();
+                ((android.view.inputmethod.InputMethodManager) getContext().getSystemService(Context.INPUT_METHOD_SERVICE)).showSoftInput(w, 0);
+            }
+            call.resolve(new JSObject().put("was", was));
+        });
+    }
+
     @PluginMethod
     public void ports(PluginCall call) {
         List<ServerSocket> l = new ArrayList<>();

@@ -9,7 +9,10 @@ public class AppActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle state) {
         registerPlugin(VpnPlugin.class);
+        boolean tv = VpnPlugin.tv(this);
+        if (tv) config = new com.getcapacitor.CapConfig.Builder(this).setBackgroundColor("#0b1a33").setZoomableWebView(false).setAppendedUserAgentString("AcclineTV").create(); // the page then has its layout for TVs
         super.onCreate(state);
+        if (tv) getBridge().getWebView().requestFocus();
         int page = Updater.prefs(this).getInt("page", 0);
         if (page != 0) paint(this, getBridge().getWebView(), page);
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {

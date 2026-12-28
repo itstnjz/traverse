@@ -671,6 +671,12 @@ const fa = {
   "Tor network": "شبکهٔ Tor",
   "Websites see the address of a Tor server, not yours.": "سایت‌ها آدرس یک سرور Tor را می‌بینند، نه آدرس شما را.",
   "Websites see the address of the second server.": "سایت‌ها آدرس سرور دوم را می‌بینند.",
+  "The easiest way is with your phone.": "با گوشی از همه راحت‌تر است.",
+  "Connect your phone to the same Wi-Fi as this TV.": "گوشی را به همان وای‌فای این تلویزیون وصل کنید.",
+  "Scan this code with the phone's camera.": "این کد را با دوربین گوشی اسکن کنید.",
+  "Paste your subscription link there and tap Send.": "لینک اشتراک را آنجا بچسبانید و «ارسال» را بزنید.",
+  "Connect this TV to Wi-Fi first.": "اول این تلویزیون را به وای‌فای وصل کنید.",
+  "Press OK to connect": "برای اتصال OK را بزنید",
   "Your plan appears at once. Press the round power button, and you are protected.": "اشتراک‌تان همان لحظه می‌آید. دکمهٔ گرد روشن را بزنید؛ تمام!",
 };
 const ls = { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} } };
