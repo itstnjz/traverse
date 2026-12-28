@@ -52,5 +52,5 @@ export function Special({ k, all, cur, pings, choose, st, fresh }) {
   return <div class="spec"><p class="mute">{t(ABOUT[k][1])}</p>{k === "double" ? <Pair {...{ all, cur, pings, choose, st }} /> : <>
     {k === "onion" && m.k === "onion" && st === "on" && fresh && <button class="btn soft" onClick={fresh}><I n="refresh" />{t("New identity")}</button>}
     <div class="radios" role="radiogroup">{[...(rows.length > 1 ? [FAST()] : []), ...rows].map((r) => <Row key={r.at} r={r} pings={pings} on={m.k === k && (m.at === r.at || (rows.length === 1 && m.at === "auto"))} pick={() => choose(codeOf({ k, at: r.at }))} />)}</div>
-    {k === "onion" && <p class="mute small">{t(".onion sites open in browsers that allow them, such as Brave and Firefox with one setting. For the strongest privacy, use Tor Browser.")}</p>}</>}</div>;
+    {k === "onion" && <p class="mute small">{t(".onion sites open in most browsers. Firefox needs its setting network.dns.blockDotOnion switched off. For the strongest privacy, use Tor Browser.")}</p>}</>}</div>;
 }

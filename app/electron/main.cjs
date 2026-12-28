@@ -58,8 +58,10 @@ async function startWhole(cfg, side, o, old) {
   clearInterval(watch); whole = true; const me = (core = { whole: true }); if (!process.env.TRAVERSE_NO_PROXY) await proxy.clear(saved()).catch(() => {});
   await helper.call("start", { config: cfg, side, kill: !!o.kill, dns: o.dnsIp });
   for (let i = 0; ; i++) { if (core !== me || old()) throw new Error("stopped"); try { await vars(); break; } catch { await sleep(120); } if (i > 60) throw new Error((await helper.call("status")).error || "Xray did not start"); }
+  // Windows and macOS refuse to look up .onion names, but browsers pass them on to a proxy without looking.
+  const names = !!cfg.fakedns && o.sysProxy !== false && !process.env.TRAVERSE_NO_PROXY; if (names) await proxy.set(ports[0], saved()).catch(() => {}); if (core !== me) { if (names && !core) await proxy.restore(saved()).catch(() => {}); throw new Error("stopped"); }
   since = Date.now(); tell("whole started");
-  watch = setInterval(async () => { const s = await helper.call("status").catch(() => null); if (core === me && s && !s.running) { clearInterval(watch); core = null; whole = s.blocked; win?.webContents.send("t:state", { running: false, error: "core" }); } }, 2000);
+  watch = setInterval(async () => { const s = await helper.call("status").catch(() => null); if (core === me && s && !s.running) { clearInterval(watch); core = null; whole = s.blocked; if (names) proxy.restore(saved()).catch(() => {}); win?.webContents.send("t:state", { running: false, error: "core" }); } }, 2000);
 }
 async function start(cfg, title, o, old) {
   const at = (t) => cfg.inbounds.find((i) => i.tag === t)?.port || 0; ports = [at("local"), +cfg.metrics.listen.split(":")[1], at("race")];

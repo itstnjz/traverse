@@ -660,7 +660,7 @@ const fa = {
   "Cannot be used here": "اینجا قابل انتخاب نیست",
   "New identity": "هویت جدید",
   "A new path through the Tor network is being built.": "یک مسیر جدید در شبکهٔ Tor ساخته می‌شود.",
-  ".onion sites open in browsers that allow them, such as Brave and Firefox with one setting. For the strongest privacy, use Tor Browser.": "سایت‌های \u2066.onion\u2069 در مرورگرهایی باز می‌شوند که اجازه بدهند؛ مثل Brave، یا Firefox با یک تنظیم. برای بیشترین حریم خصوصی از Tor Browser استفاده کنید.",
+  ".onion sites open in most browsers. Firefox needs its setting network.dns.blockDotOnion switched off. For the strongest privacy, use Tor Browser.": "سایت‌های \u2066.onion\u2069 در بیشتر مرورگرها باز می‌شوند. در Firefox باید تنظیم \u2066network.dns.blockDotOnion\u2069 را خاموش کنید. برای بیشترین حریم خصوصی از Tor Browser استفاده کنید.",
   "This location is not available any more. Choose another one.": "این لوکیشن دیگر در دسترس نیست. یکی دیگر انتخاب کنید.",
   "Building a path through the Tor network. This can take a minute.": "در حال ساختن مسیر در شبکهٔ Tor. شاید یک دقیقه طول بکشد.",
   "Going on to the second server": "در حال رفتن به سرور دوم",
