@@ -1,7 +1,7 @@
 import { h, render, Fragment } from "preact";
 import { useState, useEffect, useCallback, useRef } from "preact/hooks";
 import { store, lang, setLang, loc, t, N, bytes, rate, GB, now, ago, uptime, whenSignedOut, api, toast, fail, copy, useLoad, useWidth } from "./base.js";
-import { I, Mark, Word, Flag, Ava, Btn, Status, St, Switch, Field, Meter, Tabs, Seg, QR, Dialog, ask, Ask, Toast, Menu, Pill, Float, country } from "./ui.jsx";
+import { I, Mark, Logo, Word, Flag, Ava, Btn, Status, St, Switch, Field, Meter, Tabs, Seg, QR, Dialog, ask, Ask, Toast, Menu, Pill, Float, country } from "./ui.jsx";
 import { Statistics, SiteList } from "./sites.jsx";
 import { Uses, UseList, UseSum, KIND, ORDER } from "./uses.jsx";
 import CODES from "./countries.js";
@@ -391,7 +391,7 @@ function Activity() {
 
 /* ---------- entry ---------- */
 const Lang = ({ on }) => <button type="button" class="btn quiet lang" onClick={() => { setLang(lang === "fa" ? "en" : "fa"); on(); }}>{lang === "fa" ? "English" : "فارسی"}</button>;
-const Gate = ({ children, on }) => <div class="gate"><div class="art"><Mark c="huge" /><div class="brand" style="padding:0"><Mark /><Word /></div><p style="font-size:26px;font-weight:530;letter-spacing:-.025em;max-width:15em;line-height:1.25;position:relative">{t("Every location, every user, one panel.")}</p></div><div class="paper"><Lang on={on} />{children}</div></div>;
+const Gate = ({ children, on }) => <div class="gate"><div class="art"><Mark c="huge" /><div class="brand" style="padding:0"><Logo /><Word /></div><p style="font-size:26px;font-weight:530;letter-spacing:-.025em;max-width:15em;line-height:1.25;position:relative">{t("Every location, every user, one panel.")}</p></div><div class="paper"><Lang on={on} />{children}</div></div>;
 function Login({ done }) {
   const [f, set] = useState({ name: "", password: "", code: "" }), [need, setN] = useState(false), [err, setErr] = useState(""), [busy, setB] = useState(false), p = (k) => (e) => set({ ...f, [k]: e.target.value });
   const go = async (e) => { e.preventDefault(); setB(true); setErr(""); try { await api("POST", "/login", f); done(); } catch (x) { if (x.code === true) setN(true); setErr(x.message === "Unauthorized" ? "" : x.message); } setB(false); };
@@ -425,8 +425,8 @@ function App() {
   if (!s.setupDone) return <><Gate on={again}><Setup s={s} done={(u) => { go("users/share-" + u); reload(); }} /></Gate>{over}</>;
   const fresh = s.events.filter((e) => e.at > seen && e.kind !== "signin").length, openUser = (id) => go("users/" + id), P = { s, go, arg, reload, openUser };
   const Nav = ([id, l, i], n) => <button type="button" class="nav" title={slim ? t(l) : undefined} aria-current={page === id ? "page" : undefined} onClick={() => go(id)}><I n={i} /><span class="lb">{t(l)}</span>{id === "activity" && fresh > 0 && <span class="n">{fresh > 9 ? "9+" : N(fresh)}</span>}</button>;
-  return <div key={lang}><div class="mob"><Btn kind="quiet" icon="menu" aria-label={t("Menu")} onClick={() => setO(true)} /><div class="brand"><Mark /><Word /></div><Btn kind="quiet" icon="find" aria-label={t("Search")} onClick={() => setPal(true)} /></div>{open && <div class="veil" onClick={() => setO(false)} />}
-    <div class={"app" + (slim ? " slim" : "")}><nav class={"side" + (open ? " open" : "")}><div class="brand"><Mark /><span class="lb"><Word /></span><button type="button" aria-label={t(slim ? "Expand menu" : "Collapse menu")} onClick={() => { setSlim(!slim); store.set("traverse-slim", slim ? "" : "1"); }}><I n="side" c="flip" /></button></div>
+  return <div key={lang}><div class="mob"><Btn kind="quiet" icon="menu" aria-label={t("Menu")} onClick={() => setO(true)} /><div class="brand"><Logo /><Word /></div><Btn kind="quiet" icon="find" aria-label={t("Search")} onClick={() => setPal(true)} /></div>{open && <div class="veil" onClick={() => setO(false)} />}
+    <div class={"app" + (slim ? " slim" : "")}><nav class={"side" + (open ? " open" : "")}><div class="brand"><Logo /><span class="lb"><Word /></span><button type="button" aria-label={t(slim ? "Expand menu" : "Collapse menu")} onClick={() => { setSlim(!slim); store.set("traverse-slim", slim ? "" : "1"); }}><I n="side" c="flip" /></button></div>
       <button type="button" class="find" onClick={() => { setO(false); setPal(true); }}><I n="find" /><span class="lb">{t("Search")}</span><kbd>Ctrl K</kbd></button>{PAGES.map(Nav)}<hr />{MORE.map(Nav)}
       <div class="me"><span class="ava">{s.serverName[0].toUpperCase()}</span><span class="grow one lb" style="font-weight:530">{s.serverName}</span><span style="--soft2:rgba(255,255,255,.1)"><Menu up side={slim ? "" : "r"} items={[[theme === "dark" ? t("Light theme") : t("Dark theme"), () => setTh(theme === "dark" ? "light" : "dark")], [lang === "fa" ? "English" : "فارسی", () => { setLang(lang === "fa" ? "en" : "fa"); again(); }], [t("Sign out"), () => api("POST", "/logout").finally(() => setA(false))]]} /></span></div></nav>
       {page === "statistics" ? <Statistics {...P} /> : page === "users" ? <Users {...P} /> : page === "groups" ? <Groups {...P} /> : page === "locations" ? <Locations {...P} /> : page === "connections" ? <Connections {...P} /> : page === "cloudflare" ? <Cloudflare {...P} /> : page === "arvan" ? <Arvan {...P} /> : page === "settings" ? <Settings {...P} /> : page === "activity" ? <Activity /> : <Dashboard {...P} />}</div>

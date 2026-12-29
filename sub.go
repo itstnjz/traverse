@@ -584,7 +584,7 @@ var pageAsset = regexp.MustCompile(`^(icon\.png|vazir\.woff2|earth\.webp|how[12]
 func subAsset(w http.ResponseWriter, r *http.Request, name string) {
 	b, err := distFS.ReadFile("web/dist/assets/" + name)
 	if name == "icon.png" {
-		b, err = homeIcon("sky"), nil
+		b, err = homeIcon("sky"), nil // pages that were open before the icon became a part of them
 	}
 	if !pageAsset.MatchString(name) || err != nil {
 		notFound(w)

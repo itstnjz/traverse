@@ -1,6 +1,7 @@
 import { h, Fragment } from "preact";
 import { useState, useEffect, useRef, useMemo, useLayoutEffect } from "preact/hooks";
 import { MARK, WORD } from "../../app/src/mark.js";
+import { ICON } from "./icon.js";
 import qrcode from "qrcode-generator";
 import { t, onToast, loc } from "./base.js";
 
@@ -13,6 +14,8 @@ const P = {
   grip: "M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01", edit: "M4 20h4L19.500 8.500l-4-4L4 16zM13 7l4 4", reset: "M4 12a8 8 0 1 0 2.500-5.800M4 4v4.500h4.500", phone: "M7 2.500h10v19H7zM11 18.500h2", data: "M4 20V10M10 20V4M16 20v-7M21 20H3", up: "M12 19V5M6 11l6-6 6 6", dn: "M12 5v14M6 13l6 6 6-6", globe: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM3 12h18M12 3c3 3 3.500 6 3.500 9S15 18 12 21c-3-3-3.500-6-3.500-9S9 6 12 3Z", menu: "M4 7h16M4 12h16M4 17h16", send: "M20.500 3.500 10 14M20.500 3.500 14 20.500l-4-6.500-6.500-4z",
 };
 export const I = ({ n, c }) => <svg class={"i " + (c || "")} viewBox="0 0 24 24" aria-hidden="true"><path d={P[n]} stroke-width={n === "dots" || n === "grip" ? 3 : undefined} /></svg>;
+/** The app's icon, the same picture as on a phone or a computer. */
+export const Logo = () => <img class="m" src={ICON} alt="" />;
 export const Mark = ({ c = "m" }) => <svg class={c} viewBox="0 0 32 32" aria-hidden="true">{MARK.map((d) => <path key={d} d={d} />)}</svg>;
 export const Word = () => <span class="word" dir="ltr" role="img" aria-label="AcclineVPN by Accountor"><svg viewBox="0 -1 429 41" width="126" height="12">{WORD.map((d) => <path key={d} d={d} />)}</svg><small>by Accountor</small></span>;
 export const Flag = ({ c, l }) => (c ? <img class={"fl" + (l ? " l" : "")} src={`assets/flags/${c}.svg`} alt={c} /> : <span class={"fl" + (l ? " l" : "")} style="background:var(--soft2)" />);

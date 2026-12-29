@@ -21,6 +21,10 @@ for (const [d, n] of [["m", 48], ["h", 72], ["xh", 96], ["xxh", 144], ["xxxh", 1
 await pic("assets/icon.png", "sky", 1024, {}); await pic("assets/icon-mac.png", "sky", 1024, { margin: 0.098 });
 // The iPhone's Home Screen icon in every palette, square, because iOS rounds it itself.
 const H = "../web/home-icons/"; fs.rmSync(H, { recursive: true, force: true }); for (const k of ["sky", ...list]) await pic(H + k + ".png", k, 180, { round: 0 });
+// The website shows the very same picture: in the browser's tab, beside the name and at the download. It is part of the page,
+// so nobody keeps seeing an older one that the browser has put aside.
+const data = (n) => p.evaluate((n) => C.paintIcon("sky", n, {}).toDataURL("image/png"), n);
+fs.writeFileSync("../web/src/icon.js", `// Written by app/scripts/icons.mjs: the app's icon.\nexport const ICON = "${await data(128)}";\n// Smaller, for the tab. scripts/boot.mjs puts it into the pages.\nexport const TAB = "${await data(64)}";\n`);
 await b.close();
 const entry = (n, icon, on) => `        <activity-alias android:name=".${n}" android:targetActivity=".AppActivity" android:enabled="${on}" android:exported="true" android:label="@string/title_activity_main" android:icon="@mipmap/${icon}">\n            <intent-filter>\n                <action android:name="android.intent.action.MAIN" />\n                <category android:name="android.intent.category.LAUNCHER" />\n            </intent-filter>\n        </activity-alias>\n`;
 const s = fs.readFileSync(M, "utf8"), i = s.indexOf("scripts/icons.mjs -->\n") + 22, j = s.indexOf("        <!-- /icons -->");

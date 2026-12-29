@@ -3,7 +3,7 @@
 import ICONS from "./icons.json";
 import { planet } from "./planet.js";
 import { GEO } from "../../app/src/geo.js";
-import { MARK } from "../../app/src/mark.js";
+import { ICON } from "../src/icon.js";
 import { cityName } from "../../app/src/cities.js";
 (() => {
   const $ = (id) => document.getElementById(id), ua = navigator.userAgent, base = location.pathname.replace(/\/$/, "");
@@ -115,7 +115,7 @@ import { cityName } from "../../app/src/cities.js";
     const bar = E("i"); bar.style.width = (stop ? 100 : Math.max(pct, 1.5)) + "%";
     const pill = D.status === "expired" ? T.ended(date) : D.expires ? (days ? T.days(fa(days)) : T.today) : D.days ? T.days(fa(D.days)) : T.never;
     const out = E("section", { class: "plan" + (stop ? " stop" : "") + (D.quota && rest / D.quota < 0.12 ? " low" : "") }, E("div", { class: "sky" }, globe),
-      E("header", null, E(navigator.standalone ? "a" : "div", { class: "brand ltr", href: navigator.standalone && base + "/home" }, navigator.standalone && I("back"), svg(MARK, "0 0 32 32"), D.server), E("button", { class: "lang", lang: lang === "fa" ? "en" : "fa", on: () => { lang = lang === "fa" ? "en" : "fa"; keep.set(lang); draw(); } }, I("lang"), T.swap)),
+      E("header", null, E(navigator.standalone ? "a" : "div", { class: "brand ltr", href: navigator.standalone && base + "/home" }, navigator.standalone && I("back"), E("img", { class: "logo", src: ICON, alt: "" }), D.server), E("button", { class: "lang", lang: lang === "fa" ? "en" : "fa", on: () => { lang = lang === "fa" ? "en" : "fa"; keep.set(lang); draw(); } }, I("lang"), T.swap)),
       E("div", { class: "pcard" }, E("div", { class: "pt" }, E("span", { class: "one", dir: "auto" }, D.name), E("span", { class: "pill" }, pill)),
         stop ? [E("h1", null, stop[0]), E("p", null, stop[1])] : D.quota ? E("h1", null, E("span", { class: "ltr" }, gb(rest)), E("small", null, T.left)) : E("h1", { class: "word" }, T.noLimit),
         (stop ? D.quota > 0 : true) && E("div", { class: "tube", "aria-hidden": "true" }, bar), E("div", { class: "pu" }, E("span", null, D.quota ? T.used(gb(D.used), gb(D.quota)) : T.usedOnly(gb(D.used))), !stop && (D.expires ? E("span", null, T.ends(date)) : lands.length > 0 && E("span", null, T.lands(fa(lands.length))))),
@@ -128,7 +128,7 @@ import { cityName } from "../../app/src/cities.js";
   const filesOf = (os) => (os === "mac" ? ["mac-arm64", "mac-x64"] : [os === "tv" ? "android" : os]).filter((k) => D.apps && D.apps[k] && D.apps[k].ready);
   const shot = (n) => E("img", { class: "shot", src: `${base}/page/how${n}-${lang}.webp`, alt: "", width: 374, height: n === 1 ? 211 : 294, loading: "lazy" });
   const linkBtn = (c = "btn") => E("button", { class: c, on: () => copy(D.sub) }, I("copy"), T.copyLink);
-  const appHead = () => E("div", { class: "ahead" }, E("img", { src: base + "/page/icon.png", alt: "" }), E("div", { class: "grow" }, E("div", { class: "t" }, E("b", { class: "ltr" }, T.app), E("em", { class: "best" }, T.best)), E("span", null, T.appB)));
+  const appHead = () => E("div", { class: "ahead" }, E("img", { src: ICON, alt: "" }), E("div", { class: "grow" }, E("div", { class: "t" }, E("b", { class: "ltr" }, T.app), E("em", { class: "best" }, T.best)), E("span", null, T.appB)));
   const tips = (l) => E("ul", { class: "tips" }, l.map((x) => E("li", null, x)));
   const warn = (os) => E("p", { class: "note" }, I("help"), E("span", null, T.warn[os]));
   const without = (os) => [steps([T.a1, P(T.a1b[os])], [T.a2, P(os === "win" ? T.a2w : T.a2b), schemes(APPS[os]), os === "win" && linkBtn("btn soft")], [T.a3, P(T.a3b)])];
@@ -196,7 +196,7 @@ import { cityName } from "../../app/src/cities.js";
     T = TEXT[lang]; loc = lang === "fa" ? "fa-IR" : "en-GB"; names = null;
     document.documentElement.lang = lang; document.documentElement.dir = lang === "fa" ? "rtl" : "ltr";
     const open = [...document.querySelectorAll(".more>details")].map((d) => d.open), q = code();
-    const rest = [connect(), q, more(), E("footer", null, D.sites && E("p", { class: "tip told" }, I("lock"), E("span", {}, T.told(D.server))), E("p", { class: "maker ltr" }, svg(MARK, "0 0 32 32"), "AcclineVPN by Accountor"))].filter(Boolean);
+    const rest = [connect(), q, more(), E("footer", null, D.sites && E("p", { class: "tip told" }, I("lock"), E("span", {}, T.told(D.server))), E("p", { class: "maker ltr" }, E("img", { class: "logo", src: ICON, alt: "" }), "AcclineVPN by Accountor"))].filter(Boolean);
     if (hero && hero.isConnected) { while (hero.nextSibling) hero.nextSibling.remove(); hero.after(...rest); } else $("m").replaceChildren(E("main", { class: "wrap" }, (hero = plan()), rest));
     if (q) drawQR(q.querySelector(".qr"), D.sub);
     document.querySelectorAll(".more>details").forEach((d, i) => (d.open = !!open[i]));
