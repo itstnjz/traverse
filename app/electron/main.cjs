@@ -59,7 +59,7 @@ async function startWhole(cfg, side, o, old) {
   if (!(await helper.ready())) { win?.webContents.send("t:native", "helper"); const t = Date.now(); await helper.install(); tell("helper installed", Date.now() - t); } if (old()) throw new Error("replaced");
   clearInterval(watch); whole = true; const me = (core = { whole: true }); if (!process.env.TRAVERSE_NO_PROXY) await proxy.clear(saved()).catch(() => {});
   // The helper answers a while after Xray is up, so Xray itself is asked meanwhile.
-  let no = null; const job = helper.call("start", { config: cfg, side, kill: !!o.kill, dns: o.dnsIp }).catch((e) => { no = e; });
+  let no = null; const job = helper.call("start", { config: cfg, side, kill: !!o.kill, dns: o.dnsIp }).catch((e) => { no = e; }); me.job = job;
   for (const end = Date.now() + 22000; ; ) { if (core !== me || old()) { await job; throw new Error("stopped"); } if (no) throw no; try { await vars(); break; } catch { await sleep(50); } if (Date.now() > end) throw new Error((await helper.call("status")).error || "Xray did not start"); }
   // Windows and macOS refuse to look up .onion names, but browsers pass them on to a proxy without looking.
   const names = !!cfg.fakedns && o.sysProxy !== false && !process.env.TRAVERSE_NO_PROXY; if (names) await proxy.set(ports[0], saved()).catch(() => {}); if (core !== me) { if (names && !core) await proxy.restore(saved()).catch(() => {}); throw new Error("stopped"); }
@@ -104,6 +104,7 @@ const probe = ({ host, port, udp, quick }) => new Promise((ok) => { if (udp) ret
 let byProxy = false; const tell = (...a) => process.env.TRAVERSE_SAY && console.log(...a);
 async function reaches() {
   const me = core; if (!me || !["win32", "darwin"].includes(process.platform) || process.env.TRAVERSE_NO_PROXY || (!whole && !byProxy)) return true;
+  await me.job; // before that the VPN's network card may not carry anything yet, and the check would go around it
   const { session } = require("electron"), s = session.fromPartition("reach"), at = Date.now() + 15000; await s.setProxy({ mode: whole ? "direct" : "system" });
   for (let i = 0; core === me && Date.now() < at; i++) {
     await s.forceReloadProxyConfig().catch(() => {}); await s.closeAllConnections().catch(() => {}); const t = Date.now();

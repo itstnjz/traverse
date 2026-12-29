@@ -170,3 +170,7 @@ test("when a network closes the usual ways, the others are tried by themselves",
   assert.deepEqual(plans(u, x, { last: { k: "cut", at: Date.now() } }).map((p) => p.k), ["cut", "usual0", "asked"]); assert.equal(plans(u, x, { last: { k: "cut", at: 1 } })[0].k, "usual0"); assert.equal(plans(u, [], { last: { k: "asked", at: Date.now() } })[0].k, "usual0");
   const c = buildConfig([parseLink(FL("1.2.3.4")).doors[0]], { platform: "android", ports: [1, 2, 3], fragment: "all" }); assert.equal(c.outbounds[0].streamSettings.security, "reality"); assert.equal(c.outbounds[0].streamSettings.sockopt.dialerProxy, "frag"); assert.ok(c.outbounds.some((x) => x.tag === "frag"));
 });
+test("an undisguised route has to be clearly quicker", async () => {
+  const { settle } = await import("../src/flux.js"), D = [{ group: 0, route: "tcp", out: { protocol: "shadowsocks" } }, { group: 1, route: "tcp", out: { protocol: "vless", streamSettings: { security: "reality" } } }];
+  assert.equal(settle(D, [100, 150]).main[0], D[1]); assert.equal(settle(D, [100, 250]).main[0], D[0]);
+});

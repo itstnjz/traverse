@@ -119,13 +119,15 @@ export const noteWin = (all, key, main, backup, more = {}, now = Date.now()) => 
 
 // The same ping can hide very different speeds: Cloudflare adds a hop, and UDP is often slowed in Iran.
 // Direct REALITY is what other clients use, so it wins unless it is much slower to answer.
-const WEIGHT = { tcp: 1, udp: 1.6, cdn: 2.3 };
+// Shadowsocks without a disguise answers soonest, but it is also what filters recognise first, so it has to be clearly quicker.
+const WEIGHT = { tcp: 1, udp: 1.6, cdn: 2.3 }, plain = (d) => d.out?.protocol === "shadowsocks" && !["tls", "reality"].includes(d.out.streamSettings?.security);
+export const weight = (d) => (WEIGHT[d.route] || 1) * (plain(d) ? 1.7 : 1);
 /**
  * Narrows a working set to the doors that should carry traffic: the best kind of route on one server
  * (a few ports of it, so a blocked port is left at once), plus one other kind as a backup.
  */
 export function settle(doors, delays) {
-  const ok = doors.map((d, i) => ({ d, s: delays[i] > 0 ? delays[i] * (WEIGHT[d.route] || 1) : 0 })).filter((x) => x.s > 0).sort((a, b) => a.s - b.s);
+  const ok = doors.map((d, i) => ({ d, s: delays[i] > 0 ? delays[i] * weight(d) : 0 })).filter((x) => x.s > 0).sort((a, b) => a.s - b.s);
   if (!ok.length) return { main: doors, backup: [] };
   const top = ok[0].d, main = ok.filter((x) => x.d.group === top.group && x.d.route === top.route && x.s < ok[0].s * 1.6).slice(0, 4).map((x) => x.d);
   const other = ok.find((x) => x.d.route !== top.route || x.d.group !== top.group);
@@ -135,7 +137,7 @@ export function settle(doors, delays) {
 /** The best door of each kind of route on each server, for measuring: at most four, so it takes seconds. */
 export function racers(doors, delays, max = 4) {
   const m = new Map();
-  doors.map((d, i) => ({ i, k: d.group + "/" + d.route, s: delays[i] > 0 ? delays[i] * (WEIGHT[d.route] || 1) : 0 })).filter((x) => x.s).sort((a, b) => a.s - b.s).forEach((x) => m.has(x.k) || m.set(x.k, x));
+  doors.map((d, i) => ({ i, k: d.group + "/" + d.route, s: delays[i] > 0 ? delays[i] * weight(d) : 0 })).filter((x) => x.s).sort((a, b) => a.s - b.s).forEach((x) => m.has(x.k) || m.set(x.k, x));
   return [...m.values()].slice(0, max).map((x) => x.i);
 }
 /** Remembers doors that carried traffic, newest last, for two weeks. */

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, useCallback } from "preact/hooks";
 import { bridge } from "./bridge.js";
 import { parseSubscription, parseLink, scoutConfig, groups, inPlace, countryIn, choice, oldChoice, buildConfig, readMetrics, preferRoute, DEFAULTS, dnsIp, setSide, asked, GAMES } from "./engine.js";
 import { Toggle, Row, ConnSheet, DnsSheet, AppsSheet, Mine, summary, OvpnSheet, DataSheet, SitesSheet, LooksRow, LooksSheet, ModeSheet } from "./settings.jsx";
-import { tries, learn, settle, racers, gameDoors, feel, plans, recall, noteWin, keyOf } from "./flux.js";
+import { tries, learn, settle, racers, gameDoors, feel, plans, recall, noteWin, keyOf, weight } from "./flux.js";
 import { startGlobe } from "./globe.js";
 import { mode, pick, now, isDark, setPalette, setAuto, onTheme } from "./theme.js";
 import { cardOf, alerts, flagImage, drawIcon } from "./card.js";
@@ -245,8 +245,10 @@ function App() {
       if (again) toast(t("Another program on this computer, such as a second VPN or an antivirus, keeps your browsers out of the VPN. Close it and connect again."), 1, 12000);
       return again;
     };
+    /** How long the ways from last time get: a few times what they needed then, for one of them may have been closed since. */
+    const patience = (w) => (sp === "onion" ? 30000 : Math.min(chained ? 6000 : 3500, Math.max(chained ? 2500 : 1500, (w.ms || 700) * 4 + 700) + (o.whole ? 1200 : 0)));
     const done = (keep, backup, m, how, k) => {
-      if (!game) { const was = load("plan", null); if (k && (was?.k !== k || Date.now() - was.at > 216e5)) save("plan", { k, at: Date.now() }); save("win", noteWin(load("win", {}), key, keep, backup, { k, cut: !!how.fragment })); }
+      if (!game) { const was = load("plan", null); if (k && (was?.k !== k || Date.now() - was.at > 216e5)) save("plan", { k, at: Date.now() }); save("win", noteWin(load("win", {}), key, keep, backup, { k, cut: !!how.fragment, ms: m.delays[m.best] || 0 })); }
       used.current = keep.map(({ country: c, city, route, port, bridge: b, host, kind, own, through: v, tor }) => ({ c: c || "??", city, route, port, bridge: b, host, kind, own, ...(v ? { via: { c: v.country || "??", city: v.city, host: v.host, kind: v.kind, route: v.route, port: v.port, bridge: v.bridge, own: v.own }, tor: !!tor } : {}) })); save("used", used.current);
       setStat({ up: 0, down: 0, best: m.best }); lane.current = chained ? pass : null; setSince(Date.now()); setSt("on"); keepIn(to); navigator.vibrate?.(18);
       if (turbo && !chained && backup.length) compare(keep, backup, how, k);
@@ -260,11 +262,12 @@ function App() {
     };
     try {
       for (let round = 0; live(); round++) {
-        let n = 0, near = false; if (!(await online())) { setSeek(-2); await calmDown(0, live); if (!live()) return; setSeek(1); }
+        let n = 0, near = false; const shut = new Set(), open = (l) => [...l.filter((d) => !shut.has(keyOf(d))), ...l.filter((d) => shut.has(keyOf(d)))]; if (!(await online())) { setSeek(-2); await calmDown(0, live); if (!live()) return; setSeek(1); }
         const old = round ? null : before(), was = old && load("win", {})[key];
         if (old) {
-          const how = was.cut ? { fragment: "all" } : {}, m = await enter(old.main, old.backup, sp === "onion" ? 30000 : chained ? 6000 : 3000, how); if (!live() || m === "moved") return;
+          const how = was.cut ? { fragment: "all" } : {}, m = await enter(old.main, old.backup, patience(was), how); if (!live() || m === "moved") return;
           if (m) return done(old.main, old.backup, m, how, was.k); setSeek(2);
+          const l = load("doors", {}); for (const d of old.main) { const x = keyOf(d.through || d); shut.add(x); delete l[x]; } save("doors", l); // closed since then, so the search does not start with them
         }
         // The preferred kind of route first. If it is closed on this network, every other one.
         for (const plan of plans(any ? [servers, xr] : [servers], kind === "auto" ? asked(players0) : [], { fragment: o.fragment, last: game ? null : load("plan", null) })) for await (const doors of tries(plan.s, { first: game && !round && plan.k === "usual0" ? gameDoors(players, pings) : null, ping: bridge.ping, memory: load("doors", {}), pings, wide: plan.wide || (bridge.platform === "ios" ? 8 : 16), rounds: plan.rounds || (any && plan.s === servers ? 2 : 3) })) {
@@ -272,12 +275,12 @@ function App() {
           const told = () => { if (any && pool === xr) toast(t("Your preferred route is closed on this network, so another one is used."), 0, 6000); };
           if (chained) {
             // The ways in and whole chains are tried at once, so the first chain that answers ends the search. Nothing may leave through the first part alone.
-            const plain = doors.filter((d) => d.kind !== "WireGuard"), heads = plain.length ? plain : doors, turn = tryEnd.current++, first = plain.slice(0, 10), out = waysOut(ends, turn, 3), one = out[0]?.srv;
+            const plain = open(doors.filter((d) => d.kind !== "WireGuard")), heads = plain.length ? plain : doors, turn = tryEnd.current++, first = plain.slice(0, 10), out = waysOut(ends, turn, 3), one = out[0]?.srv;
             const link = (l, w, max) => (sp === "onion" ? onion(l.filter((d) => d.kind !== "WireGuard").slice(0, 3), self()) : chain(l.filter((d) => d.srv !== one).slice(0, 4), w, max)), chains = link(heads, out, 8), l = [...first, ...chains], late = sp === "onion" ? 45000 : 6000; if (!chains.length) continue;
             const works = (m) => chains.filter((_, i) => m.delays[first.length + i] > 0); let since_ = 0;
-            let m = await look(l, late + wait, { ...how, hold: true }, (m, ms) => { if (!m) return false; if (works(m).length) return true; if (!since_ && m.best >= 0) { since_ = ms; near = true; setSeek(sp === "onion" ? -6 : -5); } return since_ ? ms - since_ > late : ms > wait; }); if (!live()) return; if (!m) continue;
+            let m = await look(l, late + wait, { ...how, hold: true }, (m, ms) => { if (!m) return false; if (works(m).length) return true; if (!since_ && m.best >= 0) { since_ = ms; near = true; setSeek(sp === "onion" ? -6 : -5); } return since_ ? ms - since_ > (sp === "onion" ? late : Math.min(late, Math.max(1500, since_ * 3))) : ms > wait; }); if (!live()) return; if (!m) continue;
             save("doors", learn(load("doors", {}), first, m.delays)); let keep;
-            if (works(m).length) { await sleep(400); m = (live() && (await said())) || m; if (!live()) return; const ms = new Map(chains.map((c, i) => [c, m.delays[first.length + i]])); keep = works(m).sort((a, b) => ms.get(a) - ms.get(b)).slice(0, 4); }
+            if (works(m).length) { await sleep(400); m = (live() && (await said())) || m; if (!live()) return; const ms = new Map(chains.map((c, i) => [c, m.delays[first.length + i]])); keep = works(m).sort((a, b) => ms.get(a) * weight(a.through) - ms.get(b) * weight(b.through)).slice(0, 4); }
             else if (m.best >= 0 && m.best < first.length) { const s = settle(first, first.map((_, i) => m.delays[i] || 0)); keep = link([...s.main, ...s.backup], waysOut(ends, turn, 4), 6); }
             if (!keep?.length) continue;
             const r = await enter(keep, [], sp === "onion" ? 60000 : 12000, how); if (!live() || r === "moved") return; if (!r) continue;
