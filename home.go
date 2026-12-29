@@ -422,12 +422,16 @@ func (a *App) homeOff(u *User, ip, exit, own string) int {
 }
 
 // vpnOff names a phone, by the name in its profile, or else by its login and address.
-type vpnOff struct{ Login, IP, Dev string }
+type vpnOff struct {
+	Login, IP, Dev string
+	From           string // where the question came from
+}
 
 // vpnUse is what one phone's session has carried so far, seen from the server, and for how long.
 type vpnUse struct {
 	In, Out, Secs, Idle int64
 	Up                  bool
+	Try                 bool // a phone at the asked address is just connecting, and has not said yet which one it is
 }
 
 func (a *App) homeUse(u *User, v *Server, ip, own string) (n vpnUse) {
@@ -447,9 +451,9 @@ func (a *App) homeUse(u *User, v *Server, ip, own string) (n vpnUse) {
 func (x *Xray) vpnUse(q vpnOff) vpnUse {
 	s, ok := x.phone(q)
 	if !ok {
-		return vpnUse{}
+		return vpnUse{Try: q.From != "" && x.dialing(q.From)}
 	}
-	return vpnUse{s.in, s.out, max(1, s.secs), s.idle, true}
+	return vpnUse{s.in, s.out, max(1, s.secs), s.idle, true, false}
 }
 
 // phones lists a user's IKEv2 sessions, only those from ip when it is given.
@@ -483,6 +487,22 @@ func (x *Xray) ikeSessions(ok func(session) bool) (l []session) {
 		}
 	}
 	return
+}
+
+func (x *Xray) dialing(ip string) bool {
+	x.mu.Lock()
+	m := x.vpn
+	x.mu.Unlock()
+	if m == nil {
+		return false
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.last == nil || !m.last.has("ikev2") {
+		return false
+	}
+	out, err := sysRun("swanctl", "--list-sas", "--raw")
+	return err == nil && connecting(out, ip)
 }
 
 func (x *Xray) byName(dev string) []session {

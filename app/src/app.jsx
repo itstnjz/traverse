@@ -149,7 +149,7 @@ function App() {
   useEffect(() => { if (st === "on") save("live", 1); else if (st === "off" && load("ver", "") === __VERSION__) save("live", 0); if (st === "on" || sub) setTimeout(() => save("ver", __VERSION__), 4000); }, [st, !!sub]);
   const dialing = useRef(false); // the device is still signing in to its own VPN, which has to be called off as well
   const stopNative = async () => { if (nat.current || dialing.current) { nat.current = null; dialing.current = false; await bridge.ikev2?.stop().catch((e) => { if (bridge.clip || e.code === "STILL") throw e; }); } };
-  const disconnect = async () => { const was = nat.current, id = ++run.current; setSt("off"); setStat({ up: 0, down: 0, best: -1 }); ending.current++; try { await stopNative(); } catch (e) { if (e.code === "STILL" && run.current === id) { if (was) adoptNative({ ...was, since }); bridge.clip ? setGuide("still") : toast(t(e.message), 1, 9000); } } finally { ending.current--; } await bridge.stop(); };
+  const disconnect = async () => { const was = nat.current, half = bridge.clip && S.current.st === "connecting", id = ++run.current; setSt("off"); setStat({ up: 0, down: 0, best: -1 }); ending.current++; try { await (half ? bridge.ikev2.quiet() : stopNative()); } catch (e) { if (e.code === "STILL" && run.current === id) { if (was) adoptNative({ ...was, since }); bridge.clip ? setGuide("still") : toast(t(e.message), 1, 9000); } } finally { ending.current--; } await bridge.stop(); };
   const ending = useRef(0); // the VPN takes a moment to end, and until then it is still seen as on
   // On the Home Screen the VPN can also be switched in the iPhone's Settings, so the app follows whatever is connected.
   const [guide, setGuide] = useState(""), [more, setMore] = useState(() => load("more", null)), [other, setOther] = useState(null);
@@ -165,12 +165,17 @@ function App() {
     setStat({ up: 0, down: 0, best: 0 }); setSince(x.since || Date.now()); setErr(""); setSt("on"); if (load("sel", "auto") !== "auto" && inPlace(S.current.all, at).length) { setSel(at); save("sel", at); }
   };
   useEffect(() => {
-    if (!bridge.clip || !sub) return; let busy = false;
+    if (!bridge.clip || !sub) return; let busy = false, seen = 0;
     const f = async () => {
       if (document.hidden || busy || ending.current || S.current.st === "connecting") return; busy = true; const id = run.current;
-      try { const s = await bridge.clip.now(); if (run.current !== id || ending.current || S.current.st === "connecting") return;
+      try { const s = await bridge.clip.now(); if (!bridge.ikev2.trying()) seen = 0; /* twice in a row, for someone else at the same address may be connecting */ if (run.current !== id || ending.current || S.current.st === "connecting") return;
         if (s && (S.current.st !== "on" || nat.current?.host !== s.host)) { adoptNative(s); setGuide(""); }
         else if (!s && S.current.st === "on") { nat.current = null; setSt("off"); setStat({ up: 0, down: 0, best: -1 }); }
+        else if (!s && bridge.ikev2.trying() && ++seen > 1) { seen = 0; // the iPhone is connecting by itself or from its Settings, so this page says the same and waits with it
+          const mine = ++run.current, ours = () => run.current === mine; setErr(""); setGuide(""); setSeek(1); setSt("connecting");
+          for (let quiet = 0; ours() && quiet < 4; ) { await new Promise((r) => setTimeout(r, 900)); const x = await bridge.clip.now().catch(() => null); if (!ours()) return; if (x) return adoptNative(x); quiet = bridge.ikev2.trying() ? 0 : quiet + 1; }
+          if (ours()) setSt("off");
+        }
       } catch {} finally { busy = false; }
     }, i = setInterval(() => S.current.st !== "on" && f(), 2500), v = () => document.hidden || f(); document.addEventListener("visibilitychange", v); return () => { clearInterval(i); document.removeEventListener("visibilitychange", v); };
   }, [!!sub]);
@@ -320,7 +325,7 @@ function App() {
     const told = (m, n, p) => { count(m.up, m.down); if (p) { const s = (n - p.n) / 1000; setStat({ up: (Math.max(0, m.up - p.up) * 8) / s / 1e6, down: (Math.max(0, m.down - p.down) * 8) / s / 1e6, best: m.best, ms: m.delays[m.best] || 0, tu: m.up, td: m.down, seen: true }); } prev.current = { ...m, n }; };
     const flow = async () => { const m = await metrics(); if (m && !off) told({ ...m, best: 0, delays: [Math.max(0, m.delays[0] || 0)] }, performance.now(), prev.current); }; // the system's own count for its VPN
     if (nat.current) { prev.current = null; // the device's own VPN: only watch whether it is still up
-      (async () => { let miss = 0, away = 0; while (!off) { for (let i = 0; i < 3 && !off; i++) { await sleep(1000); if (bridge.clip && document.hidden) { away = Date.now(); continue; } if (bridge.clip) await bridge.ikev2.status().catch(() => {}); if (bridge.ikev2.speed && !off) await flow(); } if (off) return; miss = (await bridge.ikev2.status().catch(() => true)) ? 0 : miss + 1; if (miss >= 2 && !off && bridge.clip) { nat.current = null; setSt("off"); setStat({ up: 0, down: 0, best: -1 }); setErr(""); toast(alerts().end2, 1, 7000); if (load("opt", {}).again !== false && Date.now() - away > 15000) S.current.connect(); /* off right after coming back: it was switched off in the iPhone's Settings, and stays off */ return; } if (miss >= 2 && !off) { warn("drop", true); await stopNative().catch(() => {}); if (!off) S.current.connect(); return; } } })();
+      (async () => { let miss = 0, away = 0; while (!off) { for (let i = 0; i < (bridge.clip ? 1 : 3) && !off; i++) { await sleep(1000); if (bridge.clip && document.hidden) { away = Date.now(); miss = 0; i--; continue; } if (bridge.ikev2.speed && !off) await flow(); } if (off) return; miss = (await bridge.ikev2.status().catch(() => true)) ? 0 : miss + 1; if (miss >= 4 && !off && bridge.clip) { nat.current = null; setSt("off"); setStat({ up: 0, down: 0, best: -1 }); setErr(""); toast(alerts().end2, 1, 7000); if (load("opt", {}).again !== false && Date.now() - away > 15000) S.current.connect(); /* off right after coming back: it was switched off in the iPhone's Settings, and stays off */ return; } if (miss >= 2 && !off && !bridge.clip) { warn("drop", true); await stopNative().catch(() => {}); if (!off) S.current.connect(); return; } } })();
       return () => { off = true; };
     }
     (async () => { while (!off) { { const m = await metrics(), n = performance.now(), p = prev.current; if (m && !off) {

@@ -281,3 +281,15 @@ func setPhone(call func(method, path, ua string) *httptest.ResponseRecorder, dev
 	w := call("POST "+body, "/set?d="+dev, "x")
 	return w.Code, w.Body.String()
 }
+
+// What the page says has to match the iPhone's own Settings, so a phone that is only halfway in counts as well.
+func TestConnecting(t *testing.T) {
+	half := "list-sa event {(unnamed) {uniqueid=9 version=2 state=CONNECTING local-host=1.1.1.1 local-port=500 remote-host=5.5.5.5 remote-port=500 child-sas {}}}\n"
+	full := "list-sa event {traverse {uniqueid=8 version=2 state=ESTABLISHED remote-host=6.6.6.6 remote-eap-id=sara child-sas {}}}\n"
+	if !connecting(full+half, "5.5.5.5") || connecting(full+half, "6.6.6.6") || connecting(full+half, "5.5.5.50") || connecting("", "5.5.5.5") {
+		t.Fatal("wrong phone")
+	}
+	if l := parseSAs(full + half); len(l) != 1 {
+		t.Fatal("half a session is not a session yet:", l)
+	}
+}

@@ -602,6 +602,16 @@ var (
 	bytesRe = regexp.MustCompile(`bytes-in=(\d+) .*?bytes-out=(\d+)`)
 )
 
+// connecting tells whether somebody at an address is halfway into the VPN.
+func connecting(out, ip string) bool {
+	for _, chunk := range strings.Split(out, " event {")[1:] {
+		if h := fromRe.FindStringSubmatch(chunk); h != nil && h[1] == ip && strings.Contains(chunk, " state=CONNECTING") {
+			return true
+		}
+	}
+	return false
+}
+
 func parseSAs(out string) (l []session) {
 	for _, chunk := range strings.Split(out, " event {")[1:] {
 		id, eap := saRe.FindStringSubmatch(chunk), eapRe.FindStringSubmatch(chunk)

@@ -511,8 +511,8 @@ func (a *App) phoneSet(u *User, dev string, s PhoneSet) error {
 }
 
 // phoneUse asks the entry server about a phone's session.
-func (a *App) phoneUse(e *Server, dev string) (n vpnUse) {
-	q := vpnOff{Dev: dev}
+func (a *App) phoneUse(e *Server, dev, from string) (n vpnUse) {
+	q := vpnOff{Dev: dev, From: from}
 	if e.ID == 0 {
 		return a.xr.vpnUse(q)
 	}
@@ -527,9 +527,12 @@ func (a *App) phoneState(out M, u *User, dev, ip, exit string) M {
 	if e == nil {
 		return out
 	}
-	v, s := a.exitOf(u, e, a.phoneOf(u.ID, dev, nil)), a.phoneUse(e, dev)
+	v, s := a.exitOf(u, e, a.phoneOf(u.ID, dev, nil)), a.phoneUse(e, dev, ip)
 	out["exit"] = v.Addr
 	if !s.Up {
+		if s.Try {
+			out["try"] = true
+		}
 		return out
 	}
 	// A phone that dropped off without a word leaves its session behind for a while. What counts is that the session carried
@@ -543,6 +546,8 @@ func (a *App) phoneState(out M, u *User, dev, ip, exit string) M {
 		out["on"], out["cc"], out["city"], out["id"], out["addr"] = true, strings.ToUpper(v.Country), v.City, v.ID, v.Addr
 		out["out"], out["loc"] = a.seenAs(v)
 		out["up"], out["down"], out["secs"] = s.In, s.Out, max(1, s.Secs)
+	} else {
+		out["held"] = true // there is a session, but nothing has come through it lately
 	}
 	return out
 }

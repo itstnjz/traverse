@@ -9,17 +9,20 @@ const keep = { get(k) { try { return JSON.parse(localStorage.getItem("tv-" + k))
 const alone = navigator.standalone || matchMedia("(display-mode: standalone)").matches || q.has("app");
 const timed = async (u, ms, o) => { const c = new AbortController(), i = setTimeout(() => c.abort(), ms); try { return await fetch(u, { cache: "no-store", ...o, signal: c.signal }); } finally { clearTimeout(i); } };
 
-let S = D.now, seen = "", asked = 0, run = 0, known = false; const pace = []; if (S.ip && Date.now() / 1000 - D.at < 20) keep.set("own", keep.get("own") || S.ip); // the page may be a kept copy
+let S = D.now, tried = 0, seen = "", asked = 0, run = 0, known = false; const pace = []; if (S.ip && Date.now() / 1000 - D.at < 20) keep.set("own", keep.get("own") || S.ip); // the page may be a kept copy
 const own = () => encodeURIComponent(keep.get("own") || "");
 /** The address other sites see, and how long they take to answer. */
 async function trace() { const t = performance.now(), r = await timed("https://www.cloudflare.com/cdn-cgi/trace", 3000), s = await r.text(); pace.push(performance.now() - t); if (pace.length > 6) pace.shift(); seen = /^ip=(\S+)/m.exec(s)?.[1] || ""; return s; }
+/** Something small that goes through the VPN if it is on, which shows the server that the phone is really there. */
+const prod = () => { fetch(`https://p${Date.now().toString(36)}.cloudflare.com/`, { mode: "no-cors", cache: "no-store" }).catch(() => {}); };
 /** Whether this phone comes through one of the servers, from the panel. Throws when the panel can't be reached. */
 async function look() {
   const n = ++asked, t = trace().catch(() => { seen = ""; }); await (dev ? Promise.race([t, sleep(1200)]) : t);
+  if (dev && S.held && !hushed) prod(); // a quiet session: is the phone still there?
   // Seen with the old address? Either the VPN is off, or iOS used a connection from before it. A name that nobody looked up yet goes through the VPN if it is on, and the server notices.
-  if (dev && seen && seen === keep.get("own")) { fetch(`https://p${Date.now().toString(36)}.cloudflare.com/`, { mode: "no-cors", cache: "no-store" }).catch(() => {}); await sleep(300); } // it also passes through the VPN, which shows the server that the phone is really there
+  if (dev && seen && seen === keep.get("own")) { prod(); await sleep(300); } // it also passes through the VPN, which shows the server that the phone is really there
   const r = await timed(`${BASE}/state?${me}exit=${encodeURIComponent(seen)}&ip=${own()}`, 4000); if (!r.ok) throw new Error("state"); const s = await r.json();
-  if (n === asked) { S = s; known = true; if (!S.on) keep.set("own", S.ip); } return s;
+  if (s.try) tried = Date.now(); if (n === asked) { S = s; known = true; if (!S.on) keep.set("own", S.ip); } return s;
 }
 /** The address other sites see. iOS goes on using connections that were open before the VPN, so a site can still answer with
  *  the old one for minutes. The server knows for certain where the traffic comes out. */
@@ -32,18 +35,23 @@ const server = (s) => (s.on ? { host: s.addr, country: s.cc || "??", city: s.cit
 async function go(to) { if (!to || (known && S.exit === to)) return; const r = await timed(`${BASE}/go?${me}to=${encodeURIComponent(to)}`, 12000, { method: "POST" }).catch(() => null); if (!r?.ok) throw new Error("The location could not be changed. Check your internet and try again."); S = { ...S, exit: to }; }
 // Opening an address that exists only inside the VPN makes iOS start it. A new name each time, so no old answer is reused.
 const log = { knocks: [], asked: 0, heard: 0, go: "" }, door = () => { const n = ((keep.get("door") || 0) + 1) % 40; keep.set("door", n); return `https://k${n}.${D.trigger}/`; };
+/* iOS holds such a request back while it is connecting. As long as one waits, it is still at it, and another one could only make
+   it start over. When the search ends, all of them are taken back, or one of them could switch the VPN on much later. */
+let waiting = 0, calls = null, hushed = false;
+const settle = () => { calls?.abort(); calls = null; waiting = 0; for (const f of document.querySelectorAll(".knock")) f.remove(); };
 const knock = () => {
-  const t = Date.now(), u = door(); fetch(u, { mode: "no-cors", cache: "no-store" }).catch(() => {}).then(() => { log.knocks.push(Date.now() - t); if (log.knocks.length > 6) log.knocks.shift(); });
+  calls ||= new AbortController(); const mine = calls, t = Date.now(), u = door(); waiting++; fetch(u, { mode: "no-cors", cache: "no-store", signal: mine.signal }).catch(() => {}).then(() => { if (calls !== mine) return; waiting--; log.knocks.push(Date.now() - t); if (log.knocks.length > 6) log.knocks.shift(); });
   // The same as a picture and as a page: iOS opens each of them in another way.
-  new Image().src = door(); const f = document.createElement("iframe"); f.hidden = true; f.src = door(); document.body.append(f); setTimeout(() => f.remove(), 9000);
+  for (const k of ["img", "iframe"]) { const f = document.createElement(k); f.className = "knock"; f.hidden = true; f.src = door(); document.body.append(f); }
 }, shortcut = () => { location.href = "shortcuts://run-shortcut?name=" + (keep.get("sc") === true ? "Traverse" : "AcclineVPN"); };
 /** Waits for iOS to start the VPN. Only the server is asked, for it sees the phone arrive, and the next question does not wait for the
  *  answer to the last one: some of them get lost while the phone changes over. */
 async function started(secs, each) {
-  const mine = ++run; let got = null;
-  for (let i = 0, end = Date.now() + secs * 1000; Date.now() < end && !got; i++) {
-    each(i); if (i) fetch(`https://p${Date.now().toString(36)}.cloudflare.com/`, { mode: "no-cors", cache: "no-store" }).catch(() => {}); // shows the server that the phone is really there
-    log.asked++; timed(`${BASE}/state?${me}exit=&ip=${own()}`, 4000).then((r) => (r.ok ? r.json() : null)).then((x) => { if (x) log.heard++; if (x?.on && mine === run) got ||= x; }).catch(() => {});
+  const mine = ++run, from = Date.now(); let got = null; tried = 0; hushed = false;
+  // Longer as long as the phone is seen trying: then Settings says "Connecting" too.
+  for (let i = 0; !got && Date.now() - from < (waiting || Date.now() - tried < 4000 ? 50 : secs) * 1000; i++) {
+    each(i); if (i) prod();
+    log.asked++; timed(`${BASE}/state?${me}exit=&ip=${own()}`, 4000).then((r) => (r.ok ? r.json() : null)).then((x) => { if (x) log.heard++; if (x?.try) { tried = Date.now(); log.tried = true; } if (x?.on && mine === run) got ||= x; }).catch(() => {});
     for (let k = 0; k < 5 && !got; k++) await sleep(80); if (mine !== run) throw new Error("replaced");
   }
   if (got) { asked++; S = got; known = true; } return got;
@@ -81,7 +89,7 @@ globalThis.traverse = {
   icon: async () => wear(), update: { on: (f) => { told.push(f); }, check: (_, auto) => newest(auto), install: async () => { if (UP.profile) guide?.(); else await renew(); } },
   platform: "clip", clip: { old: () => UP.profile, bySafari: () => { location.href = door().replace(/^https:/, "x-safari-https:"); },
     /** What support needs to see why the VPN did not start. Nothing in it is secret. */
-    report: () => [`AcclineVPN ${__VERSION__}`, `profile ${profile || "none"}${UP.profile ? " (old)" : ""}`, `iOS ${/OS ([\d_]+)/.exec(navigator.userAgent)?.[1] || "?"} / ${/Version\/([\d.]+)/.exec(navigator.userAgent)?.[1] || "?"}`, `icon ${navigator.standalone ? "yes" : "no"}, name ${dev ? "yes" : "no"}`, `start ${log.knocks.join(",") || "no answer"} ms`, `server ${log.heard}/${log.asked}, place ${log.go || "waiting"}`, `shortcut ${keep.get("sc") ? "yes" : "no"}`].join("\n"),
+    report: () => [`AcclineVPN ${__VERSION__}`, `profile ${profile || "none"}${UP.profile ? " (old)" : ""}`, `iOS ${/OS ([\d_]+)/.exec(navigator.userAgent)?.[1] || "?"} / ${/Version\/([\d.]+)/.exec(navigator.userAgent)?.[1] || "?"}`, `icon ${navigator.standalone ? "yes" : "no"}, name ${dev ? "yes" : "no"}`, `start ${log.knocks.join(",") || "no answer"} ms`, `server ${log.heard}/${log.asked}, place ${log.go || "waiting"}, phone seen ${log.tried ? "yes" : "no"}`, `shortcut ${keep.get("sc") ? "yes" : "no"}`].join("\n"),
     color, worn: dev ? worn : "", wear, canPush, push, unpush, profileLink, onProfile: (f) => { guide = f; }, here: () => `${location.origin}${BASE}/home/?d=${dev}&v=${profile}&c=${color()}`, newProfile: () => { location.href = profileLink().replace(/^https:/, "x-safari-https:"); }, time: async () => ((await look()).time || 0) * 1000, safari: () => { location.href = BASE; }, server: D.server, shortcut: () => !!keep.get("sc"), setShortcut: (v) => keep.set("sc", v && "AcclineVPN"), makeShortcut: () => { location.href = "shortcuts://create-shortcut"; }, now: async () => server(await look()), more: async () => { const r = await timed(`${BASE}/home/more?${me}`, 9000); if (!r.ok) throw new Error("more"); return r.json(); }, tell: async (body) => { const r = await timed(`${BASE}/set?${me}`, 9000, { method: "POST", body }).catch(() => null); if (!r?.ok) throw new Error("This setting could not be saved. Check your internet and try again."); }, dead: () => (S.can || !known ? "" : S.status), direct: !!dev, link: location.origin + BASE },
   theme() {}, // the page's own color is behind the clock
   fetchText: async (u) => { if (!u.startsWith(location.origin + BASE)) throw new Error("elsewhere"); const r = await timed(`${BASE}/home/sub?${me}tz=${-new Date().getTimezoneOffset()}`, 9000); if (!r.ok) return { status: r.status, body: "", headers: {} }; const s = await r.json(); return { status: 200, body: s.body, headers: s.headers }; },
@@ -96,14 +104,24 @@ globalThis.traverse = {
     async start(to) {
       const place = to?.host, sc = keep.get("sc"), was = S.on ? (dev ? await look().catch(() => null) : S) : null;
       if (was?.on) { if (dev && place && was.exit !== place) { await go(place); return server((await look().catch(() => null)) || S); } return server(was); }
-      Object.assign(log, { knocks: [], asked: 0, heard: 0, go: "" }); const told = dev && place ? go(place).then(() => ((log.go = "yes"), true), () => ((log.go = "no"), false)) : Promise.resolve(true);
-      let s = await (dev ? started : until.bind(null, true))(sc ? 20 : 16, sc ? (i) => i || shortcut() : (i) => i % 5 || knock());
+      Object.assign(log, { knocks: [], asked: 0, heard: 0, go: "", tried: false }); const told = dev && place ? go(place).then(() => ((log.go = "yes"), true), () => ((log.go = "no"), false)) : Promise.resolve(true);
+      let s = await (dev ? started : until.bind(null, true))(sc ? 20 : 16, sc ? (i) => i || shortcut() : (i) => (i % 5 || (waiting && (i % 40 || Date.now() - tried < 4000))) || knock()).finally(settle);
       if (!s) throw Object.assign(new Error("The VPN didn't start"), { code: "TICK" });
       if (!(await Promise.race([told, sleep(1500).then(() => null)])) || (dev && place && s.exit !== place)) { known = false; await go(place).catch(() => {}); s = (await look().catch(() => null)) || s; }
       return server(s.on ? s : { ...s, on: true });
     },
-    async stop() { run++; if (known && !S.on) return; if (keep.get("sc")) shortcut(); else await timed(`${BASE}/off?${me}exit=${encodeURIComponent(seen)}&ip=${own()}`, 5000, { method: "POST" }).catch(() => {}); if (!(await until(false, 16))) throw Object.assign(new Error("still"), { code: "STILL" }); },
+    async stop() { run++; settle(); if (known && !S.on) return; if (keep.get("sc")) shortcut(); else await timed(`${BASE}/off?${me}exit=${encodeURIComponent(seen)}&ip=${own()}`, 5000, { method: "POST" }).catch(() => {}); if (!(await until(false, 16))) throw Object.assign(new Error("still"), { code: "STILL" }); },
     status: async () => (await look()).on,
+    /** Whether the iPhone is just connecting, as far as the server can see. */
+    trying: () => !S.on && !!S.try,
+    /* Cancelled while it was still connecting. iOS cannot be told to stop, so the server ends the VPN if it comes up after all.
+       A little longer than iOS needs, unless somebody presses the button again. */
+    async quiet() {
+      const mine = ++run; settle(); hushed = true; const off = () => timed(`${BASE}/off?${me}exit=&ip=${own()}`, 5000, { method: "POST" }).catch(() => {});
+      if (!dev || keep.get("sc")) return; await off();
+      for (let calm = Date.now(), end = calm + 45000; Date.now() < end && Date.now() - calm < 7000 && mine === run; ) { await sleep(900); if (mine !== run) return; const s = await look().catch(() => null); if (mine !== run) return; if (s?.on || s?.held) { await off(); calm = Date.now(); } else if (s?.try) calm = Date.now(); }
+      if (mine === run) hushed = false;
+    },
   },
   clipboard: async () => "", onChange() {}, openUrl: (u) => { location.href = u; }, back() {}, exit() {},
 };
