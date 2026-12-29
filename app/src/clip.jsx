@@ -31,14 +31,19 @@ const server = (s) => (s.on ? { host: s.addr, country: s.cc || "??", city: s.cit
 /** The server sends this phone's traffic out through another location. The VPN itself stays as it is. */
 async function go(to) { if (!to || (known && S.exit === to)) return; const r = await timed(`${BASE}/go?${me}to=${encodeURIComponent(to)}`, 12000, { method: "POST" }).catch(() => null); if (!r?.ok) throw new Error("The location could not be changed. Check your internet and try again."); S = { ...S, exit: to }; }
 // Opening an address that exists only inside the VPN makes iOS start it. A new name each time, so no old answer is reused.
-const knock = () => fetch(`https://c${Date.now().toString(36)}.${D.trigger}/`, { mode: "no-cors", cache: "no-store" }).catch(() => {}), shortcut = () => { location.href = "shortcuts://run-shortcut?name=" + (keep.get("sc") === true ? "Traverse" : "AcclineVPN"); };
+const log = { knocks: [], asked: 0, heard: 0, go: "" }, door = () => { const n = ((keep.get("door") || 0) + 1) % 40; keep.set("door", n); return `https://k${n}.${D.trigger}/`; };
+const knock = () => {
+  const t = Date.now(), u = door(); fetch(u, { mode: "no-cors", cache: "no-store" }).catch(() => {}).then(() => { log.knocks.push(Date.now() - t); if (log.knocks.length > 6) log.knocks.shift(); });
+  // The same as a picture and as a page: iOS opens each of them in another way.
+  new Image().src = door(); const f = document.createElement("iframe"); f.hidden = true; f.src = door(); document.body.append(f); setTimeout(() => f.remove(), 9000);
+}, shortcut = () => { location.href = "shortcuts://run-shortcut?name=" + (keep.get("sc") === true ? "Traverse" : "AcclineVPN"); };
 /** Waits for iOS to start the VPN. Only the server is asked, for it sees the phone arrive, and the next question does not wait for the
  *  answer to the last one: some of them get lost while the phone changes over. */
 async function started(secs, each) {
   const mine = ++run; let got = null;
   for (let i = 0, end = Date.now() + secs * 1000; Date.now() < end && !got; i++) {
     each(i); if (i) fetch(`https://p${Date.now().toString(36)}.cloudflare.com/`, { mode: "no-cors", cache: "no-store" }).catch(() => {}); // shows the server that the phone is really there
-    timed(`${BASE}/state?${me}exit=&ip=${own()}`, 4000).then((r) => (r.ok ? r.json() : null)).then((x) => { if (x?.on && mine === run) got ||= x; }).catch(() => {});
+    log.asked++; timed(`${BASE}/state?${me}exit=&ip=${own()}`, 4000).then((r) => (r.ok ? r.json() : null)).then((x) => { if (x) log.heard++; if (x?.on && mine === run) got ||= x; }).catch(() => {});
     for (let k = 0; k < 5 && !got; k++) await sleep(80); if (mine !== run) throw new Error("replaced");
   }
   if (got) { asked++; S = got; known = true; } return got;
@@ -74,7 +79,10 @@ async function unpush() { const r = await timed(`${BASE}/push?${me}`, 9000, { me
 
 globalThis.traverse = {
   icon: async () => wear(), update: { on: (f) => { told.push(f); }, check: (_, auto) => newest(auto), install: async () => { if (UP.profile) guide?.(); else await renew(); } },
-  platform: "clip", clip: { old: () => UP.profile, color, worn: dev ? worn : "", wear, canPush, push, unpush, profileLink, onProfile: (f) => { guide = f; }, here: () => `${location.origin}${BASE}/home/?d=${dev}&v=${profile}&c=${color()}`, newProfile: () => { location.href = profileLink().replace(/^https:/, "x-safari-https:"); }, time: async () => ((await look()).time || 0) * 1000, safari: () => { location.href = BASE; }, server: D.server, shortcut: () => !!keep.get("sc"), setShortcut: (v) => keep.set("sc", v && "AcclineVPN"), makeShortcut: () => { location.href = "shortcuts://create-shortcut"; }, now: async () => server(await look()), more: async () => { const r = await timed(`${BASE}/home/more?${me}`, 9000); if (!r.ok) throw new Error("more"); return r.json(); }, tell: async (body) => { const r = await timed(`${BASE}/set?${me}`, 9000, { method: "POST", body }).catch(() => null); if (!r?.ok) throw new Error("This setting could not be saved. Check your internet and try again."); }, dead: () => (S.can || !known ? "" : S.status), direct: !!dev, link: location.origin + BASE },
+  platform: "clip", clip: { old: () => UP.profile, bySafari: () => { location.href = door().replace(/^https:/, "x-safari-https:"); },
+    /** What support needs to see why the VPN did not start. Nothing in it is secret. */
+    report: () => [`AcclineVPN ${__VERSION__}`, `profile ${profile || "none"}${UP.profile ? " (old)" : ""}`, `iOS ${/OS ([\d_]+)/.exec(navigator.userAgent)?.[1] || "?"} / ${/Version\/([\d.]+)/.exec(navigator.userAgent)?.[1] || "?"}`, `icon ${navigator.standalone ? "yes" : "no"}, name ${dev ? "yes" : "no"}`, `start ${log.knocks.join(",") || "no answer"} ms`, `server ${log.heard}/${log.asked}, place ${log.go || "waiting"}`, `shortcut ${keep.get("sc") ? "yes" : "no"}`].join("\n"),
+    color, worn: dev ? worn : "", wear, canPush, push, unpush, profileLink, onProfile: (f) => { guide = f; }, here: () => `${location.origin}${BASE}/home/?d=${dev}&v=${profile}&c=${color()}`, newProfile: () => { location.href = profileLink().replace(/^https:/, "x-safari-https:"); }, time: async () => ((await look()).time || 0) * 1000, safari: () => { location.href = BASE; }, server: D.server, shortcut: () => !!keep.get("sc"), setShortcut: (v) => keep.set("sc", v && "AcclineVPN"), makeShortcut: () => { location.href = "shortcuts://create-shortcut"; }, now: async () => server(await look()), more: async () => { const r = await timed(`${BASE}/home/more?${me}`, 9000); if (!r.ok) throw new Error("more"); return r.json(); }, tell: async (body) => { const r = await timed(`${BASE}/set?${me}`, 9000, { method: "POST", body }).catch(() => null); if (!r?.ok) throw new Error("This setting could not be saved. Check your internet and try again."); }, dead: () => (S.can || !known ? "" : S.status), direct: !!dev, link: location.origin + BASE },
   theme() {}, // the page's own color is behind the clock
   fetchText: async (u) => { if (!u.startsWith(location.origin + BASE)) throw new Error("elsewhere"); const r = await timed(`${BASE}/home/sub?${me}tz=${-new Date().getTimezoneOffset()}`, 9000); if (!r.ok) return { status: r.status, body: "", headers: {} }; const s = await r.json(); return { status: 200, body: s.body, headers: s.headers }; },
   ping: async (l) => l.map(() => 0), ports: async () => [0, 0], start: async () => {}, stop: async () => {}, testRoute: async () => {}, myIp: address,
@@ -88,7 +96,7 @@ globalThis.traverse = {
     async start(to) {
       const place = to?.host, sc = keep.get("sc"), was = S.on ? (dev ? await look().catch(() => null) : S) : null;
       if (was?.on) { if (dev && place && was.exit !== place) { await go(place); return server((await look().catch(() => null)) || S); } return server(was); }
-      const told = dev && place ? go(place).then(() => true, () => false) : Promise.resolve(true);
+      Object.assign(log, { knocks: [], asked: 0, heard: 0, go: "" }); const told = dev && place ? go(place).then(() => ((log.go = "yes"), true), () => ((log.go = "no"), false)) : Promise.resolve(true);
       let s = await (dev ? started : until.bind(null, true))(sc ? 20 : 16, sc ? (i) => i || shortcut() : (i) => i % 5 || knock());
       if (!s) throw Object.assign(new Error("The VPN didn't start"), { code: "TICK" });
       if (!(await Promise.race([told, sleep(1500).then(() => null)])) || (dev && place && s.exit !== place)) { known = false; await go(place).catch(() => {}); s = (await look().catch(() => null)) || s; }

@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"html/template"
 	"io"
 	"net"
@@ -51,10 +52,20 @@ var (
 	}()
 )
 
+// homeDoors are the names that start the VPN. Some versions of iOS do not match a name with a star, so a number of them is
+// also written out, and the page uses those in turn.
+var homeDoors = func() string {
+	s := "<string>" + homeTrigger + "</string><string>*." + homeTrigger + "</string>"
+	for i := range 40 {
+		s += fmt.Sprintf("<string>k%d.%s</string>", i, homeTrigger)
+	}
+	return s
+}()
+
 // homeRules lets the page start the VPN. "If needed" means that the name could not be looked up, but some providers answer
 // every name with an address of their own, and iOS then sees no need. So it also has to reach a website that is never there.
-// Switching the VPN in Settings can switch the rule off with it, after which only Settings could start it; that is held on.
-const homeRules = `<key>OnDemandEnabled</key><integer>1</integer><key>OnDemandUserOverrideDisabled</key><integer>1</integer><key>OnDemandRules</key><array><dict><key>Action</key><string>EvaluateConnection</string><key>ActionParameters</key><array><dict><key>Domains</key><array><string>*.` + homeTrigger + `</string></array><key>DomainAction</key><string>ConnectIfNeeded</string><key>RequiredURLStringProbe</key><string>https://127.0.0.1:9/</string></dict></array></dict></array>`
+// Switching the VPN in Settings can switch the rule off with it. The person must be able to switch it on again, so it is not locked.
+var homeRules = `<key>OnDemandEnabled</key><integer>1</integer><key>OnDemandRules</key><array><dict><key>Action</key><string>EvaluateConnection</string><key>ActionParameters</key><array><dict><key>Domains</key><array>` + homeDoors + `</array><key>DomainAction</key><string>ConnectIfNeeded</string><key>RequiredURLStringProbe</key><string>https://127.0.0.1:9/</string></dict></array></dict></array>`
 
 // homeProfile is the iPhone profile: one VPN entry with the Connect rule, and the Home Screen icon. It has the same
 // identifiers as the plain one, so either replaces the other. dev is the name the phone goes by from now on.
@@ -75,7 +86,7 @@ func (a *App) homeProfile(u *User, lang, dev, palette string) ([]byte, bool) {
 }
 
 // profileRev grows when the profile itself has to be installed anew on every iPhone, such as for another name or icon.
-const profileRev = 4
+const profileRev = 5
 
 // profileVer changes when an installed profile no longer fits: another server, certificate, login, name or address. The icon
 // opens the page with the one that it was made for, so the page notices.
@@ -154,7 +165,7 @@ func (a *App) serveHome(w http.ResponseWriter, r *http.Request, u *User, file st
 		h.Set("Cache-Control", "no-store")
 		h.Set("X-Robots-Tag", "noindex")
 		h.Set("Referrer-Policy", "no-referrer")
-		h.Set("Content-Security-Policy", "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://*.cloudflare.com https://*."+homeTrigger+"; worker-src 'self'; manifest-src 'self'; script-src 'self' 'nonce-"+nonce+"'; frame-ancestors 'none'")
+		h.Set("Content-Security-Policy", "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://*."+homeTrigger+"; frame-src https://*."+homeTrigger+"; font-src 'self'; connect-src 'self' https://*.cloudflare.com https://*."+homeTrigger+"; worker-src 'self'; manifest-src 'self'; script-src 'self' 'nonce-"+nonce+"'; frame-ancestors 'none'")
 		var out io.Writer = w
 		if strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
 			h.Set("Content-Encoding", "gzip")

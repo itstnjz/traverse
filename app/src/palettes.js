@@ -69,8 +69,9 @@ export function colors(p, dark) {
   return { css: v, earth: { space, water, land, pop, main: v.blue }, page, accent: v.blue, deep: v.fill, back: space, rim: tint(main, dark ? 0.9 : 0.96, 0.5, 0.08), mid: dark ? space : water, ink: v.ink, on: v.on, card: v.card, mute: v.mute, set: [space, water, land, main, pop] };
 }
 
-/** The colors of the app icon in a palette: a plain field and the mark. */
+/** The colors of the app icon in a palette: a pane of frosted glass, from its top to its bottom, and the mark in the main color. */
 export function iconOf(k) {
-  const d = DARK.find((x) => x.k === k), p = d || LIGHT.find((x) => x.k === k) || LIGHT[0];
-  return d ? { back: p.x[p.black ? 0 : 1], mark: until(p.x[4], p.x[1], 4.5, 0.01) } : { back: until(p.x[4], "#ffffff", 3.4, -0.01), mark: "#ffffff" };
+  const d = DARK.find((x) => x.k === k), p = d || LIGHT.find((x) => x.k === k) || LIGHT[0], [, C, H] = lch(p.x[1]), pane = (L, c) => ok(L, Math.min(C, c), H);
+  if (!d) return { back: ["#ffffff", over("#ffffff", p.x[1], 0.62)], mark: until(p.x[4], "#ffffff", 3.4, -0.01), dark: false };
+  const back = p.black ? [pane(0.2, 0.012), "#000000"] : [pane(0.345, 0.03), pane(0.215, 0.034)]; return { back, mark: until(p.x[4], back[0], 3.8, 0.01), dark: true };
 }

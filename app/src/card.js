@@ -15,14 +15,20 @@ export const flagImage = (c) => (!c ? Promise.resolve("") : (seen[c] ||= new Pro
 
 
 /**
- * The app icon in the colors of a palette: the mark on one plain color, nothing else.
+ * The app icon in the colors of a palette, like the one at the foot of the settings: the mark on a pane of frosted glass.
+ * Where the shape is ours, the pane also has its bright edge. iPhones and Android cut the shape themselves.
  * "layer" gives only the back or only the mark, for Android, which moves the two against each other.
  */
 export function paintIcon(k, n, { margin = 0, round = 0.225, layer = "", inset = 0 } = {}) {
   const c = iconOf(k), e = document.createElement("canvas"), x = e.getContext("2d"); e.width = e.height = n;
   const s = n * (1 - 2 * margin); x.translate(n * margin, n * margin); x.scale(s / 1024, s / 1024);
   if (!layer) { x.beginPath(); x.roundRect(0, 0, 1024, 1024, 1024 * round); x.clip(); }
-  if (layer !== "mark") { x.fillStyle = c.back; x.fillRect(0, 0, 1024, 1024); }
+  const fall = (a, b, y = 1024) => { const g = x.createLinearGradient(0, 0, 0, y); g.addColorStop(0, a); g.addColorStop(1, b); return g; };
+  if (layer !== "mark") { x.fillStyle = fall(...c.back); x.fillRect(0, 0, 1024, 1024); }
+  if (!layer && round) { // half of each line is cut off with the shape
+    const edge = (w, style) => { x.beginPath(); x.roundRect(0, 0, 1024, 1024, 1024 * round); x.lineWidth = w; x.strokeStyle = style; x.stroke(); }, k = n < 72 ? 1.8 : 1;
+    if (c.dark) edge(26 * k, fall("rgba(255,255,255,.34)", "rgba(255,255,255,.07)", 700)); else { edge(34 * k, "rgba(255,255,255,.95)"); edge(9 * k, "rgba(24,44,84,.17)"); }
+  }
   // On Android a third of each layer lies outside the visible shape.
   if (layer !== "back") { const small = n < 72, w = (small ? 25.5 : 21) * (1 - 2 * inset); x.translate(512 - 15.950 * w, 512 - 16.150 * w); x.scale(w, w); x.fillStyle = c.mark; for (const d of small ? SMALL : MARK) x.fill(new Path2D(d)); }
   return e;
