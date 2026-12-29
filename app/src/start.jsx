@@ -28,11 +28,13 @@ export function Start({ add, clip, learn }) {
   const take = async (text) => {
     const u = text.trim(), links = u.split(/\s+/).filter((x) => parseLink(x)); if (!links.length && !/^https?:\/\/\S+$/i.test(u)) return setE(t("That is not a subscription link or config"));
     setB(true); setE("");
-    try { links.length ? await add("", links) : await add(u); } catch (x) {
-      // The link did not open. Before anyone has to look for a way, the support connection is tried.
-      if (!links.length && hasSupport() && !supportOn() && (await support())) try { return await add(u); } catch (y) { x = y; }
-      setE(x.message); setB(false);
-    }
+    if (links.length) return add("", links).catch((x) => { setE(x.message); setB(false); });
+    // A link that is blocked mostly stays silent. So after a few seconds the support connection is looked for as well, and the
+    // first answer counts, whichever way it came.
+    let over = false, why = null; const had = supportOn(); const still = () => !over && (over = true), direct = add(u, null, still).then(() => true, (x) => { why = x; return false; });
+    if (await Promise.race([direct, new Promise((r) => setTimeout(() => r(false), 3500))])) return;
+    if (!over && !had && hasSupport() && (await support()) && !over) await add(u, null, still).catch((x) => { why = x; });
+    if (await direct || over) return; setE(why?.message || t("The link did not answer. Check your internet, or ask for a new link.")); setB(false);
   };
   const paste = async () => { try { const s = (await clip()).trim(); if (s) { setU(s); setE(""); } } catch {} };
   return <><div class="frame start"><div class="stage"><section class={"page on s" + step}><div class="globe" ref={cv} aria-hidden="true" /><div class="lead"><Logo /><button class="lang" onClick={words} lang={lang === "fa" ? "en" : "fa"}><I n="lang" />{lang === "fa" ? "English" : "فارسی"}</button></div><div class="sky" />

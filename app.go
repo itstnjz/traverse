@@ -153,7 +153,9 @@ func (a *App) keepUp() error {
 
 func (a *App) configFor(server int64) (M, error) {
 	ins := slices.DeleteFunc(a.st.Inbounds(), func(i *Inbound) bool { return i.Server != server })
-	users, allow := supported(a.st.Settings(), server, ins, a.st.Users(), allower(a.st.Groups()))
+	here, _ := a.st.Server(server)
+	bridge := here != nil && here.Bridge
+	users, allow := supported(a.st.Settings(), bridge, ins, a.st.Users(), allower(a.st.Groups()))
 	c, err := buildConfig(a.st.Settings(), ins, users, allow, a.relaysInto(server), a.xr.apiPort, time.Now().Unix())
 	if err != nil {
 		return nil, err
@@ -182,7 +184,7 @@ func (a *App) configFor(server int64) (M, error) {
 		port = 30080
 	}
 	inside(c, port)
-	if server == 0 {
+	if !bridge {
 		onlyInside(c, a.st.Settings())
 	}
 	if l := c["log"].(M); v != nil && !v.Bridge && l["loglevel"] == "info" && l["access"] == nil {

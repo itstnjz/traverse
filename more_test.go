@@ -491,8 +491,10 @@ func TestSupport(t *testing.T) {
 	if x, y := r[0].(M), r[1].(M); x["outboundTag"] != "inside" || y["outboundTag"] != "block" || y["user"].([]string)[0] != "u0" {
 		t.Fatal(x, y)
 	}
-	if c, _ = a.configFor(3); func() bool { b, _ := json.Marshal(c); return strings.Contains(string(b), id) }() {
-		t.Fatal("it is on another location")
+	c, _ = a.configFor(3)
+	b, _ = json.Marshal(c["inbounds"])
+	if y := c["routing"].(M)["rules"].([]any)[1].(M); strings.Count(string(b), id) != 1 || y["outboundTag"] != "block" || y["user"].([]string)[0] != "u0" {
+		t.Fatal("another location does not carry it, or lets it go anywhere", y)
 	}
 	get := func() (l struct{ Links []string }) {
 		w := httptest.NewRecorder()
@@ -500,7 +502,7 @@ func TestSupport(t *testing.T) {
 		json.Unmarshal(w.Body.Bytes(), &l)
 		return
 	}
-	if l := get().Links; len(l) != 1 || !strings.Contains(l[0], id+"@192.0.2.9:4000") {
+	if l := get().Links; len(l) != 2 || !strings.Contains(l[0], id+"@192.0.2.9:4000") || !strings.Contains(l[1], id+"@192.0.2.10:4001") {
 		t.Fatal(l)
 	}
 	if v, _ := json.Marshal(a.settingsView()); strings.Contains(string(v), id) {

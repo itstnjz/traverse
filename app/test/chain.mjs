@@ -1,6 +1,6 @@
 // Run by testdata/real/chain.py inside the network of the customer's device.
 import fs from "node:fs"; import os from "node:os"; import path from "node:path"; import net from "node:net"; import http from "node:http"; import dgram from "node:dgram"; import { spawn } from "node:child_process"; import { createRequire } from "node:module";
-import { parseSubscription, buildConfig, readMetrics, setSide, inPlace } from "../src/engine.js"; import { doorsOf } from "../src/flux.js"; import { chain, onion, newId, exitsAt, pairOk, placesWith } from "../src/special.js";
+import { parseSubscription, parseLink, buildConfig, readMetrics, setSide, inPlace } from "../src/engine.js"; import { doorsOf } from "../src/flux.js"; import { chain, onion, newId, exitsAt, pairOk, placesWith } from "../src/special.js";
 process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0"; setSide(true); const race = createRequire(import.meta.url)("../electron/race.cjs"), [url, bin, side, MAIN, LOC, SITE] = process.argv.slice(2), W = fs.mkdtempSync(os.tmpdir() + "/chain-"), wait = (ms) => new Promise((r) => setTimeout(r, ms));
 let bad = 0; const ok = (n, v, x = "") => { console.log(v ? "ok  " : "FAIL", n, v ? "" : x); bad += !v; }, free = () => new Promise((r) => { const s = net.createServer().listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => r(p)); }); });
 const get = (port, host, p = "/", t = 9000) => new Promise((r) => { const q = http.request({ host: "127.0.0.1", port, path: `http://${host}${p}`, headers: { host }, timeout: t, agent: false }, (a) => { let n = 0, s = ""; a.on("data", (d) => { n += d.length; if (n < 99) s += d; }); a.on("end", () => r({ n, t: s, c: a.statusCode })); a.on("error", () => r({ n, t: "cut" })); }); q.on("error", (e) => r({ n: 0, t: e.code })); q.on("timeout", () => q.destroy(new Error("late"))); q.end(); });
@@ -17,6 +17,11 @@ const r = await fetch(url, { headers: { "user-agent": "Traverse/2.25.0 (win) v2r
 console.log("    ", all.length, "servers;", [...new Set(all.map((s) => s.country + "/" + s.city + (s.onion ? " onion" : "")))].join(", "));
 ok("only the second location has Onion", all.every((s) => !!s.onion === (s.country === "US")) && all.some((s) => s.onion));
 ok("two locations can be paired, one with itself cannot", pairOk(all, "DE", "US") && pairOk(all, "US", "DE/Berlin") && pairOk(all, "auto", "US") && !pairOk(all, "DE", "DE"));
+{ // the support connection: signing in while the main server cannot be reached
+  const l = (await (await fetch(url.replace(/\/s\/.*/, "/s/support.json"))).json()).links, S = l.map(parseLink), T = new URL(url).pathname, one = async (h, more = {}) => { const c = await start(doorsOf(S.filter((s) => s.host === h)).filter((d) => d.route !== "cdn").slice(0, 8), { platform: "own", probe: "http://sub.traverse.internal/s/support.json", ...more }); let m; for (let i = 0; i < 40 && !((m = await c.metrics())?.best >= 0); i++) await wait(250); const a = await get(c.ports[0], "sub.traverse.internal", T), b = await get(c.ports[0], SITE, "/", 4000); c.end(); return { best: m?.best, plan: a.c === 200 && a.n > 500, out: b.c === 200 }; };
+  ok("support is on both locations", S.some((s) => s.host === MAIN) && S.some((s) => s.host === LOC) && S.length <= 40, S.map((s) => s.host + s.kind));
+  for (const h of [MAIN, LOC]) for (const f of [false, "all"]) { const r = await one(h, { fragment: f }); ok(`support through ${h === MAIN ? "the main server" : "the other location"}${f ? ", greeting cut" : ""}: the plan opens, and nothing else`, r.best >= 0 && r.plan && !r.out, JSON.stringify(r)); }
+}
 const exits = exitsAt(all, "2:DE>US"); ok("the ways out are all at the second place", exits.length > 2 && exits.every((d) => d.host === LOC), exits.map((d) => d.host)); console.log("     ways out:", exits.map((d) => d.kind + " " + d.port).join(", "));
 const kinds = (l) => [...new Set(l.map((s) => s.kind))];
 for (const kind of kinds(inPlace(all, "2:DE>US"))) {
