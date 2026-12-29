@@ -6,7 +6,7 @@ on:
 permissions: { contents: read }
 jobs:
   update:
-    strategy: { fail-fast: false, matrix: { os: [windows-latest, windows-2022, macos-26-intel], old: [ee1123d9c5732b66f3c7b9f25e687c07c19dc71e, 486f359876055e94b4746087b12c84f30b404064] } }
+    strategy: { fail-fast: false, matrix: { os: [windows-latest, windows-2022, macos-26-intel], old: [df2f37870d7934c6f5f82a6d47b448b3b8b7b5aa, f0044d457315889396a0c1e528d2748a273a0a6e] } }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     defaults: { run: { working-directory: app, shell: bash } }
