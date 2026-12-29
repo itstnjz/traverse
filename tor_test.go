@@ -169,3 +169,25 @@ func TestOnionConfig(t *testing.T) {
 		t.Error("two real devices must count")
 	}
 }
+
+// Whatever the owner blocks, people can still go on from one of the servers to the next one.
+func TestKeepOpen(t *testing.T) {
+	a := &App{st: &Store{d: Data{Settings: Settings{ServerAddr: "45.77.13.1"}, Servers: []*Server{{ID: 1, Addr: "45.77.13.3", Host: "10.0.0.9", Enabled: true}}}}}
+	make := func() []any {
+		c := M{"routing": M{"rules": []any{M{"ip": privateNets}, M{"ip": []string{"geoip:ru"}}}}}
+		a.keepOpen(c)
+		return c["routing"].(M)["rules"].([]any)
+	}
+	if l := make(); len(l) != 2 {
+		t.Fatal("nothing is blocked, so no rule is needed:", l)
+	}
+	a.st.d.Settings.BlockCountries = []string{"ru"}
+	l := make()
+	if len(l) != 3 || !slices.Equal(l[1].(M)["ip"].([]string), []string{"45.77.13.1", "45.77.13.3"}) || l[1].(M)["outboundTag"] != "direct" {
+		t.Fatal(l)
+	}
+	a.st.d.Servers = nil
+	if l := make(); len(l) != 2 {
+		t.Fatal("one server alone needs none:", l)
+	}
+}

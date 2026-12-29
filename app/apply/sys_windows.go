@@ -224,3 +224,10 @@ func window(j job, shown func() bool, over chan struct{}) {
 	}
 	_ = os.Stderr
 }
+
+// refresh tells running programs to read the internet settings again.
+func refresh() {
+	d := syscall.NewLazyDLL("wininet.dll")
+	u(d, "InternetSetOptionW", 0, 39, 0, 0)
+	u(d, "InternetSetOptionW", 0, 37, 0, 0)
+}

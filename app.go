@@ -158,6 +158,7 @@ func (a *App) configFor(server int64) (M, error) {
 	if err != nil {
 		return nil, err
 	}
+	a.keepOpen(c)
 	var ways []vpnExit
 	if v, e := a.st.Server(server); e == nil && v.Bridge {
 		a.addBridge(c, v)

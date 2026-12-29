@@ -253,8 +253,8 @@ export function buildConfig(servers, opts) {
   // Answer the phone's name lookups from Xray's cache, through the chosen name servers.
   // Measures each route on its own: the user name of a request to this port picks the route.
   if (race?.port) {
-    inbounds.push({ tag: "race", listen: "127.0.0.1", port: race.port, protocol: "mixed", settings: { auth: "password", accounts: out.map((x) => ({ user: x.tag, pass: race.pass })), udp: false } });
-    for (const x of out) rules.push({ type: "field", inboundTag: ["race"], user: [x.tag], outboundTag: x.tag });
+    inbounds.push({ tag: "race", listen: "127.0.0.1", port: race.port, protocol: "mixed", settings: { auth: "password", accounts: [...out, ...spare].map((x) => ({ user: x.tag, pass: race.pass })), udp: false } });
+    for (const x of [...out, ...spare]) rules.push({ type: "field", inboundTag: ["race"], user: [x.tag], outboundTag: x.tag });
   }
   if (whole && sides.length) rules.push({ type: "field", inboundTag: ["tun"], process: ["acclinevpn-side"], outboundTag: "direct" }); // its own connections must not come back in
   if (tun) rules.push({ type: "field", inboundTag: ["tun"], port: "53", outboundTag: "dns-out" });
@@ -301,6 +301,12 @@ export function buildConfig(servers, opts) {
   if (sides.length) c.side = sides; // taken out again before Xray sees it
   if (many) c.routing.balancers = [{ tag: "best", selector: ["px-"], strategy: { type: lanes ? "roundRobin" : "leastPing" }, fallbackTag: spare.length ? "bk-0" : "px-0" }];
   return c;
+}
+
+/** The same for a search beside the connection: the ways are only asked whether they answer, and nothing on the computer can go through. */
+export function scoutConfig(doors, o) {
+  const c = buildConfig(doors, { ...o, platform: "linux", whole: false, lan: false, geo: false, ads: false, bypass: false, hold: true, race: null });
+  c.inbounds = []; return c;
 }
 
 /** Keeps the kind of route a person chose, where a server has it. */

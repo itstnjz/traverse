@@ -101,7 +101,7 @@ test("free iPhone version", () => {
   assert.deepEqual(c.inbounds.map((i) => [i.protocol, i.listen, i.port]), [["mixed", "127.0.0.1", 23455]]); assert.ok(!/geosite|geoip|"tun"/.test(JSON.stringify(c)));
 });
 test("whole computer, split tunneling and turbo", async () => {
-  const { site } = await import("../src/engine.js"), { racers, settleBySpeed } = await import("../src/flux.js"), l = ["1.1.1.1", "2.2.2.2"].map((h) => parseLink(FL(h)).doors[0]);
+  const { site } = await import("../src/engine.js"), { racers } = await import("../src/flux.js"), l = ["1.1.1.1", "2.2.2.2"].map((h) => parseLink(FL(h)).doors[0]);
   assert.deepEqual(["https://www.Example.com/a?b", "*.bank.ir", "1.2.3.4", "nonsense", "a b.com", "xn--mgba3a4f16a.ir", ""].map(site), ["example.com", "bank.ir", "", "", "", "xn--mgba3a4f16a.ir", ""]);
   const c = buildConfig(l, { platform: "win32", ports: [1, 2, 3], whole: true, lanes: true, race: { port: 3, pass: "p" }, appsMode: "only", apps: ["chrome.exe"], sitesVpn: ["a.com"], sitesDirect: ["b.com"] }), r = c.routing.rules, at = (f) => r.findIndex(f);
   assert.equal(c.routing.balancers[0].strategy.type, "roundRobin"); assert.ok(c.routing.balancers[0].fallbackTag);
@@ -112,9 +112,6 @@ test("whole computer, split tunneling and turbo", async () => {
   assert.ok(!JSON.stringify(buildConfig(l, { platform: "win32", ports: [1, 2] })).includes('"tun"'));
   const D = [["tcp", 0], ["tcp", 0], ["udp", 0], ["cdn", 0], ["tcp", 1]].map(([route, group], i) => ({ route, group, host: "h" + i, port: i })), ms = { 0: 50, 1: 60, 2: 55, 3: 90, 4: 200 };
   assert.deepEqual(racers(D, ms), [0, 2, 4, 3]);
-  let s = settleBySpeed(D, ms, { 0: 2e6, 2: 9e6, 3: 3e6, 4: 1e6 }); assert.deepEqual([s.main.map((d) => d.port), s.backup.map((d) => d.port)], [[2], [3]]);
-  s = settleBySpeed(D, ms, { 0: 9e6, 2: 9.5e6 }); assert.deepEqual(s.main.map((d) => d.port), [0, 1], "nearly equal: the quicker answer wins");
-  assert.deepEqual(settleBySpeed(D, ms, {}).main.map((d) => d.port), [0, 1]);
 });
 test("routes on a Mac cover every address without starting at zero", async () => {
   const { MAC_ROUTES } = await import("../src/engine.js"), v4 = MAC_ROUTES.filter((r) => !r.includes(":")).map((r) => { const [a, b] = r.split("/"), n = a.split(".").reduce((x, y) => x * 256 + +y, 0); return [n, n + 2 ** (32 - b)]; }).sort((a, b) => a[0] - b[0]);

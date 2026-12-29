@@ -148,6 +148,10 @@ func (j job) run(log io.Writer) (r result) {
 }
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "-refresh" { // the app has changed the system's proxy setting
+		refresh()
+		return
+	}
 	if len(os.Args) < 2 {
 		return
 	}

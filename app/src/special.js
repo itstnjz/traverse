@@ -24,8 +24,10 @@ function obfuscated(s) {
   if (!s.doors) return looksPlain(s) ? s : null;
   const doors = s.doors.filter((d) => !d.udp && d.route !== "udp" && tls(d.out)); return doors.length ? { ...s, doors } : null;
 }
-/** The ways that can stand at the end of a chain: they run over TCP and are spoken by Xray itself, straight to the server. */
-const endDoors = (s) => (s.native || s.side ? [] : (s.doors || [{ ...s, route: "tcp" }]).filter((d) => !d.udp && d.route === "tcp" && !d.bridge && !["wireguard", "hysteria"].includes(d.out?.protocol) && !["ws", "httpupgrade", "grpc"].includes(d.out?.streamSettings?.network)));
+/** The ways that can stand at the end of a chain: Xray speaks them itself. Those that go straight to the server over TCP come first. */
+const endDoors = (s) => (s.native || s.side ? [] : (s.doors || [{ ...s, route: s.udp ? "udp" : "tcp" }]).filter((d) => !d.bridge && !d.side && LAST(d) < 9));
+/** How far back in the row a way out stands: through a CDN is a detour, and UDP inside another connection is slow. */
+const LAST = (d) => (d.out?.protocol === "wireguard" ? 9 : d.route === "cdn" ? 6 : d.udp || d.route === "udp" || d.out?.protocol === "hysteria" ? 8 : 0);
 const hostOf = (s) => s.host;
 /** Addresses at which a place lets traffic out. */
 const endHosts = (all, at) => new Set(plainPlace(all, at).filter((s) => endDoors(s).length).map(hostOf));
@@ -51,17 +53,29 @@ export const placesWith = (all, k) => all.filter((s) => (k === "obf" ? obfuscate
 const ORDER = ["Flux", "REALITY", "XHTTP", "Shadowsocks", "Trojan", "VLESS", "VMess"];
 /** The ways out at the second place, the lightest first, taking turns between its servers. */
 export function exitsAt(all, at) {
-  const by = new Map(); for (const s of plainPlace(all, endOf(at))) for (const d of endDoors(s)) { const x = { country: s.country, city: s.city, kind: s.kind, ...d, r: ORDER.indexOf(s.kind) }; by.has(d.host) || by.set(d.host, []); by.get(d.host).push(x); }
-  const rows = [...by.values()].map((l) => l.sort((a, b) => (a.r < 0 ? 9 : a.r) - (b.r < 0 ? 9 : b.r))), out = []; while (rows.some((r) => r.length)) for (const r of rows) if (r.length) out.push(r.shift()); return out;
+  const by = new Map(); for (const s of plainPlace(all, endOf(at))) for (const d of endDoors(s)) { const i = ORDER.indexOf(s.kind), x = { country: s.country, city: s.city, kind: s.kind, srv: s.host, ...d, r: LAST(d) * 10 + (i < 0 ? 9 : i) }; by.has(s.host) || by.set(s.host, []); by.get(s.host).push(x); }
+  const rows = [...by.values()].map((l) => l.sort((a, b) => a.r - b.r)), out = []; while (rows.some((r) => r.length)) for (const r of rows) if (r.length) out.push(r.shift()); return out;
+}
+/** Some of them, all of one server so that the address people see stays the same, and of as many kinds as there are: what one
+ *  network closes, another kind passes. The next turn takes the next server and other ports. */
+export function waysOut(ends, turn = 0, n = 4) {
+  const hosts = [...new Set(ends.map((d) => d.srv))]; if (!hosts.length) return [];
+  const l = ends.filter((d) => d.srv === hosts[turn % hosts.length]), by = new Map(), round = Math.floor(turn / hosts.length), out = [];
+  for (const d of l) { const k = d.kind + "/" + d.route; by.has(k) || by.set(k, []); by.get(k).push(d); }
+  const rows = [...by.values()].map((r) => r.map((_, i) => r[(i + round) % r.length])); while (out.length < n && rows.some((r) => r.length)) for (const r of rows) if (r.length && out.length < n) out.push(r.shift());
+  return out;
 }
 /** WireGuard knows one device by one address, so only one of its doors can be open at a time. */
 const alone = (l) => { const w = l.findIndex((d) => d.kind === "WireGuard"); return l.filter((d, i) => d.kind !== "WireGuard" || i === w); };
-/** Puts a way out behind each way in. Every pair becomes one route that Xray measures from end to end. */
+/** Puts a way out behind each way in. Every pair becomes one route that Xray measures from end to end. Each way in and each way
+ *  out gets its turn before any of them comes twice, and in the end every possible pair is there. */
 export function chain(entries, exits, max = 6) {
-  entries = alone(entries);
-  const l = [], seen = new Set(), n = Math.max(entries.length, exits.length);
-  for (let i = 0; l.length < max && i < n * entries.length; i++) { const a = entries[i % entries.length], b = exits[(i + Math.floor(i / n)) % exits.length], k = [a.host, a.port, a.kind, b.host, b.port, b.kind].join(); if (a.host === b.host || seen.has(k)) continue; seen.add(k); l.push({ ...b, udp: false, through: a }); }
-  return l;
+  entries = alone(entries); const l = [], E = entries.length, X = exits.length;
+  for (let step = 0; step < Math.max(E, X); step++) for (let i = 0; i < Math.max(E, X); i++) {
+    const a = entries[i % E], b = exits[(i + step) % X]; if (!a || !b || (a.srv || a.host) === (b.srv || b.host) || l.some((x) => x.a === a && x.b === b)) continue;
+    l.push({ a, b }); if (l.length === max) step = i = 1e9;
+  }
+  return l.map(({ a, b }) => ({ ...b, udp: false, through: a }));
 }
 
 /** The name under which a server passes a connection on to its own Tor. */

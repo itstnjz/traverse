@@ -51,7 +51,10 @@ var (
 	}()
 )
 
-const homeRules = `<key>OnDemandEnabled</key><integer>1</integer><key>OnDemandRules</key><array><dict><key>Action</key><string>EvaluateConnection</string><key>ActionParameters</key><array><dict><key>Domains</key><array><string>*.` + homeTrigger + `</string></array><key>DomainAction</key><string>ConnectIfNeeded</string></dict></array></dict></array>`
+// homeRules lets the page start the VPN. "If needed" means that the name could not be looked up, but some providers answer
+// every name with an address of their own, and iOS then sees no need. So it also has to reach a website that is never there.
+// Switching the VPN in Settings can switch the rule off with it, after which only Settings could start it; that is held on.
+const homeRules = `<key>OnDemandEnabled</key><integer>1</integer><key>OnDemandUserOverrideDisabled</key><integer>1</integer><key>OnDemandRules</key><array><dict><key>Action</key><string>EvaluateConnection</string><key>ActionParameters</key><array><dict><key>Domains</key><array><string>*.` + homeTrigger + `</string></array><key>DomainAction</key><string>ConnectIfNeeded</string><key>RequiredURLStringProbe</key><string>https://127.0.0.1:9/</string></dict></array></dict></array>`
 
 // homeProfile is the iPhone profile: one VPN entry with the Connect rule, and the Home Screen icon. It has the same
 // identifiers as the plain one, so either replaces the other. dev is the name the phone goes by from now on.
@@ -72,7 +75,7 @@ func (a *App) homeProfile(u *User, lang, dev, palette string) ([]byte, bool) {
 }
 
 // profileRev grows when the profile itself has to be installed anew on every iPhone, such as for another name or icon.
-const profileRev = 3
+const profileRev = 4
 
 // profileVer changes when an installed profile no longer fits: another server, certificate, login, name or address. The icon
 // opens the page with the one that it was made for, so the page notices.

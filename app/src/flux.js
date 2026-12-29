@@ -29,7 +29,7 @@ function moved(d, host, port) {
 export function doorsOf(servers, { edges = 0, rnd } = {}) {
   const l = [];
   servers.forEach((s, group) => {
-    const base = { country: s.country, city: s.city, kind: s.kind, group, bridge: !!s.bridge };
+    const base = { country: s.country, city: s.city, kind: s.kind, group, bridge: !!s.bridge, srv: s.host };
     if (!s.doors) return l.push({ ...s, ...base, route: s.udp ? "udp" : "tcp" });
     for (const d of s.doors) {
       l.push({ ...base, ...d });
@@ -98,9 +98,25 @@ export function plans(usual, asked, { fragment, last, now = Date.now() } = {}) {
 /** Rebuilds Cloudflare entrances that worked before; they are not part of the subscription. */
 function remembered(servers, memory) {
   const l = [];
-  servers.forEach((s, group) => s.doors?.filter((d) => d.route === "cdn" && !d.own).forEach((d) => { for (const k in memory) { const [p, host, port, via] = k.split("/"); if (p === "t" && via && via === d.via && host !== d.host) l.push({ country: s.country, city: s.city, kind: s.kind, group, bridge: !!s.bridge, ...moved(d, host, +port), found: true }); } }));
+  servers.forEach((s, group) => s.doors?.filter((d) => d.route === "cdn" && !d.own).forEach((d) => { for (const k in memory) { const [p, host, port, via] = k.split("/"); if (p === "t" && via && via === d.via && host !== d.host) l.push({ country: s.country, city: s.city, kind: s.kind, group, bridge: !!s.bridge, srv: s.host, ...moved(d, host, +port), found: true }); } }));
   return l;
 }
+/** The name of a way: a door, or with a way in of its own both of them. */
+export const wayOf = (d) => (d.through ? keyOf(d.through) + ">" : "") + keyOf(d);
+const FRESH = 3 * 864e5;
+/** Finds doors again by their names, in the same order. Entrances to Cloudflare that were found by searching count too. */
+export function named(servers, keys) {
+  const m = new Map([...doorsOf(servers), ...remembered(servers, Object.fromEntries(keys.map((k) => [k, 1])))].map((d) => [keyOf(d), d]));
+  return keys.map((k) => m.get(k)).filter(Boolean);
+}
+/** The ways that carried this place last time, so that nothing has to be searched. Null when they are old or gone. */
+export function recall(servers, win, now = Date.now()) {
+  if (!win?.m?.length || !(now - win.at < FRESH)) return null;
+  const main = named(servers, win.m); return main.length ? { main, backup: named(servers, win.b || []) } : null;
+}
+/** Notes them down. Kept for the places used last. */
+export const noteWin = (all, key, main, backup, more = {}, now = Date.now()) => Object.fromEntries([[key, { m: main.map(wayOf), b: backup.map(wayOf), at: now, ...more }], ...Object.entries(all || {}).filter(([k]) => k !== key).sort((a, b) => b[1].at - a[1].at)].slice(0, 30));
+
 // The same ping can hide very different speeds: Cloudflare adds a hop, and UDP is often slowed in Iran.
 // Direct REALITY is what other clients use, so it wins unless it is much slower to answer.
 const WEIGHT = { tcp: 1, udp: 1.6, cdn: 2.3 };
@@ -122,15 +138,6 @@ export function racers(doors, delays, max = 4) {
   doors.map((d, i) => ({ i, k: d.group + "/" + d.route, s: delays[i] > 0 ? delays[i] * (WEIGHT[d.route] || 1) : 0 })).filter((x) => x.s).sort((a, b) => a.s - b.s).forEach((x) => m.has(x.k) || m.set(x.k, x));
   return [...m.values()].slice(0, max).map((x) => x.i);
 }
-/** Like settle, but led by measured speed. A route must be clearly faster to beat one that answers sooner. */
-export function settleBySpeed(doors, delays, speeds) {
-  const l = Object.entries(speeds).map(([i, v]) => ({ i: +i, v })).filter((x) => x.v > 0 && delays[x.i] > 0).sort((a, b) => b.v - a.v);
-  if (!l.length) return settle(doors, delays);
-  const near = l.filter((x) => x.v > l[0].v * 0.85).sort((a, b) => delays[a.i] - delays[b.i])[0], top = doors[near.i], same = (d) => d.group === top.group && d.route === top.route;
-  const main = [top, ...doors.filter((d, i) => d !== top && same(d) && delays[i] > 0 && delays[i] < delays[near.i] * 1.8)].slice(0, 4), next = l.find((x) => !same(doors[x.i]));
-  return { main, backup: next ? [doors[next.i]] : settle(doors, delays).backup.filter((d) => !same(d)), speed: near.v };
-}
-
 /** Remembers doors that carried traffic, newest last, for two weeks. */
 export function learn(memory, doors, delays, now = Date.now()) {
   const m = { ...memory }; doors.forEach((d, i) => { if (delays[i] > 0) m[keyOf(d)] = now; else if (delays[i] < 0) delete m[keyOf(d)]; });

@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"net/netip"
 	"os"
 	"os/user"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -381,6 +383,32 @@ func (a *App) torOf(v *Server) TorStatus {
 		}
 	}
 	return TorStatus{State: "start"}
+}
+
+// keepOpen lets people go on from one of our servers to another, whatever else is blocked: with a blocked country, a list of
+// advertising sites or a rule of the owner's own, the second server of a Double VPN could otherwise be out of reach.
+func (a *App) keepOpen(c M) {
+	s := a.st.Settings()
+	if len(s.BlockCountries) == 0 && !s.BlockAds && len(s.ExtraRules) < 3 || len(a.st.Servers()) < 2 {
+		return
+	}
+	m := map[string]bool{}
+	for _, v := range a.st.Servers() {
+		for _, h := range []string{v.Addr, v.Host} {
+			l := []string{h}
+			if _, err := netip.ParseAddr(h); err != nil && h != "" {
+				l = lookupKept(h)
+			}
+			for _, x := range l {
+				if ip, err := netip.ParseAddr(x); err == nil && ip.Unmap().IsGlobalUnicast() && !ip.Unmap().IsPrivate() {
+					m[ip.Unmap().String()] = true
+				}
+			}
+		}
+	}
+	if r := c["routing"].(M); len(m) > 0 {
+		r["rules"] = slices.Insert(r["rules"].([]any), 1, any(M{"type": "field", "ip": slices.Sorted(maps.Keys(m)), "outboundTag": "direct"}))
+	}
 }
 
 // chained are the addresses of our own servers. With Double VPN a customer reaches the second server from the first, which must
