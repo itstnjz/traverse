@@ -106,10 +106,11 @@ async function reaches() {
   const me = core; if (!me || !["win32", "darwin"].includes(process.platform) || process.env.TRAVERSE_NO_PROXY || (!whole && !byProxy)) return true;
   await me.job; // before that the VPN's network card may not carry anything yet, and the check would go around it
   const { session } = require("electron"), s = session.fromPartition("reach"), at = Date.now() + 15000; await s.setProxy({ mode: whole ? "direct" : "system" });
+  let calm = !whole || process.platform !== "win32"; // Windows tells its programs about the new network a moment later, and a page that is opened before that is cut off
   for (let i = 0; core === me && Date.now() < at; i++) {
     await s.forceReloadProxyConfig().catch(() => {}); await s.closeAllConnections().catch(() => {}); const t = Date.now();
     const used = whole || (await s.resolveProxy("https://www.google.com/")).includes(":" + ports[0]);
-    if (used && (await Promise.any(["https://www.gstatic.com/generate_204", "https://cp.cloudflare.com/generate_204"].map((u) => s.fetch(u, { cache: "no-store", signal: AbortSignal.timeout(6000) }))).catch((e) => (tell("reach", (e.errors || [e]).map((x) => x.message).join(" | ")), null)))) return tell("reach yes", Date.now() - t), true;
+    if (used && (await Promise.any(["https://www.gstatic.com/generate_204", "https://cp.cloudflare.com/generate_204"].map((u) => s.fetch(u, { cache: "no-store", signal: AbortSignal.timeout(6000) }))).catch((e) => ((calm = !whole || process.platform !== "win32"), tell("reach", (e.errors || [e]).map((x) => x.message).join(" | ")), null)))) { if (calm) return tell("reach yes", Date.now() - t), true; calm = true; await sleep(500); continue; }
     await sleep(Math.max(0, 900 - (Date.now() - t)));
   }
   return core !== me;

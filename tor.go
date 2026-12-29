@@ -135,8 +135,11 @@ func (m *torMgr) apply(on bool) {
 	if m.cancel != nil {
 		return
 	}
+	if m.busy { // the program is there before the package has made its user, and it must not run as root
+		return
+	}
 	if m.bin() == "" {
-		if !m.busy && time.Now().After(m.retry) {
+		if time.Now().After(m.retry) {
 			m.busy = true
 			go m.install()
 		}

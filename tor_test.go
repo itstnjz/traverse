@@ -191,3 +191,24 @@ func TestKeepOpen(t *testing.T) {
 		t.Fatal("one server alone needs none:", l)
 	}
 }
+
+// While the package is still being installed, its program can be there already.
+func TestTorWaitsForPackage(t *testing.T) {
+	t.Setenv("TRAVERSE_APART", "1")
+	d := t.TempDir()
+	torPath = filepath.Join(d, "torbin")
+	defer func() { torPath = "" }()
+	os.WriteFile(torPath, []byte(fakeTor), 0o755)
+	x := &Xray{dir: d}
+	x.tor = &torMgr{x: x, busy: true}
+	x.tor.apply(true)
+	if x.tor.own != nil || x.tor.cancel != nil {
+		t.Fatal("started too early")
+	}
+	x.tor.busy = false
+	x.tor.apply(true)
+	defer x.tor.apply(false)
+	if x.tor.cancel == nil {
+		t.Fatal("not started afterwards")
+	}
+}
