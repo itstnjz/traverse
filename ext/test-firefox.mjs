@@ -21,8 +21,8 @@ export default async function firefox(dir, shots) {
   const session = await call("POST", "/session", { capabilities: { alwaysMatch: { "moz:firefoxOptions": { binary: process.env.FIREFOX, args: ["-headless", "-profile", profile] } } } });
   const s = `/session/${session.sessionId}`;
   await call("POST", s + "/moz/addon/install", { path: dir, temporary: true });
-  await call("POST", s + "/window/rect", { width: 340, height: 700 });
-  const popup = (await call("GET", s + "/window")), url = `moz-extension://${id}/popup.html`;
+  await call("POST", s + "/window/rect", { width: 500, height: 760 });
+  const popup = (await call("GET", s + "/window")), url = `moz-extension://${id}/app.html`;
   const to = (handle) => call("POST", s + "/window", { handle });
   const run = async (code) => { await to(popup); return call("POST", s + "/execute/sync", { script: "if (window.wrappedJSObject) globalThis.browser = window.wrappedJSObject.browser; return eval(arguments[0]);", args: [code] }); };
   await call("POST", s + "/url", { url });

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { SMALL } from "./mark.js";
 import G from "./glyphs.json";
 import { readMetrics } from "./engine.js";
+if (/Linux/.test(navigator.userAgent)) document.documentElement.dataset.os = "linux"; // see theme.js
 const T = globalThis.traverse;
 const Stat = ({ a, v, u }) => <div><small>{a}</small><b dir="ltr">{v}<i> {u}</i></b></div>;
 const look = ({ lang, colors: c }) => ({ dir: lang === "fa" ? "rtl" : "ltr", lang, style: { "--page": c.page, "--card": c.card, "--ink": c.ink, "--mute": c.mute, "--accent": c.accent, "--deep": c.deep, "--on": c.on, "--glow": c.mid, "--rim": c.rim } });

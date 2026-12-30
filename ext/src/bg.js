@@ -113,6 +113,7 @@ async function connect() {
     await save({ user: chosen().user, on: true });
     error = await engage();
   }
+  if (!error) await save({ since: Date.now() });
   busy = "";
   if (error) await off(error);
   paint();
@@ -138,7 +139,7 @@ function paint() {
   button.setBadgeBackgroundColor({ color: "#d6304a" });
 }
 
-const view = () => ({ link: S.link, data: S.data && { ...S.data, pass: undefined }, user: chosen()?.user || "", on: S.on && !busy, busy, direct: S.direct, lang: S.lang, error: S.error });
+const view = () => ({ link: S.link, data: S.data && { ...S.data, pass: undefined }, user: chosen()?.user || "", on: S.on && !busy, busy, since: S.since, direct: S.direct, error: S.error });
 let turn = Promise.resolve();
 const inTurn = (f) => (turn = turn.then(f, f));
 const DO = {
@@ -155,7 +156,6 @@ const DO = {
   disconnect: () => inTurn(() => off()),
   place: ({ user }) => inTurn(async () => { await save({ user }); if (S.on) await connect(); }),
   direct: ({ on }) => inTurn(async () => { await save({ direct: !!on }); if (S.on) await apply(); }),
-  lang: ({ lang }) => save({ lang }),
   remove: () => inTurn(async () => { await off(); await save({ link: "", data: null, user: "", error: "" }); paint(); }),
 };
 api.runtime.onMessage.addListener((m, _, reply) => {

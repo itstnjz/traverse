@@ -10,21 +10,22 @@ const same = async (before) => { const n = (await ctl()).bytes - before; assert.
 
 const B = await driver(path.resolve(import.meta.dirname, "out", which), shots);
 try {
-  const p = B.popup, text = (id) => p.run(`document.getElementById(${JSON.stringify(id)}).textContent`), click = (sel) => p.run(`document.querySelector(${JSON.stringify(sel)}).click()`);
-  const visible = (id) => p.run(`!document.getElementById(${JSON.stringify(id)}).closest("[hidden]")`);
-  const state = () => p.run(`document.getElementById("power").className`);
-  const add = (s) => p.run(`(document.getElementById("link").value = ${JSON.stringify(s)}, document.getElementById("add").requestSubmit(), true)`);
-  await until("setup screen", () => visible("setup"));
-  await p.shot("setup");
+  const p = B.popup, one = (sel) => `document.querySelector(${JSON.stringify(sel)})`, text = (sel) => p.run(`(${one(sel)}?.innerText || "")`), has = (sel) => p.run(`!!${one(sel)}`), click = async (sel) => { await until("there: " + sel, () => has(sel), 6000); await p.run(`(${one(sel)}.click(), true)`); };
+  const state = () => p.run(`(${one(".power")}?.className || "").replace("power ", "")`), tab = async (n) => { await click(".t-" + n); await sleep(500); };
+  const type = (s) => p.run(`(() => { const i = ${one(".field input")}; i.value = ${JSON.stringify(s)}; i.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`), add = async (s) => { await type(s); await sleep(150); await click(".hello form .btn"); };
+  await until("first page", () => has(".hello .slide")); await sleep(1500);
+  await p.shot("start"); await click(".slide"); await until("link field", () => has(".field input")); await sleep(500); await p.shot("setup");
   if (B.offered) {
     const f = await B.offered(LINK);
     assert.equal(f.name, "acclinevpn-chrome.zip"); assert.ok(f.size > 100000); ok("the customer's page offers the extension, and it downloads");
   }
   await add("not a link");
-  await until("bad link", async () => (await text("adderr")).includes("did not work")); ok("a bad link is refused");
-  await add("  My link: " + LINK + "?x=1#top\n");
-  await until("home", () => visible("home"));
-  assert.match(await text("used"), /GB/); ok("the link is added");
+  await until("bad link", async () => /not a subscription link/.test(await text(".hello .err"))); ok("text that is no link is refused");
+  await add(LINK.replace(/\/s\/.*/, "/s/nothing-here"));
+  await until("dead link", async () => /did not work/.test(await text(".hello .err")), 20000); ok("a dead link is refused");
+  await add("  " + LINK + "?x=1#top ");
+  await until("home", () => has(".power"));
+  await until("usage", async () => /[GM]B/.test(await text(".usage"))); ok("the link is added");
   await p.run(`(globalThis.browser || chrome).storage.local.set({ probe: ${JSON.stringify(HTTP_SITE + "/204")} })`);
 
   let before = (await ctl()).bytes;
@@ -32,8 +33,8 @@ try {
   await sleep(500);
   await same(before); ok("off: pages do not go through the proxy");
 
-  const connected = () => until("connected", async () => { const c = await state(), e = await text("err"); if (e) throw Error(e); return c === "on"; }, 40000);
-  await click("#power"); await connected(); await p.shot("connected");
+  const connected = () => until("connected", async () => { const c = await state(); if (c === "error") throw Error(await text(".info")); return c === "on"; }, 40000);
+  await click(".power"); await connected(); await p.shot("connected");
   for (const site of [HTTP_SITE, HTTPS_SITE]) {
     before = (await ctl()).bytes;
     assert.equal(await B.visit(site + "/"), 100000);
@@ -41,20 +42,24 @@ try {
     ok("on: " + site.split(":")[0] + " pages go through the proxy");
   }
 
-  await click("#place");
-  await until("two places", () => p.run(`document.querySelectorAll("#places button").length === 2`));
-  await p.shot("places");
+  const other = async () => { await click(".field-at"); await until("two places", () => p.run(`document.querySelectorAll(".sheet.on .grid .place").length === 2`)); await sleep(600); };
+  await other(); await p.shot("places");
   let far = (await ctl()).far;
-  await click("#places li:nth-child(2) button"); await sleep(500); await connected();
+  await click(".sheet.on .grid .place:not(.on)"); await sleep(500); await connected();
   assert.equal(await B.visit(HTTPS_SITE + "/?there"), 100000);
   await until("far", async () => (await ctl()).far > far, 8000); ok("another location: pages leave from there");
-  await click("#place"); await click("#places li:nth-child(1) button"); await sleep(500); await connected();
+  await other(); await click(".sheet.on .grid .place:not(.on)"); await sleep(500); await connected();
   await sleep(1500); far = (await ctl()).far;
   assert.equal(await B.visit(HTTP_SITE + "/?here"), 100000);
   await sleep(1500);
   assert.equal((await ctl()).far, far); ok("back again: pages leave from here");
 
-  await click("#lang"); await until("persian", () => p.run(`document.documentElement.dir === "rtl"`)); await p.shot("connected-fa"); await click("#lang");
+  for (const n of ["globe", "gear", "speed"]) { await tab(n); await p.shot(n); }
+  await tab("gear"); await click(".set .seg button:nth-of-type(2)"); await until("persian", () => p.run(`document.documentElement.dir === "rtl"`)); await p.shot("gear-fa");
+  await tab("home"); await sleep(600); await p.shot("connected-fa"); await tab("gear"); await click(".set .seg button:nth-of-type(1)"); await tab("home"); ok("every page, in both languages");
+  await tab("gear"); await click(".row:has(.five)"); await sleep(500); await click(".sheet.on .seg button:nth-of-type(2)"); await sleep(300); await click(".sheet.on .swatch"); await until("dark", () => p.run(`document.documentElement.dataset.theme === "dark"`)); await p.run(`(dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })), true)`); await tab("home"); await sleep(600); await p.shot("dark"); ok("the app's colors");
+  if (B.whole) { assert.deepEqual(await B.whole("popup"), [384, 662]); ok("the window that the button opens"); }
+  await click(".prot"); await sleep(700); await p.shot("details"); await p.run(`(dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })), true)`); await sleep(500);
 
   await ctl("/stop");
   await assert.rejects(B.visit(HTTP_SITE + "/?down", 8000)); ok("proxy gone: nothing goes around it");
@@ -67,19 +72,19 @@ try {
 
   await ctl("/end");
   await B.reopen(); // opening it reads the plan again
-  await until("ended", async () => (await state()) === "off" && /paused/.test(await text("err")));
+  await until("ended", async () => (await state()) === "error" && /paused/.test(await text(".info")));
   await p.shot("ended"); ok("ended plan: switched off, with the reason");
   before = (await ctl()).bytes;
   assert.equal(await B.visit(HTTP_SITE + "/?after"), 100000); await same(before); ok("and the browser is direct again");
   await ctl("/back");
 
   await B.reopen();
-  await click("#power"); await connected(); ok("renewed: connects again");
-  await click("#power"); await until("off", async () => (await state()) === "off");
+  await click(".power"); await connected(); ok("renewed: connects again");
+  await click(".power"); await until("off", async () => (await state()) === "off");
   await sleep(500);
   before = (await ctl()).bytes; await B.visit(HTTP_SITE + "/?off"); await sleep(500);
   await same(before); ok("switched off: direct again");
-  await click("#remove"); await click("#remove");
-  await until("removed", () => visible("setup")); ok("the link is removed");
+  await tab("gear"); await click(".plan .two button:nth-child(2)"); await sleep(300); await click(".sheet.on .btn.red");
+  await until("removed", () => has(".hello")); ok("the link is removed");
   assert.deepEqual(B.errors(), []); ok("no script errors");
 } finally { await B.close(); }

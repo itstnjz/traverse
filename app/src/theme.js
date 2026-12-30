@@ -3,6 +3,8 @@ import { LIGHT, DARK, colors } from "./palettes.js";
 const night = matchMedia("(prefers-color-scheme: dark)"); let tell = () => {}, names = [];
 export let mode = load("theme", "auto"), pick = { light: "sky", dark: "midnight", icon: "sky", ...load("palette", {}) }, now;
 export const isDark = () => (mode === "auto" ? night.matches : mode === "dark");
+// The systems the app was drawn on have near relatives of one typeface; each Linux has its own. There the app brings one along.
+if (/Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent)) document.documentElement.dataset.os = "linux";
 const find = (d) => (d ? DARK : LIGHT).find((p) => p.k === pick[d ? "dark" : "light"]) || (d ? DARK : LIGHT)[0];
 
 const apply = () => {

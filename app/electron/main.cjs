@@ -7,6 +7,8 @@ const rename = require("./rename.cjs")({ app, fs, path, spawn }); if (rename.mov
 let win, tray, look, core = null, since = 0, ports = [0, 0, 0], quitting = false, whole = false, watch = 0;
 const file = (n) => path.join(app.getPath("userData"), n), saved = () => file("proxy.json");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), SLOW = app.isPackaged ? 0 : +process.env.TRAVERSE_SLOW || 0; // tests: changing the system proxy takes time on real computers
+// Without a graphics driver, as on many Linux computers and virtual machines, the planet is drawn by the processor. The app shows only its own files.
+if (process.platform === "linux") app.commandLine.appendSwitch("enable-unsafe-swiftshader");
 app.commandLine.appendSwitch("disable-features", "IntensiveWakeUpThrottling"); // connecting from the tray must work while the window is hidden
 // The uninstaller asks the app itself to take away what it added to the computer. No window opens for that.
 const cleaning = process.argv.includes("--cleanup");

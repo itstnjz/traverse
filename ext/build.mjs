@@ -10,9 +10,9 @@ const base = {
 const button = { default_popup: "popup.html", default_title: "AcclineVPN", default_icon: { 16: "icons/off16.png", 32: "icons/off32.png" } };
 const manifest = {
   chrome: { manifest_version: 3, ...base, minimum_chrome_version: "110", action: button, background: { service_worker: "bg.js" },
-    permissions: ["proxy", "storage", "alarms", "privacy", "webRequest", "webRequestAuthProvider"], host_permissions: ["<all_urls>"] },
+    permissions: ["proxy", "storage", "alarms", "privacy", "clipboardRead", "webRequest", "webRequestAuthProvider"], host_permissions: ["<all_urls>"] },
   firefox: { manifest_version: 2, ...base, browser_action: button, background: { scripts: ["bg.js"] },
-    permissions: ["proxy", "storage", "alarms", "privacy", "webRequest", "webRequestBlocking", "<all_urls>"],
+    permissions: ["proxy", "storage", "alarms", "privacy", "clipboardRead", "webRequest", "webRequestBlocking", "<all_urls>"],
     browser_specific_settings: { gecko: { id: "vpn@accountor.ac", strict_min_version: "115.0", data_collection_permissions: { required: ["none"] } } } },
 };
 
@@ -32,13 +32,29 @@ function zip(files) {
   return Buffer.concat([...body, d, end]);
 }
 
-const code = async (file) => Buffer.from((await esbuild.build({ entryPoints: [here("ext/src", file)], bundle: true, minify: true, format: "iife", target: ["chrome110", "firefox115"], charset: "utf8", write: false, legalComments: "none" })).outputFiles[0].contents);
-const flags = need.resolve("country-flag-icons/package.json").replace("package.json", "1x1");
+// The window shows the screens of the app (app/src), with ext/src/bridge.js in the place of the app's own bridge.
+const web = here("web"), swap = { name: "bridge", setup(b) { b.onResolve({ filter: /\/bridge\.js$/ }, () => ({ path: here("ext/src/bridge.js") })); } };
+const code = async (file) => Buffer.from((await esbuild.build({ entryPoints: [here("ext/src", file)], absWorkingDir: web, bundle: true, minify: true, format: "iife", target: ["chrome110", "firefox115"], charset: "utf8", write: false, legalComments: "none",
+  jsxFactory: "h", jsxFragment: "Fragment", plugins: [swap], alias: { preact: "preact-app", jsqr: "./src/no-scan.js", "qrcode-generator": "./src/no-scan.js" }, define: { __VERSION__: JSON.stringify(version), __SUPPORT__: "null" } })).outputFiles[0].contents);
+// A browser allows a window of 600 pixels at most. So the app is laid out at the size it has on a computer, less the row of
+// buttons that a browser has no use for, and shown a little smaller. Rules for small screens are decided here, for the app's own size.
+const W = 384, H = 662, K = 600 / H, wide = { width: W, height: 724 };
+const settle = (css) => css.replace(/@media\s*([^{]+)\{/g, (all, q) => {
+  if (!/(min|max)-(width|height)/.test(q)) return all;
+  const yes = q.split(",").some((one) => [...one.matchAll(/\(\s*(min|max)-(width|height)\s*:\s*([\d.]+)px\s*\)/g)].every(([, m, side, n]) => (m === "min" ? wide[side] >= +n : wide[side] <= +n)));
+  if (/hover|pointer|orientation|prefers|<|>/.test(q)) throw Error("a rule that has to be looked at: " + q);
+  return yes ? "@media all{" : "@media not all{";
+});
+const style = settle((await esbuild.build({ entryPoints: [here("app/src/app.css")], bundle: true, minify: true, external: ["*.woff2"], target: ["chrome110", "firefox115"], write: false })).outputFiles[0].text) + "@supports (-moz-appearance:none){.page:not(.home){scrollbar-width:none;padding-inline-end:20px}}"; // Firefox cannot draw the app's own scroll bar
+const page = (head, body) => Buffer.from(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="color-scheme" content="light dark"><title>AcclineVPN</title>${head}</head><body>${body}</body></html>`);
+const flags = need.resolve("country-flag-icons/package.json").replace("package.json", "1x1"), fonts = (n) => fs.readFileSync(need.resolve("@fontsource-variable/" + n));
 const shared = [
-  ["bg.js", await code("bg.js")], ["popup.js", await code("popup.js")],
-  ["popup.html", fs.readFileSync(here("ext/src/popup.html"))],
-  ["popup.css", Buffer.from((await esbuild.transform(fs.readFileSync(here("ext/src/popup.css"), "utf8"), { loader: "css", minify: true })).code)],
-  ["vazir.woff2", fs.readFileSync(need.resolve("@fontsource-variable/vazirmatn/files/vazirmatn-arabic-wght-normal.woff2"))],
+  ["bg.js", await code("bg.js")], ["popup.js", await code("popup.jsx")],
+  ["popup.html", page(`<link rel="stylesheet" href="popup.css">`, `<iframe src="app.html" title="AcclineVPN" allow="clipboard-read; clipboard-write"></iframe>`)],
+  ["popup.css", Buffer.from(`html,body{margin:0;width:${Math.round(W * K)}px;height:600px;overflow:hidden}iframe{position:absolute;left:0;top:0;border:0;width:${W}px;height:${H}px;transform:scale(${K.toFixed(5)});transform-origin:0 0}`)],
+  ["app.html", page(`<link rel="stylesheet" href="app.css">`, `<div id="app"></div><script src="popup.js"></script>`)], ["app.css", Buffer.from(style)],
+  ["vazir.woff2", fonts("vazirmatn/files/vazirmatn-arabic-wght-normal.woff2")], ["inter.woff2", fonts("inter/files/inter-latin-opsz-normal.woff2")],
+  ...["countries", "earth", "grain"].map((n) => [`earth/${n}.png`, fs.readFileSync(here(`app/assets/earth/${n}.png`))]),
   ...fs.readdirSync(here("ext/icons")).sort().map((f) => ["icons/" + f, fs.readFileSync(here("ext/icons", f))]),
   ...fs.readdirSync(flags).filter((f) => /^[A-Z]{2}\.svg$/.test(f)).sort().map((f) => ["flags/" + f, fs.readFileSync(path.join(flags, f))]),
 ];
