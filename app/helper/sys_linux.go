@@ -240,3 +240,23 @@ func outside() *net.Dialer {
 	}
 	return d
 }
+
+var upstreams = "/run/systemd/resolve/resolv.conf"
+
+// upstream is the name server this computer used before the VPN: see names.go.
+func upstream(dir, vpn string) string {
+	var old before
+	if b, err := os.ReadFile(filepath.Join(dir, "dns.json")); err == nil && json.Unmarshal(b, &old) == nil && len(old.Text) > 0 {
+		if s := firstOutside(string(old.Text), vpn); s != "" {
+			return s
+		}
+	}
+	for _, f := range []string{upstreams, etc} {
+		if b, err := os.ReadFile(f); err == nil {
+			if s := firstOutside(string(b), vpn); s != "" {
+				return s
+			}
+		}
+	}
+	return public(vpn)
+}

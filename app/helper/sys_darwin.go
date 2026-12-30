@@ -138,3 +138,13 @@ func outside() *net.Dialer {
 
 // adapt fits a configuration to this computer. Nothing to do here.
 func adapt(raw []byte) []byte { return raw }
+
+// upstream is the name server this computer used before the VPN: see names.go. macOS still lists the router's for each
+// network card when the VPN has set another one for the services.
+func upstream(_, vpn string) string {
+	out, _ := run("/usr/sbin/scutil", "--dns")
+	if s := firstOutside(out, vpn); s != "" {
+		return s
+	}
+	return public(vpn)
+}

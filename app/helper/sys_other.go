@@ -28,3 +28,5 @@ func outside() *net.Dialer    { return &net.Dialer{Timeout: 3 * time.Second} }
 
 // adapt fits a configuration to this computer. Nothing to do here.
 func adapt(raw []byte) []byte { return raw }
+
+func upstream(string, string) string { return "" }
