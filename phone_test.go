@@ -293,3 +293,37 @@ func TestConnecting(t *testing.T) {
 		t.Fatal("half a session is not a session yet:", l)
 	}
 }
+
+// A chat app gets the title and the picture of a link, and nothing of the person's access.
+func TestLinkPreview(t *testing.T) {
+	st, _ := openStore(t.TempDir())
+	a, u := newApp(st, t.TempDir()), &User{ID: 3, Name: "secretname", UUID: newUUID(), Token: randHex(16), Enabled: true}
+	st.edit(func(d *Data) error {
+		d.Settings.ServerAddr, d.Settings.ServerName, d.Settings.SetupDone = "192.0.2.1", "Accountor.ac", true
+		d.Users = append(d.Users, u)
+		return nil
+	})
+	get := func(path, ua string) (int, string) {
+		r := httptest.NewRequest("GET", "/s/"+u.Token+path, nil)
+		r.Header.Set("User-Agent", ua)
+		r.Header.Set("Accept", "text/html")
+		w := httptest.NewRecorder()
+		a.serveSub(w, r)
+		return w.Code, w.Body.String()
+	}
+	for _, ua := range []string{"TelegramBot (like TwitterBot)", "Mozilla/5.0 Chrome/140.0"} {
+		_, b := get("", ua)
+		card := strings.HasPrefix(ua, "Tele")
+		if !strings.Contains(b, `<title>Accountor.ac | AcclineVPN</title>`) || !strings.Contains(b, `property="og:image" content="http`) || !strings.Contains(b, "/page/share.png") || !strings.Contains(b, `href="data:image/png;base64,`) || !strings.Contains(b, `name="robots" content="noindex"`) || strings.Contains(b, "ZgotmplZ") {
+			t.Fatal(ua, b[:min(len(b), 4000)])
+		}
+		if strings.Contains(b, "secretname") == card || strings.Contains(b, "<script") == card {
+			t.Fatal("the person's data", ua)
+		}
+	}
+	for _, f := range []string{"/page/app.png", "/page/share.png", "/page/icon.png"} {
+		if c, b := get(f, "x"); c != 200 || !strings.HasPrefix(b, "\x89PNG") {
+			t.Fatal(f, c)
+		}
+	}
+}

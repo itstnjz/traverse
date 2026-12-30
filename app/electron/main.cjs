@@ -207,6 +207,9 @@ app.whenReady().then(async () => {
   open(process.argv.includes("--hidden") || app.getLoginItemSettings().wasOpenedAtLogin); app.on("activate", () => (win ? show() : open()));
   setInterval(() => update.sources().length && update.check().catch(() => {}), 6 * 3600e3);
   tray = new Tray(look.tray()); tray.setToolTip("AcclineVPN"); look.apply(); setTimeout(look.apply, 30000); // an installer may still be writing the shortcuts at first
+  // The dot follows what the app shows. Without its window, or when the connection is gone, what really runs decides.
+  const dot = () => { const c = card.state(), real = !!(core || native.active()), st = win && c ? (c.st === "connecting" ? "wait" : c.st === "on" && real ? "on" : "off") : real ? "on" : "off"; if (st === look.dot()) return; look.state(st); tray.setToolTip("AcclineVPN: " + { on: fa ? "وصل" : "Connected", wait: fa ? "در حال اتصال" : "Connecting", off: fa ? "قطع" : "Not connected" }[st]); };
+  setInterval(dot, 500);
   const app_ = () => (win ? show() : open()), small = () => { if (!win) open(true); card.toggle(tray.getBounds()); };
   if (!app.isPackaged) globalThis.traverseTray = small, (globalThis.traverseLook = look);
   if (process.platform === "darwin") native.warm(); // lets the test open it

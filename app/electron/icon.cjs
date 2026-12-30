@@ -7,10 +7,12 @@ module.exports = ({ app, nativeImage, shell, fs, path, file, win, tray }) => {
   if (!valid(x)) x = null;
   /** An .ico file is a list of pictures; Windows takes PNG inside it. */
   const ico = () => { const l = [16, 24, 32, 48, 64, 256].map((n) => [n, png(n)]), h = Buffer.alloc(6 + 16 * l.length); h.writeUInt16LE(1, 2); h.writeUInt16LE(l.length, 4); let at = h.length; l.forEach(([n, b], i) => { const o = 6 + 16 * i; h[o] = h[o + 1] = n & 255; h.writeUInt16LE(1, o + 4); h.writeUInt16LE(32, o + 6); h.writeUInt32LE(b.length, o + 8); h.writeUInt32LE(at, o + 12); at += b.length; }); return Buffer.concat([h, ...l.map(([, b]) => b)]); };
-  const image = (a, b) => { const i = nativeImage.createEmpty(); i.addRepresentation({ scaleFactor: 1, buffer: png(a) }); i.addRepresentation({ scaleFactor: 2, buffer: png(b) }); return i; };
+  // The tray and the menu bar have the mark alone, with a dot for the state. Every palette is drawn beforehand (scripts/icons.mjs).
+  const marks = require("./marks.json"), bar = { win32: [[16, 1], [20, 1.25], [24, 1.5], [32, 2], [48, 3]], darwin: [[18, 1], [36, 2]] }[process.platform] || [[48, 1]]; let state = "off"; // Linux makes it as large as its bar
   const me = {
     window: () => (x ? nativeImage.createFromBuffer(png(256)) : plain),
-    tray: () => (!x ? nativeImage.createFromPath(plain).resize({ width: 18, height: 18 }) : process.platform === "darwin" ? nativeImage.createFromBuffer(png(36), { scaleFactor: 2 }) : image(16, 32)),
+    tray: () => { const m = (marks[x?.k] || marks.sky)[state], i = nativeImage.createEmpty(); for (const [n, scaleFactor] of bar) i.addRepresentation({ scaleFactor, buffer: Buffer.from(m[n], "base64") }); return i; },
+    state(s) { if (s === state || !marks.sky[s]) return; state = s; tray()?.setImage(me.tray()); }, dot: () => state,
     apply() {
       if (!x) return; tray()?.setImage(me.tray()); if (process.platform === "darwin") return app.dock?.setIcon(nativeImage.createFromBuffer(Buffer.from(x.dock, "base64")));
       win()?.setIcon(me.window()); if (process.platform !== "win32" || !app.isPackaged) return;

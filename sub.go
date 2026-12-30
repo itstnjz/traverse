@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"html/template"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
@@ -472,6 +473,12 @@ func (a *App) serveSub(w http.ResponseWriter, r *http.Request) {
 		reply(w, 200, M{"usage": true})
 		return
 	}
+	if linkPreview.MatchString(r.UserAgent()) && r.URL.Query().Get("f") == "" { // a chat app wants the title and the picture. The person's access is not for it.
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Robots-Tag", "noindex")
+		a.subPage(w, r, u, nil, true)
+		return
+	}
 	s := a.st.Settings()
 	l := []Endpoint{}
 	if u.CanConnect(time.Now().Unix()) {
@@ -496,7 +503,7 @@ func (a *App) serveSub(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if f == "page" {
-		a.subPage(w, r, u, l)
+		a.subPage(w, r, u, l, false)
 		return
 	}
 	for k, v := range a.subHeaders(u) {
@@ -603,7 +610,7 @@ var userCSS string
 //go:embed web/dist/page.js
 var userJS string
 var userTpl = template.Must(template.New("u").Parse(userHTML))
-var pageAsset = regexp.MustCompile(`^(icon\.png|vazir\.woff2|earth\.webp|how[12]-(?:en|fa)\.webp|ext[1-4]\.webp|flags/[A-Z]{2}\.svg)$`)
+var pageAsset = regexp.MustCompile(`^(icon\.png|app\.png|share\.png|vazir\.woff2|earth\.webp|how[12]-(?:en|fa)\.webp|ext[1-4]\.webp|flags/[A-Z]{2}\.svg)$`)
 
 // subAsset serves the fonts and flags of the customer page, from under the customer's own link.
 func subAsset(w http.ResponseWriter, r *http.Request, name string) {
@@ -663,7 +670,11 @@ func (a *App) font(w http.ResponseWriter, r *http.Request) {
 	sendAsset(w, r, "kalameh.ttf", b)
 }
 
-func (a *App) subPage(w http.ResponseWriter, r *http.Request, u *User, l []Endpoint) {
+// linkPreview are the robots that chat apps send for the title and the picture of a link.
+var linkPreview = regexp.MustCompile(`(?i)telegrambot|twitterbot|whatsapp/|facebookexternalhit|discordbot|slackbot|linkedinbot|skypeuripreview`)
+
+// subPage is the customer's page. As a card it has only its head: title, description and picture, and nothing about the person.
+func (a *App) subPage(w http.ResponseWriter, r *http.Request, u *User, l []Endpoint, card bool) {
 	srv := map[int64]*Server{}
 	for _, v := range a.st.Servers() {
 		srv[v.ID] = v
@@ -692,6 +703,22 @@ func (a *App) subPage(w http.ResponseWriter, r *http.Request, u *User, l []Endpo
 		out = z
 	}
 	w.Header().Set("Vary", "Accept-Encoding")
-	userTpl.Execute(out, M{"Server": a.st.Settings().ServerName, "Nonce": nonce, "Base": "/s/" + u.Token, "CSS": template.CSS(userCSS), "JS": template.JS(userJS), "QR": template.JS(qrJS), "Data": M{
-		"server": a.st.Settings().ServerName, "sites": a.st.Settings().Sites == "users", "name": u.Name, "status": u.Status, "used": u.Used, "quota": u.Quota, "expires": u.ExpiresAt, "days": u.StartDays, "sub": a.subURL(u), "items": items, "vpn": a.vpnFiles(u), "iphone": iphone, "apps": a.apps.view()["files"], "ext": a.web != nil && a.web.running() > 0 && len(a.web.places(u)) > 0, "stores": a.extStores(), "login": vpnLogins(a.st.Users())[u.ID], "pass": vpnPass(u)}})
+	name := a.st.Settings().ServerName
+	title, at := name+" | AcclineVPN", a.subURL(u)
+	if strings.Contains(strings.ToLower(name), "acclinevpn") {
+		title = name
+	}
+	if at == "" {
+		at = "https://" + r.Host + "/s/" + u.Token
+	}
+	head := M{"Card": card, "Title": title, "About": "نصب AcclineVPN روی آیفون، اندروید، ویندوز، مک، لینوکس و Chrome، و دیدن حجم و زمان باقی‌ماندهٔ اشتراک.", "Pic": at + "/page/share.png"}
+	if card {
+		head["Server"], head["Nonce"], head["Base"], head["CSS"] = name, nonce, "/s/"+u.Token, ""
+		userTpl.Execute(out, head)
+		return
+	}
+	full := M{"Server": a.st.Settings().ServerName, "Nonce": nonce, "Base": "/s/" + u.Token, "CSS": template.CSS(userCSS), "JS": template.JS(userJS), "QR": template.JS(qrJS), "Data": M{
+		"server": a.st.Settings().ServerName, "sites": a.st.Settings().Sites == "users", "name": u.Name, "status": u.Status, "used": u.Used, "quota": u.Quota, "expires": u.ExpiresAt, "days": u.StartDays, "sub": a.subURL(u), "items": items, "vpn": a.vpnFiles(u), "iphone": iphone, "apps": a.apps.view()["files"], "ext": a.web != nil && a.web.running() > 0 && len(a.web.places(u)) > 0, "stores": a.extStores(), "login": vpnLogins(a.st.Users())[u.ID], "pass": vpnPass(u)}}
+	maps.Copy(full, head)
+	userTpl.Execute(out, full)
 }
