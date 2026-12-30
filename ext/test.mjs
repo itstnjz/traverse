@@ -6,6 +6,7 @@ const ctl = async (p = "/") => (await fetch(CONTROL + p)).json();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(what, f, ms = 30000) { const end = Date.now() + ms; let x, err; do { try { if ((x = await f())) return x; } catch (e) { err = e; } await sleep(250); } while (Date.now() < end); throw Error("timed out: " + what + " " + (err || "")); }
 const ok = (s) => console.log("ok  " + s);
+const same = async (before) => { const n = (await ctl()).bytes - before; assert.ok(n < 50000, "went through the proxy: " + n); }; // a page is 100000 bytes; the last of older connections may still be counted
 
 const B = await driver(path.resolve(import.meta.dirname, "out", which), shots);
 try {
@@ -25,7 +26,7 @@ try {
   let before = (await ctl()).bytes;
   assert.equal(await B.visit(HTTP_SITE + "/"), 100000);
   await sleep(500);
-  assert.equal((await ctl()).bytes, before); ok("off: pages do not go through the proxy");
+  await same(before); ok("off: pages do not go through the proxy");
 
   const connected = () => until("connected", async () => { const c = await state(), e = await text("err"); if (e) throw Error(e); return c === "on"; }, 40000);
   await click("#power"); await connected(); await p.shot("connected");
@@ -65,7 +66,7 @@ try {
   await until("ended", async () => (await state()) === "off" && /paused/.test(await text("err")));
   await p.shot("ended"); ok("ended plan: switched off, with the reason");
   before = (await ctl()).bytes;
-  assert.equal(await B.visit(HTTP_SITE + "/?after"), 100000); assert.equal((await ctl()).bytes, before); ok("and the browser is direct again");
+  assert.equal(await B.visit(HTTP_SITE + "/?after"), 100000); await same(before); ok("and the browser is direct again");
   await ctl("/back");
 
   await B.reopen();
@@ -73,7 +74,7 @@ try {
   await click("#power"); await until("off", async () => (await state()) === "off");
   await sleep(500);
   before = (await ctl()).bytes; await B.visit(HTTP_SITE + "/?off"); await sleep(500);
-  assert.equal((await ctl()).bytes, before); ok("switched off: direct again");
+  await same(before); ok("switched off: direct again");
   await click("#remove"); await click("#remove");
   await until("removed", () => visible("setup")); ok("the link is removed");
   assert.deepEqual(B.errors(), []); ok("no script errors");

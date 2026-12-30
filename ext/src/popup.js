@@ -29,7 +29,7 @@ const TEXT = {
     },
   },
 };
-let v = null, lang = "en", T = TEXT.en, open = false, sure = 0;
+let v = null, lang = "en", T = TEXT.en, open = false, sure = 0, closed = false;
 const send = async (m) => { const x = await api.runtime.sendMessage(m); if (x) { v = x; draw(); } return x; };
 
 const svg = (paths, box, cls) => `<svg class="${cls}" viewBox="${box}" aria-hidden="true">${paths.map((d) => `<path d="${d}"/>`).join("")}</svg>`;
@@ -70,6 +70,7 @@ function draw() {
   document.querySelector(".meter").hidden = !d.quota;
   document.querySelector(".meter i").style.width = Math.min(100, d.quota ? (100 * d.used) / d.quota : 0) + "%";
   $("direct").setAttribute("aria-checked", v.direct);
+  $("private").hidden = !closed; $("private").textContent = T.private[api.proxy.onRequest ? "firefox" : "chrome"];
   $("remove").textContent = sure ? T.sure : T.remove;
 }
 
@@ -83,7 +84,7 @@ $("remove").onclick = () => {
   if (!sure) { sure = setTimeout(() => { sure = 0; draw(); }, 3000); return draw(); }
   clearTimeout(sure); sure = 0; $("link").value = ""; send({ do: "remove" });
 };
-api.extension.isAllowedIncognitoAccess?.().then((ok) => { if (ok) return; $("private").hidden = false; $("private").textContent = TEXT[v?.lang || (/^fa/.test(navigator.language) ? "fa" : "en")].private[api.proxy.onRequest ? "firefox" : "chrome"]; });
+api.extension.isAllowedIncognitoAccess?.().then((ok) => { closed = !ok; draw(); });
 // The background may be busy connecting when the popup is opened: ask until it has settled.
 const watch = async () => { await send({ do: "state" }); if (v?.busy) setTimeout(watch, 500); };
 watch().then(() => send({ do: "refresh" }));

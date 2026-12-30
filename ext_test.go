@@ -1,10 +1,17 @@
 package main
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/base64"
 	"encoding/json"
+	"encoding/pem"
 	"io"
+	"math/big"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -113,6 +120,7 @@ type extWorld struct {
 	a      *App
 	st     *Store
 	cert   tls.Certificate
+	root   []byte
 	site   string
 	l1, l2 net.Listener
 	said   *logged
@@ -124,7 +132,7 @@ func newExtWorld(t *testing.T) *extWorld {
 	if bin == "" {
 		t.Skip("TRAVERSE_REAL is not set")
 	}
-	big := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	page := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		io.Copy(io.Discard, r.Body)
 		w.Header().Set("X-Saw", r.Header.Get("Proxy-Authorization"))
 		if r.URL.Path == "/204" {
@@ -141,18 +149,15 @@ func newExtWorld(t *testing.T) *extWorld {
 		return l
 	}
 	l1, l2 := listen(), listen()
-	go http.Serve(l1, big)
-	cert, err := loadCert(t.TempDir(), "127.0.0.1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	go http.Serve(tls.NewListener(l2, &tls.Config{Certificates: []tls.Certificate{cert}}), big)
+	go http.Serve(l1, page)
+	cert, root := testChain(t)
+	go http.Serve(tls.NewListener(l2, &tls.Config{Certificates: []tls.Certificate{cert}}), page)
 
 	l3, err := net.Listen("tcp", "127.0.0.1:0") // the site that REALITY borrows its look from
 	if err != nil {
 		t.Fatal(err)
 	}
-	go (&http.Server{Handler: big}).Serve(tls.NewListener(l3, &tls.Config{Certificates: []tls.Certificate{cert}, NextProtos: []string{"h2", "http/1.1"}}))
+	go (&http.Server{Handler: page}).Serve(tls.NewListener(l3, &tls.Config{Certificates: []tls.Certificate{cert}, NextProtos: []string{"h2", "http/1.1"}}))
 	_, camo, _ := net.SplitHostPort(l3.Addr().String())
 
 	dir := t.TempDir()
@@ -218,7 +223,7 @@ func newExtWorld(t *testing.T) *extWorld {
 		t.Fatal("the proxy did not start")
 	}
 	t.Cleanup(func() { st.edit(func(d *Data) error { d.Settings.ExtOff = true; return nil }); a.web.keep() })
-	return &extWorld{a, st, cert, site, l1, l2, said, port}
+	return &extWorld{a, st, cert, root, site, l1, l2, said, port}
 }
 
 // With TRAVERSE_REAL and TRAVERSE_SITE: a browser's proxy, out of this server and out of another location.
@@ -329,13 +334,33 @@ func TestRealExtBrowser(t *testing.T) {
 		reply(rw, 200, M{"bytes": total["bytes"], "far": strings.Count(w.said.String(), w.site)})
 	}))
 	defer control.Close()
+	ca := filepath.Join(t.TempDir(), "root.pem")
+	os.WriteFile(ca, w.root, 0o600)
 	u, _ := st.User(3)
 	cmd := exec.Command("node", "ext/test.mjs", which)
 	cmd.Env = append(os.Environ(), "LINK=https://"+panel.Addr().String()+"/s/"+u.Token, "HTTP_SITE=http://"+w.l1.Addr().String(),
-		"HTTPS_SITE=https://"+w.l2.Addr().String(), "CONTROL="+control.URL)
+		"HTTPS_SITE=https://"+w.l2.Addr().String(), "CONTROL="+control.URL, "ROOT="+ca)
 	out, err := cmd.CombinedOutput()
 	t.Log(string(out))
 	if err != nil {
 		t.Fatal(err, "\nHERE\n", strings.Join(a.xr.log.all(), "\n"), "\nFAR\n", w.said.String())
 	}
+}
+
+// testChain is a certificate for 127.0.0.1 signed by a root of its own: browsers do not accept a root as a site's certificate.
+func testChain(t *testing.T) (tls.Certificate, []byte) {
+	now := time.Now()
+	key := func() *ecdsa.PrivateKey { k, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader); return k }
+	rk, lk := key(), key()
+	root := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "Test root"}, NotBefore: now.Add(-time.Hour), NotAfter: now.Add(48 * time.Hour), IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign}
+	rd, err := x509.CreateCertificate(rand.Reader, root, root, &rk.PublicKey, rk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaf := &x509.Certificate{SerialNumber: big.NewInt(2), Subject: pkix.Name{CommonName: "127.0.0.1"}, NotBefore: now.Add(-time.Hour), NotAfter: now.Add(48 * time.Hour), IPAddresses: []net.IP{net.ParseIP("127.0.0.1"), net.ParseIP(os.Getenv("TRAVERSE_SITE"))}, DNSNames: []string{"localhost"}, KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
+	ld, err := x509.CreateCertificate(rand.Reader, leaf, root, &lk.PublicKey, rk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tls.Certificate{Certificate: [][]byte{ld, rd}, PrivateKey: lk}, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: rd})
 }
