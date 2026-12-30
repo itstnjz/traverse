@@ -2,10 +2,12 @@ name: Linux debug
 on: { push: { branches: [linux-debug] } }
 permissions: { contents: read }
 env: { XRAY: v26.10.31, ELECTRON_SKIP_BINARY_DOWNLOAD: 1 }
+defaults: { run: { shell: bash } }
 jobs:
   computer:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    strategy: { fail-fast: false, matrix: { include: [{ os: ubuntu-24.04, x: linux-64, go: linux, arch: amd64 }, { os: windows-latest, x: windows-64, go: windows, arch: amd64 }, { os: macos-latest, x: macos-arm64-v8a, go: darwin, arch: arm64 }] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 14
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -13,9 +15,5 @@ jobs:
       - uses: actions/setup-go@v5
         with: { go-version: "1.24", cache: false }
       - run: |
-          sed -i 's/> 6000/> 6000000/; s/len(t.b)-4000:/len(t.b)-4000000:/' app/helper/main.go
-          cd app; bash scripts/xray.sh linux-64 bin/t; bash scripts/helper.sh linux amd64 bin/t
-          V=v1.19.36; mkdir -p m; curl -fsSL https://github.com/MetaCubeX/mihomo/releases/download/$V/mihomo-linux-amd64-compatible-$V.gz | gunzip > m/m; chmod +x m/m
-          openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -subj /CN=a.com -days 9 -keyout m/key -out m/crt 2>/dev/null
-          resolvectl status | head -30; ip route; ip -6 route | head; cat /etc/resolv.conf
-          MIHOMO=m/m TRAVERSE_SUDO=1 DEBUG_WHOLE=1 node test/whole.mjs bin/t
+          cd app; bash scripts/xray.sh ${{ matrix.x }} bin/t; bash scripts/helper.sh ${{ matrix.go }} ${{ matrix.arch }} bin/t
+          DEBUG_WHOLE=1 TRAVERSE_SUDO=1 node test/whole.mjs bin/t
