@@ -431,6 +431,16 @@ func (a *App) serveSub(w http.ResponseWriter, r *http.Request) {
 		w.Write(b)
 		return
 	}
+	if file == "acclinevpn.xpi" { // the one that Mozilla signed. Firefox installs it as soon as the link is pressed.
+		b, err := distFS.ReadFile(signedExt)
+		if err != nil {
+			notFound(w)
+			return
+		}
+		w.Header().Set("Content-Type", "application/x-xpinstall")
+		w.Write(b)
+		return
+	}
 	if file == "ext.json" {
 		a.serveExt(w, u)
 		return
@@ -683,5 +693,5 @@ func (a *App) subPage(w http.ResponseWriter, r *http.Request, u *User, l []Endpo
 	}
 	w.Header().Set("Vary", "Accept-Encoding")
 	userTpl.Execute(out, M{"Server": a.st.Settings().ServerName, "Nonce": nonce, "Base": "/s/" + u.Token, "CSS": template.CSS(userCSS), "JS": template.JS(userJS), "QR": template.JS(qrJS), "Data": M{
-		"server": a.st.Settings().ServerName, "sites": a.st.Settings().Sites == "users", "name": u.Name, "status": u.Status, "used": u.Used, "quota": u.Quota, "expires": u.ExpiresAt, "days": u.StartDays, "sub": a.subURL(u), "items": items, "vpn": a.vpnFiles(u), "iphone": iphone, "apps": a.apps.view()["files"], "ext": a.web != nil && a.web.running() > 0 && len(a.web.places(u)) > 0, "login": vpnLogins(a.st.Users())[u.ID], "pass": vpnPass(u)}})
+		"server": a.st.Settings().ServerName, "sites": a.st.Settings().Sites == "users", "name": u.Name, "status": u.Status, "used": u.Used, "quota": u.Quota, "expires": u.ExpiresAt, "days": u.StartDays, "sub": a.subURL(u), "items": items, "vpn": a.vpnFiles(u), "iphone": iphone, "apps": a.apps.view()["files"], "ext": a.web != nil && a.web.running() > 0 && len(a.web.places(u)) > 0, "stores": a.extStores(), "login": vpnLogins(a.st.Users())[u.ID], "pass": vpnPass(u)}})
 }

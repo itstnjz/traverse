@@ -30,7 +30,7 @@ var distFS embed.FS
 //go:embed web/dist/qr.js
 var qrJS string
 
-var version = "2.32.1"
+var version = "2.32.2"
 
 type handler func(r *http.Request) (any, error)
 
@@ -1408,9 +1408,14 @@ func (a *App) changeSettings(f func(n *Settings) error) (any, error) {
 	n.EdgePort, n.PanelPort, n.SetupDone = old.EdgePort, old.PanelPort, old.SetupDone
 	n.ServerName = strings.TrimSpace(n.ServerName)
 	n.SubHost = strings.ToLower(strings.TrimSpace(n.SubHost))
+	n.ExtChrome, n.ExtFirefox = strings.TrimSpace(n.ExtChrome), strings.TrimSpace(n.ExtFirefox)
 	switch {
 	case n.SubHost != "" && !validAddr(n.SubHost):
 		return nil, bad("the link address must be a host name such as sub.example.com")
+	case n.ExtChrome != "" && !chromeStore.MatchString(n.ExtChrome):
+		return nil, bad("that is not the address of a page in the Chrome Web Store")
+	case n.ExtFirefox != "" && !firefoxStore.MatchString(n.ExtFirefox):
+		return nil, bad("that is not the address of a page in Firefox Add-ons")
 	case n.ServerName == "" || len(n.ServerName) > 60:
 		return nil, bad("give your service a name")
 	case !validAddr(n.ServerAddr):

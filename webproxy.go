@@ -9,6 +9,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"io"
+	"io/fs"
 	"log"
 	"net"
 	"net/http"
@@ -435,4 +436,23 @@ func (a *App) serveExt(rw http.ResponseWriter, u *User) {
 		out["servers"] = l
 	}
 	reply(rw, 200, out)
+}
+
+const signedExt = "web/dist/ext/acclinevpn.xpi"
+
+var chromeStore, firefoxStore = regexp.MustCompile(`^https://(chromewebstore\.google\.com|chrome\.google\.com/webstore|microsoftedge\.microsoft\.com/addons)/[\w./%?=&-]+$`), regexp.MustCompile(`^https://addons\.mozilla\.org/(?:[\w-]+/)?(?:firefox|android)/addon/([\w%.@-]+)/?(?:\?.*)?$`)
+
+// extStores tells the customer's page where browsers install the extension from by themselves. A browser takes it from
+// nowhere else: Chrome only from its store, Firefox only when Mozilla has signed it.
+func (a *App) extStores() M {
+	s, m := a.st.Settings(), M{}
+	if chromeStore.MatchString(s.ExtChrome) {
+		m["chrome"] = s.ExtChrome
+	}
+	if x := firefoxStore.FindStringSubmatch(s.ExtFirefox); x != nil {
+		m["firefox"] = "https://addons.mozilla.org/firefox/downloads/latest/" + x[1] + "/latest.xpi" // asks to install it, without the page in between
+	} else if _, err := fs.Stat(distFS, signedExt); err == nil {
+		m["firefox"] = "acclinevpn.xpi" // next to this page
+	}
+	return m
 }

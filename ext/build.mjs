@@ -65,3 +65,5 @@ for (const [name, m] of Object.entries(manifest)) {
   fs.writeFileSync(here(`web/dist/ext/acclinevpn-${name}.zip`), zip(files));
   console.log("extension", name, version, fs.statSync(here(`web/dist/ext/acclinevpn-${name}.zip`)).size);
 }
+// Firefox installs only what Mozilla has signed. The signed file of ext/signed goes to the panel as it is.
+const signed = here("ext/signed/acclinevpn.xpi"); if (fs.existsSync(signed)) fs.copyFileSync(signed, here("web/dist/ext/acclinevpn.xpi"));

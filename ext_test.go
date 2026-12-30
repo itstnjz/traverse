@@ -314,7 +314,10 @@ func TestRealExtBrowser(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	st.edit(func(d *Data) error { d.Settings.PanelPort, d.Settings.FixedLink = panel.Addr().(*net.TCPAddr).Port, true; return nil })
+	st.edit(func(d *Data) error {
+		d.Settings.PanelPort, d.Settings.FixedLink = panel.Addr().(*net.TCPAddr).Port, true
+		return nil
+	})
 	go http.Serve(tls.NewListener(panel, &tls.Config{Certificates: []tls.Certificate{w.cert}}), http.HandlerFunc(a.serveSub))
 	// what the test in the browser cannot see or do by itself
 	total := map[string]int64{}
@@ -363,4 +366,34 @@ func testChain(t *testing.T) (tls.Certificate, []byte) {
 		t.Fatal(err)
 	}
 	return tls.Certificate{Certificate: [][]byte{ld, rd}, PrivateKey: lk}, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: rd})
+}
+
+// The customer's page is told of a store only by an address that really is one.
+func TestExtStores(t *testing.T) {
+	st, _ := openStore(t.TempDir())
+	bin := t.TempDir()
+	fake, _ := os.ReadFile("testdata/xray")
+	os.WriteFile(filepath.Join(bin, "xray"), fake, 0o755)
+	a := newApp(st, bin)
+	set := func(c, f string) error {
+		_, err := a.changeSettings(func(n *Settings) error { n.ServerAddr, n.ExtChrome, n.ExtFirefox = "192.0.2.1", c, f; return nil })
+		return err
+	}
+	if m := a.extStores(); m["chrome"] != nil {
+		t.Fatal(m)
+	}
+	if err := set("https://chromewebstore.google.com/detail/acclinevpn/abcdefghijklmnopabcdefghijklmnop?hl=en", "https://addons.mozilla.org/en-US/firefox/addon/acclinevpn/"); err != nil {
+		t.Fatal(err)
+	}
+	if m := a.extStores(); m["chrome"] != "https://chromewebstore.google.com/detail/acclinevpn/abcdefghijklmnopabcdefghijklmnop?hl=en" || m["firefox"] != "https://addons.mozilla.org/firefox/downloads/latest/acclinevpn/latest.xpi" {
+		t.Fatal(m)
+	}
+	for _, x := range [][2]string{{"javascript:alert(1)", ""}, {"https://evil.example/detail/x", ""}, {"", "https://addons.mozilla.org.evil.example/firefox/addon/x/"}, {"", "http://addons.mozilla.org/firefox/addon/x/"}} {
+		if set(x[0], x[1]) == nil {
+			t.Error("accepted", x)
+		}
+	}
+	if err := set("", ""); err != nil {
+		t.Fatal(err)
+	}
 }

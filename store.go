@@ -246,7 +246,9 @@ type Settings struct {
 	NoSupport      bool            `json:"noSupport"`
 	Sites          string          `json:"sites"` // which sites take the traffic: "" for everyone together, users, off
 	ExtOff         bool            `json:"extOff"`
-	ExtPort        int             `json:"extPort"` // of the browser extensions' proxy, chosen by itself
+	ExtChrome      string          `json:"extChrome"`  // the extension's page in the Chrome Web Store
+	ExtFirefox     string          `json:"extFirefox"` // and in Mozilla's, from where the browser installs it at once
+	ExtPort        int             `json:"extPort"`    // of the browser extensions' proxy, chosen by itself
 }
 
 func defaultSettings() Settings {
