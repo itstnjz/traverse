@@ -16,7 +16,7 @@ const get = (url) => new Promise((ok) => { const r = https.get(url, { agent: fal
 const helper = require("../electron/helper.cjs")(W, bin), race = require("../electron/race.cjs"), IP = "https://1.1.1.1/cdn-cgi/trace", SITE = "https://speed.cloudflare.com/cdn-cgi/trace";
 const conf0 = (o = {}) => buildConfig(ports.map((p) => parseLink(`vless://${id}@127.0.0.1:${p}?encryption=none&security=none&type=tcp#US`)), { platform: process.platform, whole: true, lanes: true, appsMode: "skip", apps: ["traverseserver", "curl"], bypass: true, ports: [23455, 23456], race: { port: 23457, pass: "secret" }, ...o });
 const conf = (o = {}) => { const c = conf0(o); if (process.env.DEBUG_WHOLE) c.log = { loglevel: "debug", access: "none" }; return c; };
-const alive = async () => { for (let i = 0; i < 60; i++) { try { const v = await (await fetch("http://127.0.0.1:23456/debug/vars", { signal: AbortSignal.timeout(1500) })).json(); if (Object.values(v.observatory || {}).filter((o) => o.alive).length === 3) return; } catch {} await wait(250); } throw new Error("no route came alive"); };
+const alive = async () => { for (let i = 0; i < 150; i++) { try { const v = await (await fetch("http://127.0.0.1:23456/debug/vars", { signal: AbortSignal.timeout(1500) })).json(); if (Object.values(v.observatory || {}).filter((o) => o.alive).length === 3) return; } catch {} await wait(250); } throw new Error("no route came alive"); };
 const xrayOff = () => win ? execFileSync("powershell", ["-NoProfile", "-Command", "Get-Process xray | Stop-Process -Force"]) : execFileSync("sudo", ["-n", "pkill", "-x", "xray"]);
 let code = 1;
 try {
@@ -32,6 +32,11 @@ try {
   r = await get(IP); assert.match(r, /^failed/, "kill switch must block: " + r); r = await get(SITE); assert.match(r, /^failed/); console.log("ok   kill switch: nothing gets out after the VPN dies (" + r.slice(0, 60) + ")");
   const p = await helper.call("ping", [{ host: "1.1.1.1", port: 443 }, { host: "1.1.1.1", port: 81 + 9000, quick: true }]); assert.ok(p[0] > 0 && p[1] === -1, "search for open doors still works " + p); console.log("ok   while blocked, Traverse itself can still look for a server:", p[0], "ms");
   await helper.call("start", { config: conf(), kill: true, dns: "1.1.1.1" }); await alive(); await wait(1000); assert.match(await get(IP), /ip=/); console.log("ok   reconnected, internet is back through the VPN");
+  { // A server known by its name, as behind a CDN: the name has to be found while the VPN already takes every lookup.
+    const flush = () => { try { if (win) execFileSync("ipconfig", ["/flushdns"]); else if (process.platform === "linux") execFileSync("sudo", ["-n", "resolvectl", "flush-caches"]); else execFileSync("sudo", ["-n", "killall", "-HUP", "mDNSResponder"]); } catch {} };
+    await helper.call("start", { config: buildConfig([parseLink(`vless://${id}@localtest.me:18080?encryption=none&security=none&type=tcp#US`)], { platform: process.platform, whole: true, appsMode: "skip", apps: ["traverseserver", "curl"], bypass: true, ports: [23455, 23456] }), kill: true, dns: "1.1.1.1" });
+    for (const pause of [2000, 40000]) { await wait(pause); flush(); n = seen(); for (let k = 0; k < 12 && !/ip=/.test((r = await get(SITE))); k++) await wait(1000); assert.match(r, /ip=/, "server by name after " + pause + " ms: " + r); assert.ok(seen() > n, "through it"); console.log("ok   a server known by its name works", pause > 9000 ? "still, a while later" : ""); }
+  }
   for (const [i, name] of ["hidden WireGuard", "WireGuard"].entries()) {
     const w = parseLink(`wireguard://${encodeURIComponent(K.c)}@127.0.0.1:18090?publickey=${encodeURIComponent(K.S)}&address=10.80.0.8%2F32&mtu=1280&hidden=18091&mask=hush#US`);
     await helper.call("start", { config: buildConfig([w.doors[i]], { platform: process.platform, whole: true, appsMode: "skip", apps: ["traverseserver", "curl"], bypass: true, ports: [23455, 23456] }), kill: true, dns: "1.1.1.1" });
