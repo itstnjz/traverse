@@ -7,12 +7,14 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -88,8 +90,36 @@ func (r *recorder) Header() http.Header         { return r.h }
 func (r *recorder) Write(b []byte) (int, error) { return len(b), nil }
 func (r *recorder) WriteHeader(c int)           { r.code = c }
 
-// With TRAVERSE_REAL and TRAVERSE_SITE: a browser's proxy, out of this server and out of another location.
-func TestRealExt(t *testing.T) {
+// logged is a log that can be read while it is being written.
+type logged struct {
+	mu sync.Mutex
+	b  strings.Builder
+}
+
+func (l *logged) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *logged) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
+}
+
+// extWorld is a panel with real Xray here and in one other location, two sites to visit and a running browser proxy.
+type extWorld struct {
+	a      *App
+	st     *Store
+	cert   tls.Certificate
+	site   string
+	l1, l2 net.Listener
+	said   *logged
+	port   int
+}
+
+func newExtWorld(t *testing.T) *extWorld {
 	bin, site := os.Getenv("TRAVERSE_REAL"), os.Getenv("TRAVERSE_SITE")
 	if bin == "" {
 		t.Skip("TRAVERSE_REAL is not set")
@@ -97,6 +127,10 @@ func TestRealExt(t *testing.T) {
 	big := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		io.Copy(io.Discard, r.Body)
 		w.Header().Set("X-Saw", r.Header.Get("Proxy-Authorization"))
+		if r.URL.Path == "/204" {
+			w.WriteHeader(204)
+			return
+		}
 		w.Write([]byte(strings.Repeat("x", 100000)))
 	})
 	listen := func() net.Listener {
@@ -124,7 +158,7 @@ func TestRealExt(t *testing.T) {
 	dir := t.TempDir()
 	st, _ := openStore(dir)
 	a := newApp(st, bin)
-	defer a.xr.Stop()
+	t.Cleanup(a.xr.Stop)
 	a.fixed.use(&cert)
 	a.web = newWebProxy(a, &cert)
 	st.edit(func(d *Data) error {
@@ -137,7 +171,11 @@ func TestRealExt(t *testing.T) {
 	if r, err := a.addKinds(0, []string{"reality"}); err != nil {
 		t.Fatal(r, err)
 	}
-	st.edit(func(d *Data) error { d.Inbounds[0].Server, d.Inbounds[0].Target = 7, "localhost:"+camo; return nil }) // it becomes the way into the other location
+	// it becomes the way into the other location, on a port of its own: both servers are this computer
+	st.edit(func(d *Data) error {
+		d.Inbounds[0].Server, d.Inbounds[0].Target, d.Inbounds[0].Port = 7, "localhost:"+camo, pickPort(false)
+		return nil
+	})
 	if r, err := a.addKinds(0, []string{"vmess-tcp"}); err != nil {
 		t.Fatal(r, err)
 	}
@@ -163,13 +201,13 @@ func TestRealExt(t *testing.T) {
 	b, _ := json.Marshal(far)
 	conf := filepath.Join(dir, "far.json")
 	os.WriteFile(conf, b, 0o600)
-	var said strings.Builder
+	said := &logged{}
 	x := exec.Command(filepath.Join(bin, "xray"), "run", "-c", conf)
-	x.Stdout, x.Env = &said, append(os.Environ(), "XRAY_LOCATION_ASSET="+bin)
+	x.Stdout, x.Env = said, append(os.Environ(), "XRAY_LOCATION_ASSET="+bin)
 	if err := x.Start(); err != nil {
 		t.Fatal(err)
 	}
-	defer func() { x.Process.Kill(); x.Wait() }()
+	t.Cleanup(func() { x.Process.Kill(); x.Wait() })
 	if err := a.Sync(); err != nil {
 		t.Fatal(err, a.xr.log.all())
 	}
@@ -179,7 +217,14 @@ func TestRealExt(t *testing.T) {
 	if port == 0 {
 		t.Fatal("the proxy did not start")
 	}
-	defer func() { st.edit(func(d *Data) error { d.Settings.ExtOff = true; return nil }); a.web.keep() }()
+	t.Cleanup(func() { st.edit(func(d *Data) error { d.Settings.ExtOff = true; return nil }); a.web.keep() })
+	return &extWorld{a, st, cert, site, l1, l2, said, port}
+}
+
+// With TRAVERSE_REAL and TRAVERSE_SITE: a browser's proxy, out of this server and out of another location.
+func TestRealExt(t *testing.T) {
+	w := newExtWorld(t)
+	a, st, site, l1, l2, said, port := w.a, w.st, w.site, w.l1, w.l2, w.said, w.port
 	started := func() int64 { _, s := a.xr.Running(); return s.UnixNano() }
 	first := started()
 	u, _ := st.User(3)
@@ -251,3 +296,46 @@ func TestRealExt(t *testing.T) {
 }
 
 func basicOf(u, p string) string { return base64.StdEncoding.EncodeToString([]byte(u + ":" + p)) }
+
+// With TRAVERSE_BROWSER too: the built extensions in real browsers (ext/test.mjs says which).
+func TestRealExtBrowser(t *testing.T) {
+	which := os.Getenv("TRAVERSE_BROWSER")
+	if which == "" {
+		t.Skip("TRAVERSE_BROWSER is not set")
+	}
+	w := newExtWorld(t)
+	a, st := w.a, w.st
+	panel, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.edit(func(d *Data) error { d.Settings.PanelPort = panel.Addr().(*net.TCPAddr).Port; return nil })
+	go http.Serve(tls.NewListener(panel, &tls.Config{Certificates: []tls.Certificate{w.cert}}), http.HandlerFunc(a.serveSub))
+	// what the test in the browser cannot see or do by itself
+	total := map[string]int64{}
+	control := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/end", "/back":
+			st.edit(func(d *Data) error { d.Users[0].Enabled = r.URL.Path == "/back"; return nil })
+			a.web.keep()
+		case "/stop", "/start":
+			st.edit(func(d *Data) error { d.Settings.ExtOff = r.URL.Path == "/stop"; return nil })
+			a.web.keep()
+		}
+		us, _ := a.web.take()
+		if c := us["u3-ext"]; c != nil {
+			total["bytes"] += c.Up + c.Down
+		}
+		reply(rw, 200, M{"bytes": total["bytes"], "far": strings.Count(w.said.String(), w.site)})
+	}))
+	defer control.Close()
+	u, _ := st.User(3)
+	cmd := exec.Command("node", "ext/test.mjs", which)
+	cmd.Env = append(os.Environ(), "LINK=https://"+panel.Addr().String()+"/s/"+u.Token, "HTTP_SITE=http://"+w.l1.Addr().String(),
+		"HTTPS_SITE=https://"+w.l2.Addr().String(), "CONTROL="+control.URL)
+	out, err := cmd.CombinedOutput()
+	t.Log(string(out))
+	if err != nil {
+		t.Fatal(err, "\nHERE\n", strings.Join(a.xr.log.all(), "\n"), "\nFAR\n", w.said.String())
+	}
+}

@@ -28,6 +28,8 @@ import (
 
 const extBase = 30300 // the local doors: this one leads out of this server, the next ones to the other locations
 
+const switchHost = "switch.acclinevpn.invalid" // never resolved: the proxy answers it itself
+
 var extUser = regexp.MustCompile(`^u([0-9]{1,18})-ext(?:\.([0-9]{1,18}))?$`)
 
 type extCount struct{ up, down atomic.Int64 }
@@ -318,6 +320,18 @@ func (w *webProxy) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	u, door, status := w.who(r)
+	// An extension that changes location asks here with the new name. A browser keeps sending the old one until it is
+	// refused, so it is refused, and it asks the extension again.
+	if status == 0 && r.URL.Hostname() == switchHost {
+		kind := r.Header.Get("Proxy-Authorization")
+		raw, _ := base64.StdEncoding.DecodeString(kind[strings.IndexByte(kind, ' ')+1:])
+		if name, _, _ := strings.Cut(string(raw), ":"); r.URL.Path != "/"+name {
+			status = http.StatusProxyAuthRequired
+		} else {
+			rw.WriteHeader(http.StatusNoContent)
+			return
+		}
+	}
 	if status != 0 {
 		if status == http.StatusProxyAuthRequired {
 			rw.Header().Set("Proxy-Authenticate", `Basic realm="AcclineVPN"`)
@@ -405,6 +419,7 @@ func (a *App) serveExt(rw http.ResponseWriter, u *User) {
 	rw.Header().Set("Access-Control-Allow-Origin", "*")
 	out := M{"v": 1, "brand": s.ServerName, "name": u.Name, "status": u.Status, "used": u.Used, "quota": u.Quota, "expires": u.ExpiresAt, "days": u.StartDays, "ready": false}
 	if a.web != nil && a.web.running() > 0 {
+		out["link"] = a.fixedURL(u) // where to ask next time: it stays when the tunnel's address changes
 		out["ready"], out["host"], out["port"] = true, strings.Trim(normHost(s.fixedHost()), "[]"), a.web.running()
 		l := []M{}
 		if u.CanConnect(time.Now().Unix()) {

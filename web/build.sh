@@ -22,3 +22,4 @@ npx esbuild ../app/src/clip.jsx --bundle --minify --target=es2020,safari15 --jsx
 [ -n "$NO_OBFUSCATE" ] || node ../app/scripts/obf.mjs dist/home/app.js 2>/dev/null && echo "home app obfuscated" || echo "home app shipped minified (obfuscator unavailable)"
 npx esbuild ../app/src/app.css --bundle --minify --target=safari15 "--external:*.woff2" --outfile=dist/home/app.css
 printf '%s' '@font-face{font-family:Kalameh;src:url(./kalameh-400.ttf) format("truetype");font-weight:400;font-display:swap;unicode-range:U+0600-06FF,U+0750-077F,U+200C-200E,U+2010-2011,U+FB50-FDFF,U+FE80-FEFC}' >> dist/home/app.css # sent by the panel, see font() in sub.go
+node ../ext/build.mjs # the Chrome and Firefox extensions

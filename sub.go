@@ -420,6 +420,17 @@ func (a *App) serveSub(w http.ResponseWriter, r *http.Request) {
 	if a.serveHome(w, r, u, file) {
 		return
 	}
+	if file == "acclinevpn-chrome.zip" || file == "acclinevpn-firefox.zip" {
+		b, err := distFS.ReadFile("web/dist/ext/" + file)
+		if err != nil {
+			notFound(w)
+			return
+		}
+		w.Header().Set("Content-Type", "application/zip")
+		w.Header().Set("Content-Disposition", `attachment; filename="`+file+`"`)
+		w.Write(b)
+		return
+	}
 	if file == "ext.json" {
 		a.serveExt(w, u)
 		return
