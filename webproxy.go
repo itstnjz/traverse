@@ -440,7 +440,7 @@ func (a *App) serveExt(rw http.ResponseWriter, u *User) {
 
 const signedExt = "web/dist/ext/acclinevpn.xpi"
 
-var edgeStore, chromeStore, firefoxStore = regexp.MustCompile(`^https://microsoftedge\.microsoft\.com/addons/[\w./%?=&-]+$`), regexp.MustCompile(`^https://(chromewebstore\.google\.com|chrome\.google\.com/webstore)/[\w./%?=&-]+$`), regexp.MustCompile(`^https://addons\.mozilla\.org/(?:[\w-]+/)?(?:firefox|android)/addon/([\w%.@-]+)/?(?:\?.*)?$`)
+var chromeStore, firefoxStore = regexp.MustCompile(`^https://(chromewebstore\.google\.com|chrome\.google\.com/webstore)/[\w./%?=&-]+$`), regexp.MustCompile(`^https://addons\.mozilla\.org/(?:[\w-]+/)?(?:firefox|android)/addon/([\w%.@-]+)/?(?:\?.*)?$`)
 
 // extStores tells the customer's page where browsers install the extension from by themselves. A browser takes it from
 // nowhere else: Chrome only from its store, Firefox only when Mozilla has signed it.
@@ -448,9 +448,6 @@ func (a *App) extStores() M {
 	s, m := a.st.Settings(), M{}
 	if chromeStore.MatchString(s.ExtChrome) {
 		m["chrome"] = s.ExtChrome
-	}
-	if edgeStore.MatchString(s.ExtEdge) {
-		m["edge"] = s.ExtEdge
 	}
 	if x := firefoxStore.FindStringSubmatch(s.ExtFirefox); x != nil {
 		m["firefox"] = "https://addons.mozilla.org/firefox/downloads/latest/" + x[1] + "/latest.xpi" // asks to install it, without the page in between

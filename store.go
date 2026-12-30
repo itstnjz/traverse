@@ -247,7 +247,6 @@ type Settings struct {
 	Sites          string          `json:"sites"` // which sites take the traffic: "" for everyone together, users, off
 	ExtOff         bool            `json:"extOff"`
 	ExtChrome      string          `json:"extChrome"`  // the extension's page in the Chrome Web Store
-	ExtEdge        string          `json:"extEdge"`    // in Microsoft's
 	ExtFirefox     string          `json:"extFirefox"` // and in Mozilla's, from where the browser installs it at once
 	ExtPort        int             `json:"extPort"`    // of the browser extensions' proxy, chosen by itself
 }
