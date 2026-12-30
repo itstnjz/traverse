@@ -73,6 +73,7 @@ func TestBestConnections(t *testing.T) {
 }
 
 func TestKeepsLastWorkingConfig(t *testing.T) {
+	t.Setenv("TRAVERSE_APART", "off") // systemd would hide this folder from the stand-in
 	td, _ := filepath.Abs("testdata")
 	t.Setenv("FAKE_DIR", t.TempDir())
 	dir := t.TempDir()

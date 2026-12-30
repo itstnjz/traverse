@@ -370,6 +370,7 @@ func testChain(t *testing.T) (tls.Certificate, []byte) {
 
 // The customer's page is told of a store only by an address that really is one.
 func TestExtStores(t *testing.T) {
+	t.Setenv("TRAVERSE_APART", "off")
 	st, _ := openStore(t.TempDir())
 	bin := t.TempDir()
 	fake, _ := os.ReadFile("testdata/xray")
