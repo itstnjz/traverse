@@ -116,10 +116,21 @@ func relayID(exit *Inbound, bridge int64) string {
 	return fmt.Sprintf("%x-%x-%x-%x-%x", b[:4], b[4:6], b[6:8], b[8:10], b[10:])
 }
 
+// bridgesInto lists the bridges whose exit is a location. Only they stop it from being removed or turned into a bridge: an
+// entry server also forwards to it, for the phones' and the browsers' location choice, and simply stops offering it.
+func (a *App) bridgesInto(server int64) (l []int64) {
+	for _, v := range a.st.Servers() {
+		if v.Enabled && v.ID != server && v.Bridge && v.Exit == server {
+			l = append(l, v.ID)
+		}
+	}
+	return
+}
+
 // relaysInto lists the bridges and entry servers that forward to a location.
 func (a *App) relaysInto(server int64) (l []int64) {
 	for _, v := range a.st.Servers() {
-		if v.Enabled && v.ID != server && (v.Bridge && v.Exit == server || !v.Bridge && a.hasIKE(v.ID)) {
+		if v.Enabled && v.ID != server && (v.Bridge && v.Exit == server || !v.Bridge && (a.hasIKE(v.ID) || v.ID == 0 && a.st.Settings().extOn())) {
 			l = append(l, v.ID)
 		}
 	}

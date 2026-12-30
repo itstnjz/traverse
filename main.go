@@ -167,6 +167,7 @@ func serve(dir, bin string) error {
 	}
 	sum := sha256.Sum256(cert.Certificate[0])
 	a.pin = hex.EncodeToString(sum[:])
+	a.web = newWebProxy(a, &cert)
 	pub, err := net.Listen("tcp", fmt.Sprintf(":%d", s.PanelPort))
 	if err != nil {
 		return err
@@ -210,6 +211,7 @@ func serve(dir, bin string) error {
 		}()
 	}
 	a.restartRemotes()
+	a.web.keep()
 	go a.loop(ctx)
 	go every(ctx, 30*time.Minute, func() { a.apps.check(ctx) })
 	go every(ctx, 10*time.Minute, func() { a.keepFixed(ctx, false) })

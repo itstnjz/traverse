@@ -329,7 +329,7 @@ type vpnPhone struct {
 
 // addExits gives an entry server one way to every other location, and returns them. They are always there, so that choosing a
 // location never restarts anything.
-func (a *App) addExits(c M, from int64) (l []vpnExit) {
+func (a *App) addExits(c M, from int64, phones bool) (l []vpnExit) {
 	outs, inb := c["outbounds"].([]any), c["inbounds"].([]M)
 	rules, r := c["routing"].(M)["rules"].([]any), []any{}
 	bal := []M{}
@@ -369,9 +369,12 @@ func (a *App) addExits(c M, from int64) (l []vpnExit) {
 			if w.port == 0 {
 				continue
 			}
+			bal = append(bal, M{"tag": w.tag, "selector": []string{tag + "-"}, "strategy": M{"type": w.by}, "fallbackTag": first})
+			if !phones {
+				continue
+			}
 			inb = append(inb, M{"tag": w.tag, "listen": "127.0.0.1", "port": w.port, "protocol": "dokodemo-door", "settings": M{"network": "tcp,udp", "followRedirect": true}, "streamSettings": M{"sockopt": M{"tproxy": "tproxy"}}})
 			r = append(r, M{"type": "field", "inboundTag": []string{w.tag}, "balancerTag": w.tag})
-			bal = append(bal, M{"tag": w.tag, "selector": []string{tag + "-"}, "strategy": M{"type": w.by}, "fallbackTag": first})
 		}
 	}
 	if len(l) == 0 {

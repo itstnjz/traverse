@@ -420,6 +420,10 @@ func (a *App) serveSub(w http.ResponseWriter, r *http.Request) {
 	if a.serveHome(w, r, u, file) {
 		return
 	}
+	if file == "ext.json" {
+		a.serveExt(w, u)
+		return
+	}
 	if file != "" { // IKEv2 and OpenVPN profiles
 		name, ct, b, ok := a.vpnFile(u, file)
 		if !ok {

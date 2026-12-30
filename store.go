@@ -245,6 +245,8 @@ type Settings struct {
 	SupportID      string          `json:"supportId,omitempty"` // signs in people whose link does not open, see support.go
 	NoSupport      bool            `json:"noSupport"`
 	Sites          string          `json:"sites"` // which sites take the traffic: "" for everyone together, users, off
+	ExtOff         bool            `json:"extOff"`
+	ExtPort        int             `json:"extPort"` // of the browser extensions' proxy, chosen by itself
 }
 
 func defaultSettings() Settings {

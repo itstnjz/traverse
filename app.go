@@ -57,6 +57,7 @@ type App struct {
 
 	apps   *appStore
 	fixed  *fixedLink
+	web    *webProxy
 	pin    string // SHA-256 of the panel's own certificate
 	phones phoneWatch
 	place  where // how the internet sees this server
@@ -164,8 +165,22 @@ func (a *App) configFor(server int64) (M, error) {
 	var ways []vpnExit
 	if v, e := a.st.Server(server); e == nil && v.Bridge {
 		a.addBridge(c, v)
-	} else if e == nil && a.hasIKE(server) {
-		ways = a.addExits(c, server)
+	} else if e == nil {
+		ext, ike := server == 0 && a.st.Settings().extOn(), a.hasIKE(server)
+		if ext || ike {
+			ways = a.addExits(c, server, ike)
+		}
+		if ext {
+			doors := addExt(c, ways)
+			if a.web != nil {
+				a.web.mu.Lock()
+				a.web.doors = doors
+				a.web.mu.Unlock()
+			}
+		}
+		if !ike {
+			ways = nil
+		}
 	}
 	v, _ := a.st.Server(server)
 	c["log"] = siteLog(a.st.Settings(), v)
@@ -449,9 +464,24 @@ func (a *App) loop(ctx context.Context) {
 			}
 			secs := max(int64(now.Sub(last).Seconds()+.5), 1)
 			last = now
-			a.account(0, now, secs, us, is, a.xr.readIPs(a.limited(), us), 0)
+			ips := a.xr.readIPs(a.limited(), us)
+			if a.web != nil {
+				eu, ei := a.web.take()
+				if us == nil {
+					us = map[string]*traffic{}
+				}
+				maps.Copy(us, eu)
+				if ips == nil {
+					ips = map[string][]string{}
+				}
+				maps.Copy(ips, ei)
+			}
+			a.account(0, now, secs, us, is, ips, 0)
 			a.sites.book(a.xr.sites.take(), now, a.st.Settings().Sites == "users")
 			a.enforce(now.Unix(), secs)
+			if a.web != nil {
+				a.web.keep()
+			}
 			if err := a.keepUp(); err != nil {
 				a.xr.log.add("[AcclineVPN] " + err.Error())
 			}

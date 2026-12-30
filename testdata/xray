@@ -9,6 +9,7 @@ def load(p):
     ports = [(int(p), i["protocol"] == "hysteria") for i in c["inbounds"] for p in str(i["port"]).split(",")]
     assert len(ports) == len(set(ports)), "duplicate port"
     for i in c["inbounds"]:
+        if i["protocol"] == "socks": assert i["listen"] == "127.0.0.1"; continue  # the panel's own doors
         s = i["streamSettings"]
         if s["security"] == "reality":
             r = s["realitySettings"]; assert ":" in r["target"] and r["serverNames"] and r["shortIds"], "reality incomplete"
@@ -28,7 +29,7 @@ elif a[0] == "run":
     try: c = load(a[-1])
     except Exception as e: print("Failed to start:", e); sys.exit(23)
     if "-test" in a: print("Configuration OK."); sys.exit()
-    note("start"); json.dump({i["tag"]: [x["email"] for x in i["settings"]["clients"]] for i in c["inbounds"]}, open(D + "/users", "w"))
+    note("start"); json.dump({i["tag"]: [x["email"] for x in i["settings"]["clients"]] for i in c["inbounds"] if i["protocol"] != "socks"}, open(D + "/users", "w"))
     def ws(p):
         l = socket.socket(); l.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); l.bind(("127.0.0.1", p)); l.listen()
         def one(s):

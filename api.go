@@ -920,6 +920,9 @@ func (a *App) prepare(i *Inbound) error {
 				}
 			}
 		}
+		if i.Server == 0 && i.Port == s.ExtPort && s.extOn() {
+			return bad("port %d is used by the browser extensions", i.Port)
+		}
 		if i.Port < 1 || i.Port > 65535 {
 			return bad("the port must be between 1 and 65535")
 		}
@@ -1194,9 +1197,9 @@ func validAddr(h string) bool { return net.ParseIP(h) != nil || hostNameRe.Match
 
 func (a *App) patchSettings(r *http.Request) (any, error) {
 	return a.changeSettings(func(n *Settings) error {
-		host, key, push, sites, help := n.ArvanHost, n.ArvanKey, n.PushKey, n.Sites, n.SupportID // these have a request of their own
+		host, key, push, sites, help, ext := n.ArvanHost, n.ArvanKey, n.PushKey, n.Sites, n.SupportID, n.ExtPort // these have a request of their own, or are chosen here
 		err := body(r, n)
-		n.ArvanHost, n.ArvanKey, n.PushKey, n.Sites, n.SupportID = host, key, push, sites, help
+		n.ArvanHost, n.ArvanKey, n.PushKey, n.Sites, n.SupportID, n.ExtPort = host, key, push, sites, help, ext
 		return err
 	})
 }
@@ -1358,7 +1361,7 @@ func (a *App) checkExit(v *Server, exit int64) error {
 		return bad("choose another location for this bridge to send traffic to")
 	case x.Bridge:
 		return bad("%s is a bridge itself; choose a location outside the filtered country", x.Name)
-	case len(a.relaysInto(v.ID)) > 0:
+	case len(a.bridgesInto(v.ID)) > 0:
 		return bad("another bridge already sends its traffic to %s", v.Name)
 	case !slices.ContainsFunc(a.st.Inbounds(), func(i *Inbound) bool { return i.Server == exit && i.Kind == "flux" && i.Enabled }):
 		return bad("add a Flux connection to %s first", x.Name)
@@ -1374,7 +1377,7 @@ func (a *App) deleteServer(r *http.Request) (any, error) {
 	if v.ID == 0 {
 		return nil, bad("the main server cannot be removed")
 	}
-	if b := a.relaysInto(v.ID); len(b) > 0 {
+	if b := a.bridgesInto(v.ID); len(b) > 0 {
 		x, _ := a.st.Server(b[0])
 		return nil, bad("the bridge %s sends its traffic here; choose another exit for it first", x.Name)
 	}
