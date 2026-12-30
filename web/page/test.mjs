@@ -17,8 +17,8 @@ for (const ua of Object.keys(UA)) for (const locale of ["en-US", "fa-IR"]) for (
   await c.close();
 }
 console.log("ok   every tab opens on every device, in both languages");
-const C = "https://chromewebstore.google.com/detail/a/b", F = "https://addons.mozilla.org/firefox/downloads/latest/a/latest.xpi";
-for (const [ua, stores, want] of [["win", {}, ["/s/x/acclinevpn-chrome.zip"]], ["win", { chrome: C }, [C]], ["win", { chrome: C, firefox: F }, [C, F]], ["win", { firefox: F }, ["/s/x/acclinevpn-chrome.zip"]], ["fox", { chrome: C, firefox: "acclinevpn.xpi" }, ["/s/x/acclinevpn.xpi", C]], ["fox", { chrome: C }, ["/s/x/acclinevpn-chrome.zip"]]]) {
+const C = "https://chromewebstore.google.com/detail/a/b", M = "https://microsoftedge.microsoft.com/addons/detail/a/b", F = "https://addons.mozilla.org/firefox/downloads/latest/a/latest.xpi", Z = "/s/x/acclinevpn-chrome.zip", X = "/s/x/acclinevpn.xpi"; UA.edge = UA.win + " Edg/140.0";
+for (const [ua, stores, want] of [["win", {}, [Z]], ["win", { chrome: C }, [C]], ["win", { chrome: C, firefox: F, edge: M }, [C, M, F]], ["win", { firefox: F, edge: M }, [Z, M, F]], ["edge", { chrome: C }, [C]], ["edge", { edge: M, firefox: F }, [M, F]], ["edge", { firefox: F }, [Z, F]], ["fox", { chrome: C, firefox: "acclinevpn.xpi" }, [X, C]], ["fox", { edge: M }, [Z, M]]]) {
   const { c, p, errs } = await visit(ua, { stores }); const d = p.locator("#how details", { hasText: "Only need your browser?" }); await d.locator("summary").click();
   assert.deepEqual(await d.locator("a").evaluateAll((l) => l.map((a) => a.getAttribute("href"))), want, ua + JSON.stringify(stores)); assert.deepEqual(errs, []); if (shots && want.length > 1) await p.screenshot({ path: `${shots}/store-${ua}.png`, fullPage: true }); await c.close();
 }

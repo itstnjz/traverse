@@ -388,7 +388,7 @@ func TestExtStores(t *testing.T) {
 	if m := a.extStores(); m["chrome"] != "https://chromewebstore.google.com/detail/acclinevpn/abcdefghijklmnopabcdefghijklmnop?hl=en" || m["firefox"] != "https://addons.mozilla.org/firefox/downloads/latest/acclinevpn/latest.xpi" {
 		t.Fatal(m)
 	}
-	for _, x := range [][2]string{{"javascript:alert(1)", ""}, {"https://evil.example/detail/x", ""}, {"", "https://addons.mozilla.org.evil.example/firefox/addon/x/"}, {"", "http://addons.mozilla.org/firefox/addon/x/"}} {
+	for _, x := range [][2]string{{"javascript:alert(1)", ""}, {"https://evil.example/detail/x", ""}, {"", "https://addons.mozilla.org.evil.example/firefox/addon/x/"}, {"", "http://addons.mozilla.org/firefox/addon/x/"}, {"https://microsoftedge.microsoft.com/addons/detail/x", ""}} {
 		if set(x[0], x[1]) == nil {
 			t.Error("accepted", x)
 		}

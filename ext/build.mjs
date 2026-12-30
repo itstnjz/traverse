@@ -13,7 +13,7 @@ const manifest = {
     permissions: ["proxy", "storage", "alarms", "privacy", "clipboardRead", "webRequest", "webRequestAuthProvider"], host_permissions: ["<all_urls>"] },
   firefox: { manifest_version: 2, ...base, browser_action: button, background: { scripts: ["bg.js"] },
     permissions: ["proxy", "storage", "alarms", "privacy", "clipboardRead", "webRequest", "webRequestBlocking", "<all_urls>"],
-    browser_specific_settings: { gecko: { id: "vpn@accountor.ac", strict_min_version: "115.0", data_collection_permissions: { required: ["none"] } } } },
+    browser_specific_settings: { gecko: { id: "vpn@accountor.ac", update_url: "https://raw.githubusercontent.com/itstnjz/traverse/ext-signed/updates.json", strict_min_version: "115.0", data_collection_permissions: { required: ["none"] } } } },
 };
 
 const table = new Uint32Array(256).map((_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
