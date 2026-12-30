@@ -15,7 +15,7 @@ const seen = () => { try { return fs.readFileSync(W + "/access", "utf8").split("
 const get = (url) => new Promise((ok) => { const r = https.get(url, { agent: false, timeout: 9000 }, (a) => { let t = ""; a.on("data", (d) => (t += d)); a.on("end", () => ok(t)); }); r.on("timeout", () => r.destroy(new Error("timeout"))); r.on("error", (e) => ok("failed " + e.message)); });
 const helper = require("../electron/helper.cjs")(W, bin), race = require("../electron/race.cjs"), IP = "https://1.1.1.1/cdn-cgi/trace", SITE = "https://speed.cloudflare.com/cdn-cgi/trace";
 const conf0 = (o = {}) => buildConfig(ports.map((p) => parseLink(`vless://${id}@127.0.0.1:${p}?encryption=none&security=none&type=tcp#US`)), { platform: process.platform, whole: true, lanes: true, appsMode: "skip", apps: ["traverseserver", "curl"], bypass: true, ports: [23455, 23456], race: { port: 23457, pass: "secret" }, ...o });
-const conf = (o = {}) => { const c = conf0(o); if (process.env.DEBUG_WHOLE) c.log = { loglevel: "debug", access: "" }; return c; };
+const conf = (o = {}) => { const c = conf0(o); if (process.env.DEBUG_WHOLE) c.log = { loglevel: "debug", access: "none" }; return c; };
 const alive = async () => { for (let i = 0; i < 60; i++) { try { const v = await (await fetch("http://127.0.0.1:23456/debug/vars", { signal: AbortSignal.timeout(1500) })).json(); if (Object.values(v.observatory || {}).filter((o) => o.alive).length === 3) return; } catch {} await wait(250); } throw new Error("no route came alive"); };
 const xrayOff = () => win ? execFileSync("powershell", ["-NoProfile", "-Command", "Get-Process xray | Stop-Process -Force"]) : execFileSync("sudo", ["-n", "pkill", "-x", "xray"]);
 let code = 1;
