@@ -16,6 +16,10 @@ try {
   const add = (s) => p.run(`(document.getElementById("link").value = ${JSON.stringify(s)}, document.getElementById("add").requestSubmit(), true)`);
   await until("setup screen", () => visible("setup"));
   await p.shot("setup");
+  if (B.offered) {
+    const f = await B.offered(LINK);
+    assert.equal(f.name, "acclinevpn-chrome.zip"); assert.ok(f.size > 100000); ok("the customer's page offers the extension, and it downloads");
+  }
   await add("not a link");
   await until("bad link", async () => (await text("adderr")).includes("did not work")); ok("a bad link is refused");
   await add("  My link: " + LINK + "?x=1#top\n");

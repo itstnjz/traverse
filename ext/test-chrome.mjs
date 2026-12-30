@@ -17,6 +17,14 @@ export default async function chrome(dir, shots) {
       const p = await c.newPage();
       try { const r = await p.goto(to, { timeout: ms }); if (r.status() !== 200) throw Error("status " + r.status()); return (await r.body()).length; } finally { await p.close(); }
     },
+    /** The customer's page of this link: the extension is offered there, under the computer tabs. */
+    async offered(link) {
+      const p = await c.newPage(); await p.setViewportSize({ width: 420, height: 900 }); p.on("pageerror", (e) => errors.push(String(e)));
+      await p.goto(link); await p.click("#t-win", { timeout: 5000 }); await p.click("text=Only need your browser?");
+      const [file] = await Promise.all([p.waitForEvent("download"), p.click("text=Download the extension")]);
+      await p.screenshot({ path: `${shots}/page.png`, fullPage: true });
+      const size = fs.statSync(await file.path()).size; await p.close(); return { name: file.suggestedFilename(), size };
+    },
     reopen: async () => { await page.close(); await open(); },
     errors: () => errors, close: () => c.close(),
   };

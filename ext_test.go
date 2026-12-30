@@ -314,7 +314,7 @@ func TestRealExtBrowser(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	st.edit(func(d *Data) error { d.Settings.PanelPort = panel.Addr().(*net.TCPAddr).Port; return nil })
+	st.edit(func(d *Data) error { d.Settings.PanelPort, d.Settings.FixedLink = panel.Addr().(*net.TCPAddr).Port, true; return nil })
 	go http.Serve(tls.NewListener(panel, &tls.Config{Certificates: []tls.Certificate{w.cert}}), http.HandlerFunc(a.serveSub))
 	// what the test in the browser cannot see or do by itself
 	total := map[string]int64{}
