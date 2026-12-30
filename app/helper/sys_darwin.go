@@ -138,3 +138,6 @@ func outside() *net.Dialer {
 
 // adapt fits a configuration to this computer. Nothing to do here.
 func adapt(raw []byte) []byte { return raw }
+
+// upstream is "" here for now: nothing is changed on a Mac until the case in names.go has been tried on one.
+func upstream(string, string) string { return "" }

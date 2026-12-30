@@ -1,4 +1,4 @@
 {
-  "en": "AcclineVPN is now on Linux too (Ubuntu, Debian, Mint): the whole computer, with the kill switch.\nJust want your browser? There is now a Chrome and Edge extension: find it on your subscription page, under your computer.",
-  "fa": "AcclineVPN حالا روی لینوکس هم هست (Ubuntu، Debian و Mint): کل کامپیوتر، با قطع‌کن اینترنت.\nفقط مرورگر را می‌خواهید؟ افزونهٔ Chrome و Edge آماده است: در صفحهٔ اشتراک‌تان، زیر بخش کامپیوتر."
+  "en": "Linux: in whole-computer mode, servers reached by name (such as through a CDN) now connect. The app may ask once for your password or permission to update its helper.",
+  "fa": "لینوکس: در حالت کل کامپیوتر، سرورهایی که با نام وصل می‌شوند (مثلاً از راه CDN) حالا وصل می‌شوند. برنامه ممکن است یک بار رمز یا اجازهٔ شما را برای به‌روزرسانی سرویس کمکی بخواهد."
 }
