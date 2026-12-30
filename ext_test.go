@@ -380,8 +380,17 @@ func TestExtStores(t *testing.T) {
 		_, err := a.changeSettings(func(n *Settings) error { n.ServerAddr, n.ExtChrome, n.ExtFirefox = "192.0.2.1", c, f; return nil })
 		return err
 	}
-	if m := a.extStores(); m["chrome"] != nil {
+	if m := a.extStores(); m["chrome"] != nil || m["firefox"] != "acclinevpn.xpi" {
 		t.Fatal(m)
+	}
+	st.edit(func(d *Data) error {
+		d.Users = []*User{{ID: 1, Name: "a", UUID: newUUID(), Token: "0123456789abcdef", Enabled: true}}
+		return nil
+	})
+	w := httptest.NewRecorder() // Firefox installs it only when it comes as this type, and not as a file to keep
+	a.serveSub(w, httptest.NewRequest("GET", "/s/0123456789abcdef/acclinevpn.xpi", nil))
+	if h := w.Header(); w.Code != 200 || h.Get("Content-Type") != "application/x-xpinstall" || h.Get("Content-Disposition") != "" || w.Body.Len() < 100000 {
+		t.Fatal(w.Code, h, w.Body.Len())
 	}
 	if err := set("https://chromewebstore.google.com/detail/acclinevpn/abcdefghijklmnopabcdefghijklmnop?hl=en", "https://addons.mozilla.org/en-US/firefox/addon/acclinevpn/"); err != nil {
 		t.Fatal(err)
