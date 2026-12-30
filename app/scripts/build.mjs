@@ -22,4 +22,8 @@ if (faces) for (const f of ["app.css", "tray.css"]) fs.appendFileSync(out + "/" 
 const name = test ? "AcclineVPN Speed" : "AcclineVPN";
 fs.writeFileSync(out + "/index.html", `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://speed.cloudflare.com"><meta name="theme-color" content="#f3f5f8"><meta name="color-scheme" content="light dark"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="apple-mobile-web-app-title" content="${name}"><title>${name}</title><link rel="icon" href="icon.png"><link rel="apple-touch-icon" href="icon.png">${test ? '<link rel="manifest" href="manifest.webmanifest">' : ""}<link rel="stylesheet" href="app.css"></head><body><div id="app"></div>${test ? "" : boot}<script src="app.js"></script></body></html>`);
 if (test) fs.writeFileSync(out + "/manifest.webmanifest", JSON.stringify({ name, short_name: "Speed", start_url: "./", display: "standalone", background_color: "#f3f5f8", theme_color: "#f3f5f8", icons: [{ src: "icon.png", sizes: "1024x1024", type: "image/png" }] }));
+if (!test && !process.env.NO_OBFUSCATE) {
+  const { obfuscate } = await import("./obf.mjs");
+  for (const f of ["app.js", "tray.js"]) { const r = obfuscate(out + "/" + f); console.log("obf", f, Math.round(r.from / 1024) + "\u2192" + Math.round(r.to / 1024) + " KB"); }
+}
 console.log(out, Math.round(fs.statSync(out + "/app.js").size / 1024) + " KB");
