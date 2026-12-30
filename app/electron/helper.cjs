@@ -2,7 +2,10 @@
 // permission prompt; after that nothing asks again until an update of AcclineVPN brings a new helper.
 const { execFile } = require("node:child_process"), fs = require("node:fs"), path = require("node:path"), http = require("node:http"), crypto = require("node:crypto");
 const run = (cmd, args, timeout = 180000) => new Promise((ok) => execFile(cmd, args, { windowsHide: true, timeout }, (err, out, e) => ok({ code: err ? (typeof err.code === "number" ? err.code : 1) : 0, out: String(out) + String(e) })));
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), win = process.platform === "win32", mac = process.platform === "darwin", exe = win ? ".exe" : "";
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), win = process.platform === "win32", mac = process.platform === "darwin", linux = process.platform === "linux", exe = win ? ".exe" : "";
+const LINUX_DIR = "/opt/acclinevpn-helper", UNIT = "acclinevpn-helper.service";
+/** Linux asks for the password in its own window (polkit). */
+const asRoot = (sh) => (process.env.TRAVERSE_SUDO ? run("sudo", ["-n", "/bin/sh", sh]) : run("pkexec", ["/bin/sh", sh]));
 const fail = (m, code) => Object.assign(new Error(m), { code });
 
 module.exports = (dir, bin) => {
@@ -57,6 +60,40 @@ launchctl bootstrap system "$P"
       const r = process.env.TRAVERSE_SUDO ? await run("sudo", ["-n", "/bin/bash", sh]) : await run("/usr/bin/osascript", ["-e", `do shell script "/bin/bash " & quoted form of ${JSON.stringify(sh)} with prompt "AcclineVPN needs your permission once, to protect the whole computer." with administrator privileges`]);
       fs.rmSync(sh, { force: true });
       if (r.code) throw fail(/-128|cancel/i.test(r.out) ? "AcclineVPN needs your permission once to protect the whole computer." : "The helper could not be installed: " + r.out.trim().split("\n").pop().slice(0, 160), "DENIED");
+    } else if (linux) {
+      // Root may not be able to read the app's own folder (an AppImage is a private mount), so the files are put next to the token first.
+      const q = (s) => "'" + String(s).replace(/'/g, "'\\''") + "'", at = path.join(dir, "helper-files"), sh = path.join(dir, "install-helper.sh"), D = LINUX_DIR, U = "/etc/systemd/system/" + UNIT;
+      fs.rmSync(at, { recursive: true, force: true }); fs.mkdirSync(at, { mode: 0o700 });
+      try { for (const f of ["acclinevpn-helper", "acclinevpn-side", "xray", "geoip.dat", "geosite.dat"]) fs.copyFileSync(path.join(bin, f), path.join(at, f)); fs.copyFileSync(file, path.join(at, "token")); }
+      catch (e) { throw fail("The helper could not be installed: " + (e.code === "ENOENT" ? "a file of the app is missing. Install AcclineVPN again." : e.message.slice(0, 160)), "DENIED"); }
+      fs.writeFileSync(sh, `#!/bin/sh
+set -e
+command -v systemctl >/dev/null || { echo "This computer has no systemd, which the whole-computer mode needs."; exit 3; }
+command -v nft >/dev/null || { echo "Install nftables first (the package is called nftables)."; exit 3; }
+D=${q(D)}; S=${q(at)}
+systemctl stop ${UNIT} 2>/dev/null || true
+rm -rf "$D"; mkdir -p "$D"
+cp "$S/acclinevpn-helper" "$S/acclinevpn-side" "$S/xray" "$S/geoip.dat" "$S/geosite.dat" "$S/token" "$D/"
+chown -R root:root "$D"; chmod 755 "$D" "$D/acclinevpn-helper" "$D/acclinevpn-side" "$D/xray"; chmod 644 "$D/"*.dat; chmod 600 "$D/token"
+cat > ${q(U)} <<'X'
+[Unit]
+Description=AcclineVPN helper
+After=network-pre.target
+
+[Service]
+ExecStart=${D}/acclinevpn-helper
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
+X
+systemctl daemon-reload
+systemctl enable ${UNIT}
+systemctl restart ${UNIT}
+`, { mode: 0o700 });
+      const r = await asRoot(sh); fs.rmSync(sh, { force: true }); fs.rmSync(at, { recursive: true, force: true });
+      if (r.code) throw fail(r.code === 126 ? "AcclineVPN needs your permission once to protect the whole computer." : "The helper could not be installed: " + (r.out.trim().split("\n").pop() || "no password window opened").slice(0, 160), "DENIED");
     } else {
       const q = (s) => "'" + String(s).replace(/'/g, "''") + "'", ps = path.join(dir, "install-helper.ps1"), log = path.join(dir, "install-helper.log");
       fs.rmSync(log, { force: true });
@@ -79,10 +116,20 @@ launchctl bootstrap system "$P"
     for (let i = 0; i < 40; i++) { if (await ready(true)) return; await sleep(400); }
     throw fail("The helper was installed but does not answer. Restart the computer and try again.");
   }
-  async function remove() {
+  async function remove(then = "") {
     if (await ready()) await call("stop").catch(() => {});
     if (mac) await run("/usr/bin/osascript", ["-e", `do shell script "launchctl bootout system/ac.accountor.acclinevpn.helper; launchctl bootout system/ac.accountor.traverse.helper; rm -rf '/Library/Application Support/AcclineVPN Helper' '/Library/Application Support/Traverse Helper' /Library/LaunchDaemons/ac.accountor.acclinevpn.helper.plist /Library/LaunchDaemons/ac.accountor.traverse.helper.plist" with administrator privileges`]);
-    else await run("powershell", ["-NoProfile", "-Command", `Start-Process powershell -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList '-NoProfile -Command "Stop-ScheduledTask -TaskName ''AcclineVPN Helper''; Unregister-ScheduledTask -TaskName ''AcclineVPN Helper'' -Confirm:$false; Unregister-ScheduledTask -TaskName ''Traverse Helper'' -Confirm:$false; Get-Process acclinevpn-helper,traverse-helper -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 1; Remove-Item (Join-Path $env:ProgramFiles ''AcclineVPN Helper''),(Join-Path $env:ProgramFiles ''Traverse Helper'') -Recurse -Force"'`]);
+    else if (linux) {
+      const sh = path.join(dir, "remove-helper.sh");
+      fs.writeFileSync(sh, `#!/bin/sh
+systemctl disable --now ${UNIT}
+rm -rf '${LINUX_DIR}' '/etc/systemd/system/${UNIT}'
+nft delete table inet acclinevpn 2>/dev/null
+systemctl daemon-reload
+${then}
+`, { mode: 0o700 });
+      await asRoot(sh); fs.rmSync(sh, { force: true });
+    } else await run("powershell", ["-NoProfile", "-Command", `Start-Process powershell -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList '-NoProfile -Command "Stop-ScheduledTask -TaskName ''AcclineVPN Helper''; Unregister-ScheduledTask -TaskName ''AcclineVPN Helper'' -Confirm:$false; Unregister-ScheduledTask -TaskName ''Traverse Helper'' -Confirm:$false; Get-Process acclinevpn-helper,traverse-helper -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 1; Remove-Item (Join-Path $env:ProgramFiles ''AcclineVPN Helper''),(Join-Path $env:ProgramFiles ''Traverse Helper'') -Recurse -Force"'`]);
     good = 0; fs.rmSync(file, { force: true });
   }
   return { ready, call, install, remove, installed: () => !!token() };

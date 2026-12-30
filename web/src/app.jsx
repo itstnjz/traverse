@@ -346,7 +346,7 @@ function FixedLink({ d, setD, host }) {
     {l.ready ? <><Switch label={t("Use the permanent link for everyone")} hint={t("New links use it at once. Hiddify and Happ can move old links over by themselves while the old address still works; other apps need the new link once. First copy the test link below and open it from Iran without a VPN, to be sure it is not blocked there.")} value={d.fixedLink} set={(v) => setD({ ...d, fixedLink: v })} /><p class="hint">{t("The certificate renews itself. Port 80 must stay open.")}</p></> : null}
     <div><Btn icon="reset" busy={busy} onClick={check}>{t(l.ready ? "Check again" : "Try now")}</Btn>{l.test && <> <Btn icon="copy" onClick={() => copy(l.test)}>{t("Copy a link to test")}</Btn></>}</div>{host}</div>;
 }
-const APPS = [["android", "Android"], ["win", "Windows"], ["mac-arm64", "Mac (Apple silicon)"], ["mac-x64", "Mac (Intel)"]];
+const APPS = [["android", "Android"], ["win", "Windows"], ["mac-arm64", "Mac (Apple silicon)"], ["mac-x64", "Mac (Intel)"], ["linux", "Linux"]];
 /** The app release that this server hands out to users. */
 function AppsTab() {
   const [d, , setD] = useLoad("/apps"), [busy, setB] = useState(false);

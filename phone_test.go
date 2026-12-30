@@ -17,7 +17,7 @@ import (
 
 func TestWhichApp(t *testing.T) {
 	for ua, want := range map[string][2]string{
-		"Traverse/2.15 (android) v2ray": {"android", ""}, "Traverse/2.15 (win) v2ray": {"win", ""}, "Traverse/2.15 (mac) v2ray": {"mac", ""}, "Traverse/2.0 v2ray": {"app", ""},
+		"Traverse/2.15 (android) v2ray": {"android", ""}, "Traverse/2.15 (win) v2ray": {"win", ""}, "Traverse/2.15 (mac) v2ray": {"mac", ""}, "Traverse/2.0 v2ray": {"app", ""}, "Traverse/2.28.0 (linux) v2ray": {"linux", ""},
 		"v2rayNG/1.10.5": {"v2ray", "v2rayNG"}, "v2rayN/7.1": {"v2ray", "v2rayN"}, "HiddifyNext/2.5.7 (android) like ClashMeta v2ray sing-box": {"v2ray", "Hiddify"}, "Happ/1.2 (iPhone)": {"v2ray", "Happ"},
 		"Streisand/1.6 CFNetwork/1410": {"v2ray", "Streisand"}, "Some New App/3": {"v2ray", "some new app"},
 		"Mozilla/5.0 (iPhone)": {}, "TelegramBot (like TwitterBot)": {}, "curl/8": {}, "": {}, "<script>": {}, "Go-http-client/1.1": {},

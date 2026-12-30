@@ -6,6 +6,7 @@
   "type": "module",
   "description": "AcclineVPN",
   "author": "Accountor.ac",
+  "homepage": "https://accountor.ac",
   "main": "electron/main.cjs",
   "scripts": {
     "build": "node scripts/build.mjs",
@@ -77,6 +78,46 @@
     ],
     "dmg": {
       "format": "UDZO"
+    },
+    "linux": {
+      "target": [
+        {
+          "target": "deb",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "assets/icon.png",
+      "executableName": "acclinevpn",
+      "category": "Network",
+      "synopsis": "AcclineVPN by Accountor",
+      "description": "AcclineVPN by Accountor.ac",
+      "maintainer": "Accountor.ac <support@accountor.ac>",
+      "publish": null
+    },
+    "deb": {
+      "artifactName": "AcclineVPN-linux-x64.deb",
+      "packageName": "acclinevpn",
+      "depends": [
+        "libgtk-3-0",
+        "libnotify4",
+        "libnss3",
+        "libxss1",
+        "libxtst6",
+        "xdg-utils",
+        "libatspi2.0-0",
+        "libuuid1",
+        "libsecret-1-0",
+        "nftables"
+      ],
+      "recommends": [
+        "libappindicator3-1",
+        "network-manager-strongswan",
+        "libcharon-extauth-plugins",
+        "libcharon-extra-plugins"
+      ],
+      "afterRemove": "assets/linux/after-remove.sh"
     }
   },
   "devDependencies": {

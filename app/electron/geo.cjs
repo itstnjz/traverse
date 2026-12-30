@@ -1,10 +1,11 @@
-// Fake location on computers. Windows and macOS let no program change their own location, so this opens the person's Chrome
+// Fake location on computers. Computers let no program change their own location, so this opens the person's Chrome
 // or Edge in a separate profile where every page is given the chosen place. The browser is steered over a private pipe,
 // which no other program and no website can reach.
 const { spawn } = require("node:child_process"), fs = require("node:fs"), path = require("node:path");
 const E = process.env, win = [["Google\\Chrome\\Application\\chrome.exe"], ["Microsoft\\Edge\\Application\\msedge.exe"], ["BraveSoftware\\Brave-Browser\\Application\\brave.exe"]].flatMap(([p]) => [E.PROGRAMFILES, E["PROGRAMFILES(X86)"], E.LOCALAPPDATA].filter(Boolean).map((d) => path.join(d, p)));
 const mac = ["Google Chrome", "Microsoft Edge", "Brave Browser", "Chromium"].flatMap((n) => ["/Applications", path.join(E.HOME || "", "Applications")].map((d) => `${d}/${n}.app/Contents/MacOS/${n}`));
-const find = () => (E.TRAVERSE_BROWSER ? [E.TRAVERSE_BROWSER] : process.platform === "win32" ? win : process.platform === "darwin" ? mac : []).find((f) => fs.existsSync(f));
+const linux = ["google-chrome-stable", "google-chrome", "chromium", "chromium-browser", "microsoft-edge", "brave-browser"].flatMap((n) => ["/usr/bin/", "/snap/bin/"].map((d) => d + n));
+const find = () => (E.TRAVERSE_BROWSER ? [E.TRAVERSE_BROWSER] : process.platform === "win32" ? win : process.platform === "darwin" ? mac : process.platform === "linux" ? linux : []).find((f) => fs.existsSync(f));
 
 module.exports = (dir) => {
   let now = null; // the open browser: { child, send, place, pages }

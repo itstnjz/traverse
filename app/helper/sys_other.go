@@ -1,4 +1,4 @@
-//go:build !darwin && !windows
+//go:build !darwin && !windows && !linux
 
 package main
 
@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-// Only for tests; there is no Linux app.
+// Other systems have no app.
 var blackholes []bool
 
 func quiet(*exec.Cmd)         {}
@@ -25,3 +25,6 @@ func blackhole(on bool) error { blackholes = append(blackholes, on); return nil 
 func setDNS(string, string)   {}
 func restoreDNS(string)       {}
 func outside() *net.Dialer    { return &net.Dialer{Timeout: 3 * time.Second} }
+
+// adapt fits a configuration to this computer. Nothing to do here.
+func adapt(raw []byte) []byte { return raw }

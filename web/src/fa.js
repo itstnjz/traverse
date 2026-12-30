@@ -40,6 +40,7 @@ export default {
   "AcclineVPN on Android": "AcclineVPN در اندروید",
   "AcclineVPN on Windows": "AcclineVPN در ویندوز",
   "AcclineVPN on Mac": "AcclineVPN در مک",
+  "AcclineVPN on Linux": "AcclineVPN در لینوکس",
   "AcclineVPN, older version": "AcclineVPN، نسخهٔ قدیمی",
   "Other VPN apps": "برنامه‌های VPN دیگر",
   "Device's own VPN settings": "تنظیمات VPN خود دستگاه",

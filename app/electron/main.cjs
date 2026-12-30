@@ -103,7 +103,7 @@ const probe = ({ host, port, udp, quick }) => new Promise((ok) => { if (udp) ret
 /** Whether this computer's own programs get through, by the same path that a browser takes. Xray's own check cannot see that. */
 let byProxy = false; const tell = (...a) => process.env.TRAVERSE_SAY && console.log(...a);
 async function reaches() {
-  const me = core; if (!me || !["win32", "darwin"].includes(process.platform) || process.env.TRAVERSE_NO_PROXY || (!whole && !byProxy)) return true;
+  const me = core; if (!me || !["win32", "darwin", "linux"].includes(process.platform) || process.env.TRAVERSE_NO_PROXY || (!whole && !byProxy)) return true;
   await me.job; // before that the VPN's network card may not carry anything yet, and the check would go around it
   const { session } = require("electron"), s = session.fromPartition("reach"), at = Date.now() + 15000; await s.setProxy({ mode: whole ? "direct" : "system" });
   let calm = !whole || process.platform !== "win32"; // Windows tells its programs about the new network a moment later, and a page that is opened before that is cut off
@@ -116,6 +116,13 @@ async function reaches() {
   return core !== me;
 }
 
+// Linux has no login items in Electron: a file in the autostart folder does it.
+const autostart = (on) => {
+  const f = path.join(process.env.XDG_CONFIG_HOME || path.join(app.getPath("home"), ".config"), "autostart/acclinevpn.desktop");
+  if (on === undefined) return fs.existsSync(f);
+  if (on) { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, `[Desktop Entry]\nType=Application\nName=AcclineVPN\nExec="${process.execPath}" --hidden\nIcon=acclinevpn\nTerminal=false\n`); } else fs.rmSync(f, { force: true });
+  return !!on;
+};
 const api = {
   reaches, scout: async (cfg) => { if (whole) await stop(); return scout(cfg); }, scoutEnd, scoutVars: () => (scouting ? seen(scouting) : null),
   async fetchText(url, { vpn = false, pin = "" } = {}) {
@@ -132,16 +139,22 @@ const api = {
   async wipe() {
     if (!app.isPackaged) { globalThis.wiped = true; return; }
     if (process.platform === "win32") { const u = path.join(path.dirname(process.execPath), "Uninstall AcclineVPN.exe"); if (!fs.existsSync(u)) return void shell.openExternal("ms-settings:appsfeatures"); await halt(); spawn(u, ["/S"], { detached: true, stdio: "ignore" }).unref(); quitting = true; return app.quit(); }
+    if (process.platform === "linux") {
+      await halt(); autostart(false);
+      // One password for both: the helper goes, then the package.
+      await helper.remove(process.execPath.startsWith("/opt/") ? "apt-get remove -y acclinevpn || dpkg -r acclinevpn" : "");
+      spawn("/bin/sh", ["-c", 'sleep 2; rm -rf "$1"', "sh", app.getPath("userData")], { detached: true, stdio: "ignore" }).unref(); quitting = true; return app.exit(0);
+    }
     const at = process.execPath.replace(/\/Contents\/MacOS\/[^/]+$/, ""); if (process.platform !== "darwin" || !at.endsWith(".app")) return;
     await halt(); const left = await native.clean().catch(() => false); if (helper.installed()) await helper.remove(); app.setLoginItemSettings({ openAtLogin: false }); await shell.trashItem(at); // refused: nothing else is deleted
     if (left) spawn("/usr/bin/open", ["x-apple.systempreferences:com.apple.Profiles-Settings.extension"], { detached: true, stdio: "ignore" }).unref(); // the profile is removed there, with its minus button
     spawn("/bin/sh", ["-c", 'sleep 2; rm -rf "$1" "$HOME/Library/Caches/ac.accountor.traverse" "$HOME/Library/Saved Application State/ac.accountor.traverse.savedState"; defaults delete ac.accountor.traverse', "sh", app.getPath("userData")], { detached: true, stdio: "ignore" }).unref(); quitting = true; app.exit(0);
   },
-  login(on) { if (on === undefined) return app.getLoginItemSettings().openAtLogin; app.setLoginItemSettings({ openAtLogin: !!on, args: ["--hidden"] }); return !!on; },
+  login(on) { if (process.platform === "linux") return autostart(on); if (on === undefined) return app.getLoginItemSettings().openAtLogin; app.setLoginItemSettings({ openAtLogin: !!on, args: ["--hidden"] }); return !!on; },
   helperInstalled: () => helper.installed(), helperRemove: async () => { await halt(); await helper.remove(); },
   start: (cfg, title, o = {}) => inTurn((old) => start(cfg, title, o, old)), stop: () => { scoutEnd(); return stop(); }, status: async () => ({ running: !!core, since, native: core ? null : await native.ikev2Found().catch(() => null) }), metrics: () => (native.active() ? native.traffic() : vars()), clipboard: () => clipboard.readText(), clipImage: () => { const i = clipboard.readImage(); return i.isEmpty() ? "" : i.toDataURL(); },
   // Any connection to a network at all, VPNs left out. Whether the internet works behind it is another question.
-  online: () => Object.entries(require("node:os").networkInterfaces()).some(([n, l]) => !/^(utun|tun|tap|ipsec|ppp|wintun|xray|AcclineVPN|Traverse|vEthernet|docker|br-|awdl|llw|bridge)/i.test(n) && l.some((a) => !a.internal && a.family === "IPv4" && !a.address.startsWith("169.254."))),
+  online: () => Object.entries(require("node:os").networkInterfaces()).some(([n, l]) => !/^(utun|tun|tap|ipsec|ppp|wintun|xray|AcclineVPN|Traverse|vEthernet|docker|br-|veth|virbr|awdl|llw|bridge)/i.test(n) && l.some((a) => !a.internal && a.family === "IPv4" && !a.address.startsWith("169.254."))),
   camera: async () => (process.platform === "darwin" ? require("electron").systemPreferences.askForMediaAccess("camera") : true),
   async testRoute(on) { await session.defaultSession.setProxy(on && core ? { proxyRules: "http://127.0.0.1:" + ports[0] } : { mode: "direct" }); await session.defaultSession.closeAllConnections(); },
   theme(dark, mode, page) { const m = { auto: "system", light: "light", dark: "dark" }[mode]; if (!m || !/^#[\da-f]{6}$/i.test(page)) return; nativeTheme.themeSource = m; fs.writeFileSync(file("theme.json"), JSON.stringify({ m, page })); win?.setBackgroundColor(page); },
@@ -197,11 +210,16 @@ app.whenReady().then(async () => {
   if (process.platform === "darwin") native.warm(); // lets the test open it
   if (process.platform === "darwin") { tray.on("click", small); tray.on("right-click", small); } // on a Mac a click opens it
   else if (process.platform === "win32") { tray.on("click", app_); tray.on("right-click", small); }
-  else { tray.on("click", app_); tray.setContextMenu(Menu.buildFromTemplate([{ label: "Open AcclineVPN", click: app_ }, { label: "Quit", click: () => app.quit() }])); }
+  else {
+    // Linux trays show a menu and nothing else, so it carries what the small window has on the other computers.
+    const act = (a) => () => { if (!win) open(true); const go = () => win?.webContents.send("t:act", a); win.webContents.isLoading() ? win.webContents.once("did-finish-load", () => setTimeout(go, 600)) : go(); };
+    const menu = (on) => tray.setContextMenu(Menu.buildFromTemplate([{ label: on ? (fa ? "قطع اتصال" : "Disconnect") : fa ? "اتصال" : "Connect", click: act("toggle") }, { label: fa ? "باز کردن AcclineVPN" : "Open AcclineVPN", click: app_ }, { label: fa ? "تنظیمات" : "Settings", click: () => { app_(); act("settings")(); } }, { type: "separator" }, { label: fa ? "خروج" : "Quit", click: () => app.quit() }]));
+    let shown = ""; menu(false); setInterval(() => { const on = !!(core || native.active()), k = on + " " + fa; if (k !== shown) { shown = k; menu(on); } }, 1000); tray.on("click", app_);
+  }
 });
 app.on("window-all-closed", () => { if (process.platform !== "darwin") app.quit(); });
 app.on("before-quit", (e) => {
   if (quitting) return; quitting = true; ++turn; geo.close();
-  const late = !updating && update.ready(); // a downloaded update is put in place when the app closes
+  const late = !updating && process.platform !== "linux" && update.ready(); // on Linux that would ask for a password while the app closes // a downloaded update is put in place when the app closes
   if (core || whole || late || native.active() || fs.existsSync(saved())) { e.preventDefault(); Promise.race([native.ikev2Stop(true), sleep(6000)]).catch(() => {}).then(halt).then(() => late && update.install(false)).catch(() => {}).finally(() => app.quit()); }
 });

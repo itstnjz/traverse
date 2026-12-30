@@ -154,7 +154,7 @@ func (h *helper) start(raw json.RawMessage, side []sideServer, kill bool, dns st
 		h.unblock()
 	}
 	conf := filepath.Join(h.dir, "run.json")
-	if err := os.WriteFile(conf, raw, 0o600); err != nil {
+	if err := os.WriteFile(conf, adapt(raw), 0o600); err != nil {
 		return err
 	}
 	sideErr := h.startSide(side) // the other servers of the same try go on without it

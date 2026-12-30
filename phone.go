@@ -56,7 +56,7 @@ type PhoneSet struct {
 }
 
 // ownKinds sign in with derived identities. "app" is an AcclineVPN app from before it said which one it is.
-var ownKinds = []string{"android", "win", "mac", "app"}
+var ownKinds = []string{"android", "win", "mac", "app", "linux"} // only ever added at the end: a WireGuard key follows the place
 
 const maxPhones = 12
 
@@ -159,7 +159,7 @@ var appNames = []struct{ has, name string }{
 	{"nekobox", "NekoBox"}, {"nekoray", "NekoRay"}, {"throne", "Throne"}, {"foxray", "FoXray"}, {"karing", "Karing"}, {"stash", "Stash"}, {"flclash", "FlClash"}, {"clash-verge", "Clash Verge"}, {"clashmeta", "Clash Meta"}, {"mihomo", "mihomo"}, {"clash", "Clash"},
 	{"sing-box", "sing-box"}, {"sfa/", "sing-box"}, {"sfi/", "sing-box"}, {"sfm/", "sing-box"}, {"loon", "Loon"}, {"quantumult", "Quantumult X"}, {"surge", "Surge"}, {"v2raytun", "v2RayTun"}, {"incy", "INCY"},
 }
-var platformRe = regexp.MustCompile(`^traverse/2\S* \((android|win|mac)\)`)
+var platformRe = regexp.MustCompile(`^traverse/2\S* \((android|win|mac|linux)\)`)
 var tokenRe = regexp.MustCompile(`^[a-z][a-z0-9 ._-]{1,23}`)
 
 // whichApp reads an app's own introduction. An empty kind is a browser, a bot or something unknown that only looks.

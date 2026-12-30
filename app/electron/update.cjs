@@ -6,7 +6,7 @@ const fs = raw, path = require("node:path"), crypto = require("node:crypto"), { 
 const compare = (a, b) => { const x = a.split(".").map(Number), y = b.split(".").map(Number); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0); return 0; };
 const run = (f, a) => new Promise((ok, no) => execFile(f, a, { timeout: 300000, windowsHide: true }, (e, o, s) => (e ? no(new Error(String(s || e.message).trim().split("\n").pop())) : ok(String(o)))));
 // Apps up to 2.21 put "win-patch" in place with a script that opened terminal windows, so that name is not used any more.
-const PATCH = process.platform === "win32" ? "-files" : "-patch", NAMES = { "win32-x64": "win", "darwin-arm64": "mac-arm64", "darwin-x64": "mac-x64" }, LS = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister";
+const PATCH = process.platform === "win32" ? "-files" : "-patch", NAMES = { "win32-x64": "win", "darwin-arm64": "mac-arm64", "darwin-x64": "mac-x64", "linux-x64": "linux" }, LS = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister";
 const valid = (f) => f && /^\d+\.\d+\.\d+$/.test(f.version) && /^[\w.-]+$/.test(f.name) && /^[0-9a-f]{64}$/.test(f.sha256) && f.size > 0 && Array.isArray(f.parts) && f.parts.every((p) => /^[\w.-]+$/.test(p));
 
 /** get(url, vpn, ms, options, lane) fetches directly, or through the VPN; say(state) tells the window. */
@@ -61,7 +61,7 @@ module.exports = ({ dir, version, exe, get, vpnOn, say, key, target = NAMES[proc
     set({ state: "installing" });
     try {
       const x = f === small ? patch.read(file(f)) : null;
-      if (mac) await onMac(x, file(f), again); else await onWindows(x, file(f), again);
+      if (mac) await onMac(x, file(f), again); else if (process.platform === "linux") await onLinux(file(f), f.sha256, again); else await onWindows(x, file(f), again);
       return true;
     } catch (e) { console.error("update:", e.message); if (f === small) { small = null; fs.rmSync(file(f), { force: true }); set({ state: "found" }); return install(again); } set({ state: "ready" }); throw e; } // then the complete one
   }
@@ -85,6 +85,12 @@ module.exports = ({ dir, version, exe, get, vpnOn, say, key, target = NAMES[proc
   function ended() {
     let r = null; try { r = JSON.parse(fs.readFileSync(result, "utf8")); } catch { return; } fs.rmSync(result, { force: true });
     if (r.ok || compare(String(r.version), version) <= 0) { delete c.whole; delete c.failed; } else { if (r.whole) c.failed = r.version; else c.whole = r.version; } try { fs.writeFileSync(conf, JSON.stringify(c)); } catch {}
+  }
+  /** Linux installs the new package, with its own password window. Root checks its own copy of the file before that. */
+  async function onLinux(deb, sha, again) {
+    const sh = `set -e; t=$(mktemp -d); trap 'rm -rf "$t"' EXIT; cp "$1" "$t/app.deb"; echo "$2  $t/app.deb" | sha256sum -c - >/dev/null; dpkg -i "$t/app.deb"`;
+    try { await run(process.env.TRAVERSE_SUDO ? "sudo" : "pkexec", ["/bin/sh", "-c", sh, "sh", deb, sha]); } catch (e) { throw new Error("The update was not installed. It needs your password."); }
+    if (again) spawn("/bin/sh", ["-c", 'while kill -0 "$1" 2>/dev/null; do sleep 0.2; done; exec "$2"', "sh", String(process.pid), exe], { detached: true, stdio: "ignore" }).unref();
   }
   /** Puts the new app next to the old one, and lets a small script swap them once this one has closed. */
   async function onMac(x, dmg, again) {

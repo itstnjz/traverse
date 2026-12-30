@@ -135,3 +135,6 @@ func outside() *net.Dialer {
 	}
 	return d
 }
+
+// adapt fits a configuration to this computer. Nothing to do here.
+func adapt(raw []byte) []byte { return raw }

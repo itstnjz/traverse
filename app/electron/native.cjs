@@ -76,6 +76,29 @@ const win = {
   async status(name) { return (await win.on()).some((n) => n.toLowerCase() === name.toLowerCase()); },
 };
 
+// Linux: NetworkManager with its strongSwan plugin. A connection that only this person may use needs no password to add.
+const linux = {
+  async cli(a, timeout = 30000) { return run("nmcli", a, { timeout, env: { ...process.env, LC_ALL: "C" } }); },
+  async ready() { return false; }, // written anew each time, so a changed password or certificate is never left behind
+  async mine(active) { const r = await linux.cli(["-t", "-f", "NAME,TYPE", "connection", "show", ...(active ? ["--active"] : [])]); return r.out.split("\n").filter((l) => l.endsWith(":vpn")).map((l) => l.slice(0, -4)).filter((n) => OURS.test(n)); },
+  async setup(s, name, dir) {
+    const ca = path.join(dir, "ikev2-" + thumb(der(s)).slice(0, 16) + ".pem"), clean = (v) => String(v).replace(/[,=\n\r]/g, "");
+    fs.writeFileSync(ca, "-----BEGIN CERTIFICATE-----\n" + der(s).toString("base64").replace(/.{64}/g, "$&\n").replace(/\n$/, "") + "\n-----END CERTIFICATE-----\n", { mode: 0o644 });
+    for (const n of (await linux.mine()).filter((n) => n === name)) await linux.cli(["connection", "delete", "id", n]);
+    const data = `address=${clean(s.host)}, certificate=${ca}, method=eap, user=${clean(s.login)}, virtual=yes, encap=yes, ipcomp=no, password-flags=0, proposal=yes, ike=aes256-sha256-ecp256, esp=aes256-sha256`;
+    const r = await linux.cli(["connection", "add", "type", "vpn", "con-name", name, "ifname", "*", "vpn-type", "strongswan", "connection.autoconnect", "no", "connection.permissions", "user:" + os.userInfo().username, "vpn.data", data, "vpn.secrets", "password=" + clean(s.pass)]);
+    if (r.code) throw fail(/strongswan|plugin|vpn-type/i.test(r.out) || r.code === 127 ? "IKEv2 needs the strongSwan plugin of NetworkManager. Install the package network-manager-strongswan." : "IKEv2 could not be set up: " + r.out.trim().split("\n").pop().slice(0, 160), "DENIED");
+  },
+  async start(s, name) {
+    const r = await linux.cli(["--wait", "40", "connection", "up", "id", name], 45000);
+    if (r.code) { await linux.stop(); if (/not.*(installed|available|found)|plugin/i.test(r.out)) throw fail("IKEv2 needs the strongSwan plugin of NetworkManager. Install the package network-manager-strongswan.", "DENIED"); throw fail("The IKEv2 server did not answer. IKEv2 is often blocked in Iran and Russia: choose Automatic there.", "NOANSWER"); }
+  },
+  async on() { return linux.mine(true); },
+  async stop() { for (const n of await linux.mine(true)) await linux.cli(["--wait", "10", "connection", "down", "id", n]); return !(await linux.mine(true)).length; },
+  async status(name) { return (await linux.mine(true)).includes(name); },
+  async clean() { await linux.stop(); for (const n of await linux.mine()) await linux.cli(["connection", "delete", "id", n]); },
+};
+
 // macOS keeps IKEv2 out of its command-line tools, but not out of the interface that its own VPN menu uses. The small
 // acclinevpn-ctl (see ../vpnctl) speaks to that. The person approves the profile once; after that AcclineVPN switches the VPN
 // on and off. Should a macOS refuse, the old way is still there: System Settings opens, and the app waits for the switch.
@@ -121,6 +144,8 @@ const mac = {
   },
 };
 
+/** NetworkManager's strongSwan carries the VPN on a card of its own where the kernel has one; its counters are the VPN's. */
+const linuxBytes = (text = (() => { try { return fs.readFileSync("/proc/net/dev", "utf8"); } catch { return ""; } })()) => { for (const l of text.split("\n")) { const m = /^\s*(?:nm-xfrm|ipsec)[\w.-]*:\s*(.*)$/.exec(l); if (m) { const n = m[1].trim().split(/\s+/).map(Number); return { down: n[0], up: n[8] }; } } return { down: 0, up: 0 }; };
 /** The line of the interface itself ends in: packets, errors and bytes in, packets, errors and bytes out, collisions. */
 const macBytes = (out) => { for (const l of out.split("\n")) if (/<Link#\d+>/.test(l)) { const n = l.trim().split(/\s+/).slice(-7); if (n.length === 7 && n.every((x) => /^\d+$/.test(x))) return { down: +n[2], up: +n[5] }; } return null; };
 const pingTime = (out) => { const m = out.match(/[=<]\s*(\d+(?:\.\d+)?)\s*ms/i) || out.match(/(\d+(?:\.\d+)?)\s*ms/i); return m ? Math.max(1, Math.round(+m[1])) : 0; };
@@ -129,14 +154,14 @@ const winFeed = (name) => `$p=${process.pid}; while (Get-Process -Id $p -ErrorAc
 
 module.exports = (dir, bin, notify, platform = process.platform) => {
   mac.tool = path.join(bin, "acclinevpn-ctl");
-  const sys = platform === "win32" ? win : platform === "darwin" ? mac : null;
+  const sys = platform === "win32" ? win : platform === "darwin" ? mac : platform === "linux" ? linux : null;
   let cur = null, host = "", turn = 0, ms = 0, asked = 0, feed = null, seen = null;
-  const ping = async () => { if (Date.now() - asked < 8000) return; asked = Date.now(); const h = host; if (!/^[\w.:-]+$/.test(h) || h[0] === "-") return; const r = await run(sys === mac ? "/sbin/ping" : "ping", sys === mac ? ["-c", "1", "-t", "3", h] : ["-n", "1", "-w", "3000", h], { timeout: 6000 }), v = r.code ? 0 : pingTime(r.out); if (h === host) ms = v; };
+  const ping = async () => { if (Date.now() - asked < 8000) return; asked = Date.now(); const h = host; if (!/^[\w.:-]+$/.test(h) || h[0] === "-") return; const r = await run(sys === mac ? "/sbin/ping" : "ping", sys === mac ? ["-c", "1", "-t", "3", h] : sys === linux ? ["-c", "1", "-W", "3", h] : ["-n", "1", "-w", "3000", h], { timeout: 6000 }), v = r.code ? 0 : pingTime(r.out); if (h === host) ms = v; };
   return {
     /** The first look at the VPN list is slow, so it happens before anyone waits for it. */
     warm() { if (sys === mac) run("/usr/bin/xattr", ["-dr", "com.apple.quarantine", bin]).then(() => mac.ours()).catch(() => {}); },
     async ikev2Start(s, all) {
-      if (!sys) throw fail("IKEv2 is available in the Windows and Mac apps.");
+      if (!sys) throw fail("IKEv2 is available in the computer apps.");
       let name = nameOf(s); const id = ++turn, live = () => turn === id, same = (x) => profileId(x) === profileId(s);
       if (sys === mac) {
         const servers = [...new Map([s, ...(Array.isArray(all) ? all : [])].filter((x) => x && x.host && x.ca).map((x) => [macName(x), same(x) ? s : x])).values()];
@@ -153,7 +178,7 @@ module.exports = (dir, bin, notify, platform = process.platform) => {
         cur = name; host = s.host; ms = asked = 0; return;
       }
       learn(dir, s); if (!(await sys.ready(name))) { const old = nameOf(s, "Traverse"); if (await sys.ready(old)) name = old; else await sys.setup(s, name, dir, () => notify("approve")); }
-      if (!(await sys.stop())) throw fail("Windows did not end the earlier VPN. Switch it off in Windows Settings, under Network & internet, VPN."); if (!live()) throw fail("stopped");
+      if (!(await sys.stop())) throw fail(sys === linux ? "The earlier VPN did not end. Switch it off in the network settings." : "Windows did not end the earlier VPN. Switch it off in Windows Settings, under Network & internet, VPN."); if (!live()) throw fail("stopped");
       await sys.start(s, name, dir); if (!live()) { await sys.stop(); throw fail("stopped"); } cur = name; host = s.host; ms = asked = 0;
     },
     /** Opens the profile again, for someone who removed it. */
@@ -164,12 +189,12 @@ module.exports = (dir, bin, notify, platform = process.platform) => {
         if (!was || !mac.up()) return;
         if (quitting) return mac.off();
         if (!(await mac.off())) { await mac.settings(); notify("switchoff"); }
-      } else if (sys && !(await sys.stop()) && !quitting) throw fail("Windows did not end the VPN. Switch it off in Windows Settings, under Network & internet, VPN.", "STILL");
+      } else if (sys && !(await sys.stop()) && !quitting) throw fail(sys === linux ? "The VPN did not end. Switch it off in the network settings." : "Windows did not end the VPN. Switch it off in Windows Settings, under Network & internet, VPN.", "STILL");
     },
     /** The VPN of ours that is on although this app did not start it, for example before it was opened again: {host}. */
     async ikev2Found() {
       if (cur) return { host }; let n = "";
-      if (sys === win) n = (await win.on())[0] || ""; else if (sys === mac) n = mac.up() ? ((await mac.ours()) || []).find((x) => x.state === 2)?.name || "" : "";
+      if (sys === win || sys === linux) n = (await sys.on())[0] || ""; else if (sys === mac) n = mac.up() ? ((await mac.ours()) || []).find((x) => x.state === 2)?.name || "" : "";
       if (!n || cur) return cur ? { host } : null; cur = n; host = n.split(" ").pop(); ms = asked = 0; return { host };
     },
     /**
@@ -183,7 +208,7 @@ module.exports = (dir, bin, notify, platform = process.platform) => {
         for (const id of await left()) await run("/usr/bin/profiles", ["remove", "-type", "configuration", "-identifier", id], { timeout: 15000 });
         return !!(await left()).length || !!((await mac.ours()) || []).length;
       }
-      if (sys !== win) return; await win.stop();
+      if (sys === linux) return void (await linux.clean()); if (sys !== win) return; await win.stop();
       const mine = String.raw`Where-Object { $_.Name -match '^(AcclineVPN|Traverse) \S+$' }`, find = "$v=@(Get-VpnConnection -AllUserConnection -ErrorAction SilentlyContinue | " + mine + "); $u=@(Get-VpnConnection -ErrorAction SilentlyContinue | " + mine + String.raw`); $c=@(Get-ChildItem Cert:\LocalMachine\Root | Where-Object { $ids -contains $_.Thumbprint })`;
       let ids = []; try { ids = JSON.parse(fs.readFileSync(path.join(dir, "ikev2-certs.json"), "utf8")); } catch {} const old = path.join(dir, "traverse-ca.cer"); if (fs.existsSync(old)) ids.push(thumb(fs.readFileSync(old)));
       const list = "$ids=@(" + [...new Set(ids)].filter((x) => /^[0-9A-F]{40}$/.test(x)).map((x) => `'${x}'`).join(",") + "); ";
@@ -198,7 +223,7 @@ module.exports = (dir, bin, notify, platform = process.platform) => {
     async traffic() {
       if (!cur) throw new Error("off"); ping().catch(() => {}); let b = null;
       if (sys === mac) b = macBytes((await run("/usr/sbin/netstat", ["-ibn", "-I", mac.up() || "none"], { timeout: 4000 })).out);
-      else { if (!feed) { const f = (feed = require("node:child_process").spawn("powershell", ["-NoProfile", "-Command", winFeed(cur)], { windowsHide: true, stdio: ["ignore", "pipe", "ignore"] })); f.stdout.on("data", (d) => { const m = String(d).trim().split(/\r?\n/).pop().match(/^(\d+) (\d+)$/); if (m) seen = { down: +m[1], up: +m[2] }; }); f.on("error", () => {}); f.on("exit", () => { if (feed === f) feed = null; }); } b = seen; }
+      else if (sys === linux) b = linuxBytes(); else { if (!feed) { const f = (feed = require("node:child_process").spawn("powershell", ["-NoProfile", "-Command", winFeed(cur)], { windowsHide: true, stdio: ["ignore", "pipe", "ignore"] })); f.stdout.on("data", (d) => { const m = String(d).trim().split(/\r?\n/).pop().match(/^(\d+) (\d+)$/); if (m) seen = { down: +m[1], up: +m[2] }; }); f.on("error", () => {}); f.on("exit", () => { if (feed === f) feed = null; }); } b = seen; }
       if (!b) throw new Error("no numbers yet");
       return { stats: { outbound: { "px-0": { uplink: b.up, downlink: b.down } } }, observatory: { "px-0": { alive: true, delay: ms } } };
     },
@@ -211,4 +236,4 @@ module.exports = (dir, bin, notify, platform = process.platform) => {
     },
   };
 };
-Object.assign(module.exports, { mobileconfig, profileId, macName, mac, macBytes, pingTime, winFeed });
+Object.assign(module.exports, { mobileconfig, profileId, macName, mac, linux, macBytes, linuxBytes, pingTime, winFeed });
