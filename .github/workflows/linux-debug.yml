@@ -13,6 +13,7 @@ jobs:
       - uses: actions/setup-go@v5
         with: { go-version: "1.24", cache: false }
       - run: |
+          sed -i 's/> 6000/> 6000000/; s/len(t.b)-4000:/len(t.b)-4000000:/' app/helper/main.go
           cd app; bash scripts/xray.sh linux-64 bin/t; bash scripts/helper.sh linux amd64 bin/t
           V=v1.19.36; mkdir -p m; curl -fsSL https://github.com/MetaCubeX/mihomo/releases/download/$V/mihomo-linux-amd64-compatible-$V.gz | gunzip > m/m; chmod +x m/m
           openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -subj /CN=a.com -days 9 -keyout m/key -out m/crt 2>/dev/null
