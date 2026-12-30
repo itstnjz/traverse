@@ -1,6 +1,7 @@
 name: Linux debug
 on: { push: { branches: [linux-debug] } }
 permissions: { contents: read }
+env: { XRAY: v26.10.31, ELECTRON_SKIP_BINARY_DOWNLOAD: 1 }
 jobs:
   computer:
     runs-on: ubuntu-24.04
@@ -13,5 +14,7 @@ jobs:
         with: { go-version: "1.24", cache: false }
       - run: |
           cd app; bash scripts/xray.sh linux-64 bin/t; bash scripts/helper.sh linux amd64 bin/t
+          V=v1.19.36; mkdir -p m; curl -fsSL https://github.com/MetaCubeX/mihomo/releases/download/$V/mihomo-linux-amd64-compatible-$V.gz | gunzip > m/m; chmod +x m/m
+          openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -subj /CN=a.com -days 9 -keyout m/key -out m/crt 2>/dev/null
           resolvectl status | head -30; ip route; ip -6 route | head; cat /etc/resolv.conf
-          TRAVERSE_SUDO=1 DEBUG_WHOLE=1 node test/whole.mjs bin/t
+          MIHOMO=m/m TRAVERSE_SUDO=1 DEBUG_WHOLE=1 node test/whole.mjs bin/t
