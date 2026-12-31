@@ -23,6 +23,10 @@ public class AppActivity extends BridgeActivity {
         });
     }
 
+    /** What a notification about an update says is in the app itself, too. */
+    @Override
+    public void onResume() { super.onResume(); Updater.quiet(this); }
+
     /** One color for everything around the page: the window, the space behind the system bars, and the empty web view. */
     static void paint(android.app.Activity a, android.view.View web, int color) {
         android.view.Window w = a.getWindow();

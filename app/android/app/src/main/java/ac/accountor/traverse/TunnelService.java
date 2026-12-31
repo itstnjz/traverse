@@ -43,10 +43,10 @@ public class TunnelService extends VpnService {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int id) {
-        String action = intent == null ? STOP : intent.getAction();
+        String action = intent == null ? START : intent.getAction();
         // Android ended the app while the VPN was on, and Keeper started it again: go on as before.
-        boolean back = START.equals(action) && intent.getBooleanExtra("back", false);
-        if (back && running) return START_NOT_STICKY;
+        boolean back = START.equals(action) && (intent == null || intent.getBooleanExtra("back", false));
+        if (back && running) return START_STICKY;
         if (back) own = false;
         if (back && !recall()) action = STOP;
         if (START.equals(action)) starts++;
@@ -58,7 +58,7 @@ public class TunnelService extends VpnService {
         } else {
             work.execute(() -> end(null, id));
         }
-        return START_NOT_STICKY;
+        return START.equals(action) && !own ? START_STICKY : START_NOT_STICKY; // Android starts it again by itself, with an empty intent
     }
 
     private final android.os.Binder life = new android.os.Binder();
@@ -167,10 +167,15 @@ public class TunnelService extends VpnService {
         if (guard != null) return;
         guard = Executors.newSingleThreadScheduledExecutor();
         long[] s = {0, 0}; // since when no route answers; what had come in by then
+        long[] z = {android.os.SystemClock.elapsedRealtime(), android.os.SystemClock.uptimeMillis(), 0}; // both clocks, and what the second one missed
         guard.scheduleWithFixedDelay(() -> {
             try {
                 long now = android.os.SystemClock.elapsedRealtime();
+                long up = android.os.SystemClock.uptimeMillis(), slept = now - z[0] - (up - z[1]);
+                z[0] = now; z[1] = up;
                 if (!running) { s[0] = 0; return; }
+                if (Side.revive(TunnelService.this)) return;
+                if (slept > 20000) stale(1500); // the phone was asleep, and whoever is at the other end may have hung up
                 if (offline > 0) { s[0] = 0; if (now - offline > 5000) Card.warn(this, "net"); return; }
                 org.json.JSONObject m = new org.json.JSONObject(VpnPlugin.vars()), q = m.optJSONObject("observatory"), o = m.getJSONObject("stats").getJSONObject("outbound");
                 boolean alive = false; long in = 0;
@@ -179,9 +184,87 @@ public class TunnelService extends VpnService {
                 if (alive) { worked = true; s[0] = 0; Card.warn(this, ""); return; }
                 if (!worked || q == null || q.length() == 0) return; // still being tried for the first time
                 if (s[0] == 0 || in - s[1] > 20000) { s[0] = now; s[1] = in; return; }
-                if (now - s[0] > (config != null && config.contains("onion.accline") ? 45000 : 4500)) Card.warn(this, "drop");
+                if (now - s[0] > (config != null && config.contains("onion.accline") ? 45000 : 4500)) { Card.warn(this, "drop"); if (!Updater.visible()) stale(0); }
             } catch (Exception ignored) { }
         }, 3, 3, java.util.concurrent.TimeUnit.SECONDS);
+    }
+
+    private final java.util.concurrent.ScheduledExecutorService nurse = Executors.newSingleThreadScheduledExecutor();
+    private final java.util.concurrent.atomic.AtomicBoolean asked = new java.util.concurrent.atomic.AtomicBoolean();
+    private volatile long mended; private volatile int mends;
+
+    /**
+     * Connections from before a sleep or another network can be dead without anybody saying so: those over UDP, and those that
+     * carry many requests at once. Then the VPN looks connected and nothing loads. So a request is really sent, and if none
+     * comes back, the connection is made anew, with everything as it was. The app does not have to be open for this.
+     */
+    private void stale(long in) {
+        if (own || !asked.compareAndSet(false, true)) return;
+        try { nurse.schedule(() -> {
+            asked.set(false);
+            long now = android.os.SystemClock.elapsedRealtime();
+            if (!running || !worked || offline > 0 || now - mended < Math.min(300000, 10000L << Math.min(5, mends))) return;
+            if (passes(3000) || passes(5000)) { mends = 0; return; }
+            if (!running || offline > 0) return;
+            mended = android.os.SystemClock.elapsedRealtime(); mends++;
+            int id = last;
+            long from = since;
+            work.execute(() -> { if (id == last && running) { begin(id); since = from; } });
+        }, in, java.util.concurrent.TimeUnit.MILLISECONDS); } catch (java.util.concurrent.RejectedExecutionException ignored) { }
+    }
+
+    /** Whether something comes back through the VPN. It goes in through Xray's own door, since this app is outside the VPN. */
+    private static boolean passes(int ms) {
+        for (String u : new String[] {"http://cp.cloudflare.com/generate_204", "http://connectivitycheck.gstatic.com/generate_204"}) try {
+            java.net.HttpURLConnection h = (java.net.HttpURLConnection) new java.net.URL(u).openConnection(new java.net.Proxy(java.net.Proxy.Type.HTTP, new java.net.InetSocketAddress("127.0.0.1", door())));
+            try {
+                h.setConnectTimeout(ms); h.setReadTimeout(ms); h.setUseCaches(false); h.setInstanceFollowRedirects(false); h.setRequestProperty("Connection", "close");
+                if (h.getResponseCode() == 204) return true;
+            } finally { h.disconnect(); }
+        } catch (Exception ignored) { }
+        return false;
+    }
+
+    private static int door; private static String doorOf;
+    /** The port of the HTTP door in the running configuration. After a restart by Android nobody else knows it. */
+    private static synchronized int door() throws Exception {
+        String c = config;
+        if (c.equals(doorOf)) return door;
+        org.json.JSONArray l = new org.json.JSONObject(c).getJSONArray("inbounds");
+        for (int i = 0; i < l.length(); i++) if ("http".equals(l.getJSONObject(i).optString("protocol")) || "mixed".equals(l.getJSONObject(i).optString("protocol"))) { door = l.getJSONObject(i).getInt("port"); doorOf = c; return door; }
+        throw new IllegalStateException("no door");
+    }
+
+    private android.os.PowerManager.WakeLock awake;
+    /**
+     * A phone that sleeps sends nothing, and networks forget a UDP connection after half a minute of silence. While one of
+     * those carries the VPN, the processor may rest but not stop. TCP does not need this.
+     */
+    private void stay(boolean on) {
+        try {
+            if (!on) { if (awake != null && awake.isHeld()) awake.release(); awake = null; return; }
+            if (awake != null || !overUdp(config)) return;
+            awake = getSystemService(android.os.PowerManager.class).newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "AcclineVPN:udp");
+            awake.setReferenceCounted(false);
+            awake.acquire();
+        } catch (RuntimeException ignored) { }
+    }
+
+    static boolean overUdp(String config) {
+        try {
+            org.json.JSONObject c = new org.json.JSONObject(config);
+            org.json.JSONArray side = c.optJSONArray("side"), l = c.getJSONArray("outbounds");
+            if (side != null && side.length() > 0) return true;
+            int all = 0, udp = 0;
+            for (int i = 0; i < l.length(); i++) {
+                org.json.JSONObject o = l.getJSONObject(i), n = o.optJSONObject("streamSettings");
+                if (!o.optString("tag").startsWith("px-")) continue;
+                all++;
+                String net = n == null ? "" : n.optString("network");
+                if ("wireguard".equals(o.optString("protocol")) || "hysteria".equals(o.optString("protocol")) || "hysteria".equals(net) || "kcp".equals(net) || "mkcp".equals(net) || "quic".equals(net)) udp++;
+            }
+            return udp > 0 && udp * 2 >= all;
+        } catch (Exception e) { return false; }
     }
 
     private static volatile int starts;
@@ -248,6 +331,7 @@ public class TunnelService extends VpnService {
             since = System.currentTimeMillis();
             self = this;
             keep(true);
+            stay(true);
             note();
             watch();
             tell(true, null);
@@ -260,7 +344,8 @@ public class TunnelService extends VpnService {
     private void follow() {
         if (network != null) return;
         network = new ConnectivityManager.NetworkCallback() {
-            @Override public void onAvailable(Network n) { offline = 0; setUnderlyingNetworks(new Network[] {n}); }
+            private Network at;
+            @Override public void onAvailable(Network n) { offline = 0; setUnderlyingNetworks(new Network[] {n}); if (at != null && !at.equals(n)) stale(2500); at = n; }
             @Override public void onLost(Network n) { offline = android.os.SystemClock.elapsedRealtime(); setUnderlyingNetworks(null); }
         };
         NetworkRequest q = new NetworkRequest.Builder().addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN).build();
@@ -274,6 +359,7 @@ public class TunnelService extends VpnService {
     }
 
     private void release() {
+        stay(false);
         Side.stop();
         if (core != null) {
             try { core.stopLoop(); } catch (Exception ignored) { }
@@ -322,5 +408,5 @@ public class TunnelService extends VpnService {
         taken = true;
         try { work.execute(() -> end(null, last)); } catch (java.util.concurrent.RejectedExecutionException ignored) { }
     }
-    @Override public void onDestroy() { Keeper.kept(this).delete(); keep(false); work.execute(this::release); work.shutdown(); super.onDestroy(); }
+    @Override public void onDestroy() { Keeper.kept(this).delete(); keep(false); nurse.shutdownNow(); work.execute(this::release); work.shutdown(); super.onDestroy(); }
 }

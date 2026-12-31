@@ -136,6 +136,7 @@ public class Card extends BroadcastReceiver {
         if (r != null) r.run();
         else if (Build.VERSION.SDK_INT >= 30) {
             PendingResult p = goAsync();
+            IkeService.set(c.getApplicationContext(), false);
             new Thread(() -> { try { Ikev2.stop(c.getApplicationContext()); } finally { p.finish(); } }).start();
         }
     }

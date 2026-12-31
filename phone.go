@@ -45,6 +45,7 @@ type Phone struct {
 	Exit int64  `json:"exit"` // the chosen location, -1 for the entry server itself
 	At   int64  `json:"at"`
 	PhoneSet
+	Ver  string   `json:"ver,omitempty"`  // the profile that it was given last, see profileVer
 	Push *PushSub `json:"push,omitempty"` // where to tell it that the VPN ended
 }
 

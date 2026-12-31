@@ -516,6 +516,7 @@ public class VpnPlugin extends Plugin {
             try {
                 Ikev2.connect(getContext(), () -> ike.get() == me);
                 ikeMiss = 0; ikeSeen = System.currentTimeMillis(); ikeOn = true;
+                IkeService.set(getContext(), true);
                 call.resolve();
             } catch (Exception e) {
                 call.reject(String.valueOf(e.getMessage()));
@@ -527,6 +528,7 @@ public class VpnPlugin extends Plugin {
     public void ikev2Stop(PluginCall call) {
         ike.incrementAndGet();
         ikeOn = false;
+        if (Build.VERSION.SDK_INT >= 30) IkeService.set(getContext(), false);
         if (Build.VERSION.SDK_INT >= 30) pool.execute(() -> { Ikev2.stop(getContext()); call.resolve(); });
         else call.resolve();
     }
@@ -542,6 +544,19 @@ public class VpnPlugin extends Plugin {
             }
             call.resolve(new JSObject().put("connected", up && ikeMiss < 3));
         });
+    }
+
+    /** Many phones end apps in the background to save battery, a VPN too, unless the person allows this one to go on. */
+    @PluginMethod
+    public void battery(PluginCall call) {
+        android.os.PowerManager m = getContext().getSystemService(android.os.PowerManager.class);
+        boolean ok = m.isIgnoringBatteryOptimizations(getContext().getPackageName());
+        if (!ok && Boolean.TRUE.equals(call.getBoolean("ask", false))) try {
+            getActivity().startActivity(new Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getContext().getPackageName())));
+        } catch (RuntimeException e) {
+            try { getActivity().startActivity(new Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)); } catch (RuntimeException ignored) { }
+        }
+        call.resolve(new JSObject().put("ok", ok));
     }
 
     /** Hands an OpenVPN profile to the OpenVPN app. */

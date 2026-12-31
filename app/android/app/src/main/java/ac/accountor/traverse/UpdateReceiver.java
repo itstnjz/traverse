@@ -14,7 +14,7 @@ public class UpdateReceiver extends BroadcastReceiver {
     @SuppressWarnings("deprecation")
     public void onReceive(Context c, Intent i) {
         if (Intent.ACTION_MY_PACKAGE_REPLACED.equals(i.getAction())) {
-            try { Updater.note(c, c.getString(R.string.update_done, Updater.installed(c)), c.getString(R.string.update_open), Updater.open(c)); } catch (Exception ignored) { }
+            Updater.quiet(c); // the update is done, so nothing about it stays behind
             return;
         }
         if (!STATUS.equals(i.getAction())) return;

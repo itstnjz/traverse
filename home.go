@@ -143,7 +143,8 @@ func (a *App) serveHome(w http.ResponseWriter, r *http.Request, u *User, file st
 			notFound(w)
 			return true
 		}
-		a.phoneOf(u.ID, dev, func(*Phone) {})
+		ver := a.profileVer(u) // before the store is locked
+		a.phoneOf(u.ID, dev, func(p *Phone) { p.Ver = ver })
 		h.Set("Content-Type", profileType) // and nothing that says "attachment": Safari would keep it as a file
 		h.Set("Cache-Control", "no-store")
 		w.Write(b)
@@ -181,7 +182,13 @@ func (a *App) serveHome(w http.ResponseWriter, r *http.Request, u *User, file st
 			"server": a.st.Settings().ServerName, "ready": ok || !u.CanConnect(time.Now().Unix()), "trigger": homeTrigger, "at": time.Now().Unix(), "now": a.planState(u, clientIP(r)), "sub": a.homeSub(u, dev), "v": homeVer, "profile": a.profileVer(u), "push": key}})
 	case "home/ver":
 		h.Set("Cache-Control", "no-store")
-		reply(w, 200, M{"v": homeVer, "version": homeInfo["version"], "notes": homeInfo["notes"], "profile": a.profileVer(u)})
+		mine := ""
+		for _, p := range u.Phones {
+			if p.ID == devOf(r) {
+				mine = p.Ver
+			}
+		}
+		reply(w, 200, M{"v": homeVer, "version": homeInfo["version"], "notes": homeInfo["notes"], "profile": a.profileVer(u), "mine": mine})
 	case "home/manifest.json":
 		h.Set("Content-Type", "application/manifest+json")
 		h.Set("Cache-Control", "no-cache")

@@ -138,7 +138,7 @@ final class Updater {
                     }
                 }
                 if (!answered) { if (state.equals(NONE) || state.equals(ERROR)) set(ERROR, "The update server did not answer. Try again later."); return; }
-                if (pick == null) { clean(c, null); version = ""; set(NONE, null); return; }
+                if (pick == null) { clean(c, null); version = ""; quiet(c); set(NONE, null); return; }
                 boolean same = best.equals(version) && state.equals(READY);
                 file = pick; small = less; wanted = pick.getString("sha256"); from = at; version = best; notes = text;
                 clean(c, apk(c));
@@ -262,11 +262,14 @@ final class Updater {
         return PendingIntent.getActivity(c, 2, new Intent(c, AppActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
     }
 
+    private static final int NOTE = 6; // 5 is for an interrupted connection
+    static void quiet(Context c) { c.getSystemService(NotificationManager.class).cancel(NOTE); }
+
     static void note(Context c, String title, String text, PendingIntent go) {
         NotificationManager m = c.getSystemService(NotificationManager.class);
         if (Build.VERSION.SDK_INT >= 26) m.createNotificationChannel(new NotificationChannel("updates", c.getString(R.string.updates), NotificationManager.IMPORTANCE_DEFAULT));
         Notification n = new NotificationCompat.Builder(c, "updates").setSmallIcon(R.drawable.ic_stat).setContentTitle(title).setContentText(text).setContentIntent(go).setAutoCancel(true).build();
-        try { m.notify(5, n); } catch (SecurityException ignored) { }
+        try { m.notify(NOTE, n); } catch (SecurityException ignored) { }
     }
 
     static void schedule(Context c) {

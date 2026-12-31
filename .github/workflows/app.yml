@@ -58,6 +58,7 @@ jobs:
           cd android && chmod +x gradlew
           for n in 1 2 3; do ./gradlew assembleRelease --no-daemon --console=plain && break; [ $n = 3 ] && exit 1; sleep $((n * 60)); done
       - run: |
+          A=$(ls $ANDROID_HOME/build-tools/*/aapt2 | tail -1); V=$(node -p 'require("./package.json").version'); $A dump badging android/app/build/outputs/apk/release/app-release.apk | grep -q "versionName='$V'" || { echo "the app does not say $V"; exit 1; }
           cp android/app/build/outputs/apk/release/app-release.apk AcclineVPN.apk && ls -la AcclineVPN.apk && unzip -l AcclineVPN.apk | grep -E "libgojni|libside|geo|index.html"
           bash scripts/before.sh AcclineVPN.patch; node scripts/patch.mjs AcclineVPN.apk AcclineVPN.patch "$(jq -r .version package.json)" before/AcclineVPN.patch
       - uses: actions/upload-artifact@v4

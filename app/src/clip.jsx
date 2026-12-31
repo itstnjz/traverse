@@ -50,7 +50,7 @@ async function started(secs, each) {
   const mine = ++run, from = Date.now(); let got = null; tried = 0; hushed = false;
   // Longer as long as the phone is seen trying: then Settings says "Connecting" too.
   for (let i = 0; !got && Date.now() - from < (waiting || Date.now() - tried < 4000 ? 50 : secs) * 1000; i++) {
-    each(i); if (i) prod();
+    if (each(i, Date.now() - from) === false) break; if (i) prod();
     log.asked++; timed(`${BASE}/state?${me}exit=&ip=${own()}`, 4000).then((r) => (r.ok ? r.json() : null)).then((x) => { if (x) log.heard++; if (x?.try) { tried = Date.now(); log.tried = true; } if (x?.on && mine === run) got ||= x; }).catch(() => {});
     for (let k = 0; k < 5 && !got; k++) await sleep(80); if (mine !== run) throw new Error("replaced");
   }
@@ -64,7 +64,7 @@ const profile = q.get("v") || "", UP = { state: "none", version: "", notes: "", 
 const outdated = (now) => !!dev && !!now && (profile ? now !== profile : now.split(".")[0] !== "1"); // icons from before 2.19 do not say it
 async function newest(auto) {
   if (auto !== undefined) { keep.set("auto", auto); UP.auto = auto; }
-  const r = await timed(`${BASE}/home/ver?${me}`, 8000); if (!r.ok) throw new Error("ver"); const x = await r.json(), page = !!x.v && !!D.v && x.v !== D.v, old = outdated(x.profile);
+  const r = await timed(`${BASE}/home/ver?${me}`, 8000); if (!r.ok) throw new Error("ver"); const x = await r.json(), page = !!x.v && !!D.v && x.v !== D.v, old = outdated(x.profile) && x.mine !== x.profile; // the icon keeps saying the profile that it was made with, so the server's memory of the last one counts too
   if (page && UP.auto && performance.now() < 12000 && sessionStorage.getItem("tv-re") !== x.v) { sessionStorage.setItem("tv-re", x.v); return renew(); }
   return tell({ state: page || old ? "ready" : "none", version: page ? x.version : __VERSION__, notes: page ? x.notes : "", profile: old && !page });
 }
@@ -101,16 +101,26 @@ globalThis.traverse = {
     speed: true, every: 1000,
     /* iOS starts the VPN first. The location is told to the server meanwhile, which may be out of reach until the VPN is on, so a
        failure there never stops the VPN from starting: it is told once more as soon as it is on. */
-    async start(to) {
+    async start(to, _, round) {
       const place = to?.host, sc = keep.get("sc"), was = S.on ? (dev ? await look().catch(() => null) : S) : null;
       if (was?.on) { if (dev && place && was.exit !== place) { await go(place); return server((await look().catch(() => null)) || S); } return server(was); }
       Object.assign(log, { knocks: [], asked: 0, heard: 0, go: "", tried: false }); const told = dev && place ? go(place).then(() => ((log.go = "yes"), true), () => ((log.go = "no"), false)) : Promise.resolve(true);
-      let s = await (dev ? started : until.bind(null, true))(sc ? 20 : 16, sc ? (i) => i || shortcut() : (i) => (i % 5 || (waiting && (i % 40 || Date.now() - tried < 4000))) || knock()).finally(settle);
+      /* iOS starts only the VPN that is ticked in its Settings, and no page can move the tick. Another VPN app takes it for itself.
+         Then the server hears nothing from the phone although the internet works, and that is clear within seconds. Apple's own
+         Shortcuts app can start any VPN, ticked or not, so with a shortcut it goes on from there. */
+      /* A request that iOS holds back means the opposite: it is connecting. */
+      let handed = 0; const refused = () => !waiting && log.heard >= 3 && !tried;
+      const each = (i, ms) => {
+        if (sc && !round && !handed && !tried && (!dev || ms > (refused() ? 5000 : 14000))) { handed = Date.now(); settle(); shortcut(); return; }
+        if (handed) return; if (!sc && dev && ms > 9000 && refused()) return false;
+        (i % 5 || (waiting && (i % 40 || Date.now() - tried < 4000))) || knock();
+      };
+      let s = await (dev ? started : until.bind(null, true))(sc ? 45 : 16, each).finally(settle);
       if (!s) throw Object.assign(new Error("The VPN didn't start"), { code: "TICK" });
       if (!(await Promise.race([told, sleep(1500).then(() => null)])) || (dev && place && s.exit !== place)) { known = false; await go(place).catch(() => {}); s = (await look().catch(() => null)) || s; }
       return server(s.on ? s : { ...s, on: true });
     },
-    async stop() { run++; settle(); if (known && !S.on) return; if (keep.get("sc")) shortcut(); else await timed(`${BASE}/off?${me}exit=${encodeURIComponent(seen)}&ip=${own()}`, 5000, { method: "POST" }).catch(() => {}); if (!(await until(false, 16))) throw Object.assign(new Error("still"), { code: "STILL" }); },
+    async stop() { run++; settle(); if (known && !S.on) return; await timed(`${BASE}/off?${me}exit=${encodeURIComponent(seen)}&ip=${own()}`, 5000, { method: "POST" }).catch(() => {}); if (!(await until(false, 16))) throw Object.assign(new Error("still"), { code: "STILL" }); },
     status: async () => (await look()).on,
     /** Whether the iPhone is just connecting, as far as the server can see. */
     trying: () => !S.on && !!S.try,
@@ -118,7 +128,7 @@ globalThis.traverse = {
        A little longer than iOS needs, unless somebody presses the button again. */
     async quiet() {
       const mine = ++run; settle(); hushed = true; const off = () => timed(`${BASE}/off?${me}exit=&ip=${own()}`, 5000, { method: "POST" }).catch(() => {});
-      if (!dev || keep.get("sc")) return; await off();
+      if (!dev) return; await off();
       for (let calm = Date.now(), end = calm + 45000; Date.now() < end && Date.now() - calm < 7000 && mine === run; ) { await sleep(900); if (mine !== run) return; const s = await look().catch(() => null); if (mine !== run) return; if (s?.on || s?.held) { await off(); calm = Date.now(); } else if (s?.try) calm = Date.now(); }
       if (mine === run) hushed = false;
     },

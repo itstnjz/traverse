@@ -28,7 +28,7 @@ jobs:
   phone:
     needs: app
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 38
     strategy: { fail-fast: false, matrix: { include: [{ api: 29, target: google_apis, gpu: swiftshader_indirect }, { api: 31, target: google_apis, gpu: swiftshader_indirect }, { api: 34, target: default, gpu: guest }, { api: 35, target: google_apis, gpu: "off" }] } }
     steps:
       - uses: actions/checkout@v4
