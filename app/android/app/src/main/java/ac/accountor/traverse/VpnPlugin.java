@@ -212,14 +212,17 @@ public class VpnPlugin extends Plugin {
     public void myIp(PluginCall call) {
         boolean vpn = Boolean.TRUE.equals(call.getBoolean("vpn", false));
         pool.execute(() -> {
-            for (String u : new String[] {"https://www.cloudflare.com/cdn-cgi/trace", "https://1.1.1.1/cdn-cgi/trace"}) try {
+            for (String u : new String[] {"https://www.cloudflare.com/cdn-cgi/trace", "https://1.1.1.1/cdn-cgi/trace", "https://checkip.amazonaws.com/"}) try {
                 java.net.Proxy p = vpn ? new java.net.Proxy(java.net.Proxy.Type.HTTP, new InetSocketAddress("127.0.0.1", proxyPort)) : java.net.Proxy.NO_PROXY;
                 HttpURLConnection c = (HttpURLConnection) new URL(u).openConnection(p);
                 c.setConnectTimeout(6000);
                 c.setReadTimeout(6000);
                 c.setUseCaches(false);
                 c.setRequestProperty("Connection", "close");
-                call.resolve(new JSObject().put("text", read(c.getInputStream(), 8192)));
+                String x = read(c.getInputStream(), 8192).trim();
+                if (x.matches("[\\d.]{7,15}")) x = "ip=" + x;
+                if (!x.contains("ip=")) continue;
+                call.resolve(new JSObject().put("text", x));
                 return;
             } catch (Exception ignored) { }
             call.reject("no answer");

@@ -25,6 +25,9 @@ import { CheckSheet } from "./check.jsx";
 import { GuideSheet } from "./clip-guide.jsx";
 import { DetailsSheet, readTrace, GeoSheet, geoPoint, UpdateBar, UpdateSheet, updateSources, updateLine, newer } from "./extras.jsx";
 setSide(!!bridge.side);
+const desk = ["win32", "darwin", "linux"].includes(bridge.platform);
+// Until 2.31 AcclineVPN on a computer covered only browsers unless this was switched on, so other programs kept the person's own address.
+if (desk && !load("whole1", 0)) { save("opt", { ...load("opt", {}), whole: true }); save("whole1", 1); }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /** The device tells its time zone, so that a day ends at midnight where the person is. */
 const zoned = (u, more = "") => (/\/s\/[\w-]+\/?$/.test(u) ? `${u}?${more}tz=${-new Date().getTimezoneOffset()}` : u);
@@ -51,7 +54,7 @@ function App() {
   document.documentElement.lang = lang; document.documentElement.dir = lang === "fa" ? "rtl" : "ltr";
   const toast = (m, bad, ms = 3600) => { const k = Math.random(); setMsg({ m, bad, k }); setTimeout(() => setMsg((x) => (x?.k === k ? null : x)), ms); };
   const all = sub ? [...sub.servers, ...(sub.mine || []).map(parseLink).filter(Boolean)] : [], gs = groups(all), cur = sel === "auto" || modeOf(sel).k || inPlace(all, sel).length ? sel : inPlace(all, countryIn(sel)).length ? countryIn(sel) : "auto", kindNow = modeOf(cur).k, code = countryIn(cur), proto = choice(all, cur, want).proto;
-  S.current.all = all;
+  S.current.all = all; S.current.cur = cur;
   const put = (s) => { setSub(s); save("sub", s); };
   /** The time to each place: the one ping of this app, shown in the list, on the home screen, in the details and in the speed test. */
   const measure = async (servers) => {
@@ -82,11 +85,16 @@ function App() {
     bridge.back(() => { S.current.sheet ? closeRef.current() : S.current.ask ? setAsk("") : S.current.page !== HOME ? setP(HOME) : bridge.exit(); });
   }, [!!sub]);
   // The address that websites see, asked again whenever the connection changes.
-  const [ip, setIp] = useState(null), [net, setNet] = useState(0), ipRun = useRef(0);
+  const [ip, setIp] = useState(null), [net, setNet] = useState(0), ipRun = useRef(0), mute = useRef(0);
   useEffect(() => { const f = () => setNet(Date.now()); addEventListener("online", f); return () => removeEventListener("online", f); }, []);
   useEffect(() => {
-    const id = ++ipRun.current; setIp(null); if (!sub || !bridge.myIp || st === "connecting") return;
-    (async () => { for (let i = 0; i < 4 && ipRun.current === id; i++) { try { const r = readTrace(await bridge.myIp(st === "on" && !nat.current)); if (ipRun.current !== id) return; if (r) return setIp(r); } catch {} await sleep(1500 * (i + 1)); } })();
+    const id = ++ipRun.current, mine = () => ipRun.current === id, vpn = st === "on" && !nat.current; setIp(null); if (!sub || !bridge.myIp || st === "connecting") return;
+    (async () => { for (let i = 0; mine(); i++) {
+      try { const r = readTrace(await bridge.myIp(vpn)); if (!mine()) return; if (r) return setIp(r); } catch {} if (!mine()) return;
+      // Connected, but no website answers: this way carries nothing, whatever the small check said. Another one is looked for, once in a while.
+      if (i === 2 && vpn && (desk || bridge.platform === "android") && !used.current[0]?.via && !(prev.current?.down > 3e5) && Date.now() - mute.current > 3e5 && (await online()) && mine()) { mute.current = Date.now(); save("win", Object.fromEntries(Object.entries(load("win", {})).filter(([k]) => !k.startsWith(S.current.cur + "|")))); toast(t("This route is connected but carries nothing. Looking for another one."), 1, 6000); return S.current.connect(undefined, undefined, true); }
+      await sleep(Math.min(10000, 1500 * (i + 1)));
+    } })();
   }, [st, net, !!sub]);
   const [up, setUp] = useState(null), [later, setLater_] = useState(() => load("later", "")), upKey = (u) => u.version + (u.profile ? "+vpn" : ""), setLater = (v) => { setLater_(v); save("later", v); }, checkUp = (auto) => bridge.update.check(updateSources(sub), auto).then((x) => { learnSupport(x?.support); setUp(x); });
   useEffect(() => { if (!sub || !bridge.update) return; bridge.update.on(setUp); if (bridge.clip) bridge.clip.onProfile(() => { setSheet(""); setGuide("profile"); }); const go = () => checkUp().catch(() => {}), i = setInterval(go, 6 * 36e5); go();
@@ -181,7 +189,7 @@ function App() {
   };
   const [recent, setRecent] = useState(() => load("recent", [])), keepIn = (to) => { const h = used.current[0], at = to === "auto" ? [h?.c, h?.city].filter((x) => x && x !== "??").join("/") : to; if (at) setRecent((l) => { const n = remember(l, at); save("recent", n); return n; }); };
   /** Goes through sets of doors until one carries a real request. After a drop it keeps looking until told to stop. */
-  const ident = useRef(""), tryEnd = useRef(0), stuck = useRef(false); useEffect(() => { stuck.current = false; }, [opt.whole]); // whole-computer protection did not get through here, so until it is switched on again only browsers are covered
+  const ident = useRef(""), tryEnd = useRef(0), cover = useRef(opt.whole), stuck = useRef(false); useEffect(() => { stuck.current = false; }, [opt.whole]); // whole-computer protection did not get through here, so until it is switched on again only browsers are covered
   const connect = async (to = cur, o = { ...DEFAULTS, ...load("opt", {}) }, lost = false, wish = want) => {
     if (stuck.current && o.whole && !o.kill) o = { ...o, whole: false, sysProxy: true };
     const sp = modeOf(to).k, chained = sp === "double" || sp === "onion";
@@ -234,6 +242,7 @@ function App() {
     /** How long the ways from last time get: a few times what they needed then, for one of them may have been closed since. */
     const patience = (w) => (sp === "onion" ? 30000 : Math.min(chained ? 6000 : 3500, Math.max(chained ? 2500 : 1500, (w.ms || 700) * 4 + 700) + (o.whole ? 1200 : 0)));
     const done = (keep, backup, m, how, k) => {
+      cover.current = !!o.whole;
       if (!game) { const was = load("plan", null); if (k && (was?.k !== k || Date.now() - was.at > 216e5)) save("plan", { k, at: Date.now() }); save("win", noteWin(load("win", {}), key, keep, backup, { k, cut: !!how.fragment, ms: m.delays[m.best] || 0 })); }
       used.current = keep.map(({ country: c, city, route, port, bridge: b, host, kind, own, through: v, tor }) => ({ c: c || "??", city, route, port, bridge: b, host, kind, own, ...(v ? { via: { c: v.country || "??", city: v.city, host: v.host, kind: v.kind, route: v.route, port: v.port, bridge: v.bridge, own: v.own }, tor: !!tor } : {}) })); save("used", used.current);
       setStat({ up: 0, down: 0, best: m.best }); lane.current = chained ? pass : null; setSince(Date.now()); setSt("on"); keepIn(to); navigator.vibrate?.(18);
@@ -294,7 +303,7 @@ function App() {
       }
     } catch (e) {
       if (live() && e.code === "DENIED" && o.whole) { // without the permission only this protection is left out, not every location
-        const p = { ...o, whole: false, kill: false }; setOpt(p); save("opt", p); toast(t("Without your permission AcclineVPN cannot protect the whole computer, so that is off now."), 1, 7000); return connect(to, p, lost, wish);
+        const p = { ...o, whole: false, kill: false }; setOpt(p); save("opt", p); toast(/permission/.test(e.message) ? t("Without your permission AcclineVPN cannot protect the whole computer, so that is off now.") : t(e.message), 1, 9000); return connect(to, p, lost, wish);
       }
       if (!live()) return;
       if (e.code) { bridge.stop().catch(() => {}); setErr(t(e.message)); setSt("error"); return; } // something only the person can change, such as a permission
@@ -344,10 +353,11 @@ function App() {
   closeRef.current = closeSheet;
   const putMine = (l) => { put({ ...sub, mine: l }); test({ ...sub, mine: l }); };
   if (!sub) return <Start clip={bridge.clipboard} learn={() => bridge.update?.check(updateSources(null)).then((x) => learnSupport(x?.support))} add={async (u, links, still) => { const s = links ? { url: "", servers: [], mine: links, title: "", used: 0, total: 0, expire: 0, hours: 1e6, at: Date.now(), app: 2 } : { ...(await fetchSub({ url: u }, supportOn())), app: 2 }; if (still && !still()) return; await closeSupport(); put(s); setSel("auto"); setP(HOME); test(s); }} />;
+  const part = desk && st === "on" && !nat.current && !cover.current && opt.sysProxy !== false, all_ = () => { const o = { ...opt, whole: true }; stuck.current = false; setOpt(o); save("opt", o); connect(cur, o); };
   const route = st === "on" && stat.best >= 0 ? used.current[stat.best] : null, real = cur === "auto" && route?.c ? route.c : cur, first = hop?.via, cls = (i) => "page " + (page === i ? "on" : i < page ? "l" : "r"), P = { all, recent, use: (c) => chooseAny(c, true), forget: () => { setRecent([]); save("recent", []); }, fresh: bridge.platform === "ios" ? null : () => { ident.current = ""; setSheet(""); setP(HOME); toast(t("A new path through the Tor network is being built.")); connect(cur); }, gs, sel: kindNow ? "" : code, here, proto, st, pings, choose, cur };
   return <><div class={"frame" + (page === HOME ? " at-home" : "")}><div class="stage">
     <Places cls={cls(0)} {...P} busy={busy || upd} test={() => { test(); update(true); }} />
-    <Home net={net_} busy={!!sheet} check={() => setSheet("check")} cls={cls(HOME)} to={target} from={mine} {...{ st, seek, stat, since, err }} shown={page === HOME} top={newer(up) && up.state !== "loading" && later !== upKey(up) && <UpdateBar u={up} go={() => setSheet("update")} later={() => setLater(upKey(up))} />} link={bridge.myIp && <LinkCard net={net_} st={st} ip={ip} proto={nat.current ? "IKEv2" : (hop?.tor ? "Onion · " : hop?.via ? t("Double") + " · " : "") + ((hop?.via || hop)?.kind || "")} route={routeName(hop)} ms={live || stat.ms || 0} fake={spot} tap={() => setSheet("details")} />} toggle={() => (st === "on" || st === "connecting" ? disconnect() : connect())}><div class="cards"><div class="chips"><button class="proto" onClick={() => setSheet("proto")}><span class="fl"><I n="proto" /></span><span class="grow"><small>{t("Protocol")}</small><b>{proto === "auto" ? t("Automatic") : <bdi>{proto}</bdi>}</b></span><I n="next" c="chev" /></button>{bridge.trips ? <button class={"proto turbo" + (opt.turbo || opt.game ? " on" : "")} aria-haspopup="dialog" onClick={() => setSheet("mode")}><span class="fl"><I n={opt.game ? "game" : "fast"} /></span><span class="grow"><small>{opt.game && st === "on" && play ? t("Game mode") : t("Mode")}</small><b>{opt.game ? (st === "on" && play ? <bdi>{N(play.ms)} ms</bdi> : t("Game")) : opt.turbo ? "Turbo" : t("Normal")}</b></span></button> : (!!bridge.race || bridge.clip?.direct) && <button class={"proto turbo" + (opt.turbo ? " on" : "")} aria-pressed={!!opt.turbo} onClick={() => { const o = { ...opt, turbo: !opt.turbo }; setOpt(o); save("opt", o); toast(t(!o.turbo ? "Turbo is off" : bridge.clip ? "Turbo is on: several routes at once" : "Turbo is on: routes are chosen by measured speed")); if (st === "on" && !bridge.clip) connect(cur, o); }}><span class="fl"><I n="fast" /></span><span class="grow"><small>Turbo</small><b>{t(opt.turbo ? "On" : "Off")}</b></span></button>}</div>{bridge.free && <div class="browse"><button class={"btn" + (st === "on" ? "" : " soft")} disabled={st !== "on"} onClick={() => bridge.browse().catch((e) => toast(e.message, 1))}>{t("Open the browser")}</button></div>}<PlaceField cur={cur} gs={gs} pings={pings} real={route?.c && route.c !== "??" ? route.c : ""} ms={live || (kindNow === "double" || kindNow === "onion" ? 0 : cur === "auto" ? pings[quickest(gs, pings)[0]] || 0 : pings[endOf(cur)] || pings[code])} open={() => setSheet("places")} /><UsageCard sub={sub} st={st} stat={stat} live={st === "on" && (!nat.current || !!stat.seen)} open={() => setSheet("usage")} /></div></Home>
+    <Home net={net_} busy={!!sheet} check={() => setSheet("check")} cls={cls(HOME)} to={target} from={mine} {...{ st, seek, stat, since, err }} shown={page === HOME} top={newer(up) && up.state !== "loading" && later !== upKey(up) && <UpdateBar u={up} go={() => setSheet("update")} later={() => setLater(upKey(up))} /> || (part && <div class="upbar" role="status"><span class="ri"><I n="alert" /></span><span class="grow"><b>{t("Only browsers use the VPN")}</b></span><button class="mini" onClick={all_}>{t("Cover all apps")}</button></div>)} link={bridge.myIp && <LinkCard net={net_} st={st} ip={ip} proto={nat.current ? "IKEv2" : (hop?.tor ? "Onion · " : hop?.via ? t("Double") + " · " : "") + ((hop?.via || hop)?.kind || "")} route={routeName(hop)} ms={live || stat.ms || 0} fake={spot} tap={() => setSheet("details")} />} toggle={() => (st === "on" || st === "connecting" ? disconnect() : connect())}><div class="cards"><div class="chips"><button class="proto" onClick={() => setSheet("proto")}><span class="fl"><I n="proto" /></span><span class="grow"><small>{t("Protocol")}</small><b>{proto === "auto" ? t("Automatic") : <bdi>{proto}</bdi>}</b></span><I n="next" c="chev" /></button>{bridge.trips ? <button class={"proto turbo" + (opt.turbo || opt.game ? " on" : "")} aria-haspopup="dialog" onClick={() => setSheet("mode")}><span class="fl"><I n={opt.game ? "game" : "fast"} /></span><span class="grow"><small>{opt.game && st === "on" && play ? t("Game mode") : t("Mode")}</small><b>{opt.game ? (st === "on" && play ? <bdi>{N(play.ms)} ms</bdi> : t("Game")) : opt.turbo ? "Turbo" : t("Normal")}</b></span></button> : (!!bridge.race || bridge.clip?.direct) && <button class={"proto turbo" + (opt.turbo ? " on" : "")} aria-pressed={!!opt.turbo} onClick={() => { const o = { ...opt, turbo: !opt.turbo }; setOpt(o); save("opt", o); toast(t(!o.turbo ? "Turbo is off" : bridge.clip ? "Turbo is on: several routes at once" : "Turbo is on: routes are chosen by measured speed")); if (st === "on" && !bridge.clip) connect(cur, o); }}><span class="fl"><I n="fast" /></span><span class="grow"><small>Turbo</small><b>{t(opt.turbo ? "On" : "Off")}</b></span></button>}</div>{bridge.free && <div class="browse"><button class={"btn" + (st === "on" ? "" : " soft")} disabled={st !== "on"} onClick={() => bridge.browse().catch((e) => toast(e.message, 1))}>{t("Open the browser")}</button></div>}<PlaceField cur={cur} gs={gs} pings={pings} real={route?.c && route.c !== "??" ? route.c : ""} ms={live || (kindNow === "double" || kindNow === "onion" ? 0 : cur === "auto" ? pings[quickest(gs, pings)[0]] || 0 : pings[endOf(cur)] || pings[code])} open={() => setSheet("places")} /><UsageCard sub={sub} st={st} stat={stat} live={st === "on" && (!nat.current || !!stat.seen)} open={() => setSheet("usage")} /></div></Home>
     <div class={cls(2)}><header class="top"><div><h1>{t("Settings")}</h1><p class="sub">{sub.title || (sub.url ? t("Subscription") : t("Your own configs"))}</p></div>{sub.url && <button class={"ib" + (upd ? " busy" : "")} aria-label={t("Update now")} onClick={() => update()}><I n="refresh" /></button>}</header><div class="set">
       {sub.url && <PlanCard sub={sub} name={sub.title} shown={page === 2} open={() => setSheet("usage")} replace={bridge.clip ? null : () => setAsk("replace")} remove={() => setAsk("remove")} />}
       {bridge.clip ? <div class="card rows"><Row i="pin" a={t("Location")} b={placeName(here || cur)} go={() => setSheet("places")} /><Row i="proto" a={t("Protocol")} b={t("IKEv2 here, and the others in an app")} go={() => setSheet("proto")} /><Row i="bolt" a={t("Connection")} b={summary.conn(opt)} go={() => setSheet("conn")} />{bridge.clip.direct && <Row i="dns" a="DNS" b={summary.dns(opt)} go={() => setSheet("dns")} />}<Row i="fast" a={t("Use a shortcut instead")} b={bridge.clip.shortcut() ? t("On") : t("If the button doesn't start the VPN")} go={() => setGuide("short")} /><Row i="grid" a={t("Your plan and other devices")} b={t("Your link, and the apps for Android, Windows and Mac")} go={() => bridge.clip.safari()} /></div>
@@ -363,7 +373,7 @@ function App() {
       <div class="card pair"><span class="grow b">{t("Language")}</span><LangSeg set={(l) => { setLang(l); again(); }} /></div>
       {bridge.platform === "ios" && <Row i="lock" a={t("Your data")} b={t("What AcclineVPN stores and what your provider sees")} go={() => setSheet("data")} />}
       {bridge.free && <p class="mute small" style="padding:0 6px">{t("This free version covers its own browser. Apple allows a VPN for the whole phone only with a paid account.")}</p>}
-      {["win32", "darwin", "linux"].includes(bridge.platform) && !opt.whole && <p class="mute small" style="padding:0 6px">{t("On this computer AcclineVPN covers browsers and apps that follow the system proxy.")}</p>}
+      {desk && !opt.whole && <p class="mute small" style="padding:0 6px">{t("On this computer AcclineVPN covers browsers and apps that follow the system proxy.")}</p>}
       {bridge.wipe && <div class="card rows"><Row i="trash" a={t("Delete AcclineVPN")} b={t("With its VPN settings and everything else it added")} go={() => setAsk("wipe")} /></div>}
       <Maker />
 </div></div>

@@ -1,5 +1,5 @@
 const { app, BrowserWindow, ipcMain, net, clipboard, shell, session, Tray, Menu, nativeTheme, nativeImage, Notification, screen } = require("electron");
-const { spawn } = require("node:child_process"), fs = require("node:fs"), path = require("node:path"), N = require("node:net"), proxy = require("./sysproxy.cjs");
+const { spawn } = require("node:child_process"), fs = require("node:fs"), path = require("node:path"), N = require("node:net"), proxy = require("./sysproxy.cjs"), names = require("./names.cjs");
 const bin = process.env.TRAVERSE_BIN || (app.isPackaged ? path.join(process.resourcesPath, "bin") : path.join(__dirname, "../bin/dev"));
 // The app was called Traverse until 2.17, and its files until 2.19. Settings stay in the folder they are already in.
 const former = path.join(app.getPath("appData"), "Traverse"); app.setPath("userData", app.commandLine.getSwitchValue("user-data-dir") || (fs.existsSync(former) ? former : path.join(app.getPath("appData"), "AcclineVPN"))); app.setName("AcclineVPN");
@@ -58,15 +58,16 @@ async function halt(soft) {
 /** The whole computer: Xray runs in the helper. A new configuration replaces the old one without lifting the kill switch. */
 async function startWhole(cfg, side, o, old) {
   scoutEnd(); if (core && !whole) await halt();
+  { const t = Date.now(), at = await names.pin(cfg, side); if (at.size) tell("names", [...at].join(" "), Date.now() - t); if (old()) throw new Error("replaced"); }
   if (!(await helper.ready())) { win?.webContents.send("t:native", "helper"); const t = Date.now(); await helper.install(); tell("helper installed", Date.now() - t); } if (old()) throw new Error("replaced");
   clearInterval(watch); whole = true; const me = (core = { whole: true }); if (!process.env.TRAVERSE_NO_PROXY) await proxy.clear(saved()).catch(() => {});
   // The helper answers a while after Xray is up, so Xray itself is asked meanwhile.
   let no = null; const job = helper.call("start", { config: cfg, side, kill: !!o.kill, dns: o.dnsIp }).catch((e) => { no = e; }); me.job = job;
   for (const end = Date.now() + 22000; ; ) { if (core !== me || old()) { await job; throw new Error("stopped"); } if (no) throw no; try { await vars(); break; } catch { await sleep(50); } if (Date.now() > end) throw new Error((await helper.call("status")).error || "Xray did not start"); }
   // Windows and macOS refuse to look up .onion names, but browsers pass them on to a proxy without looking.
-  const names = !!cfg.fakedns && o.sysProxy !== false && !process.env.TRAVERSE_NO_PROXY; if (names) await proxy.set(ports[0], saved()).catch(() => {}); if (core !== me) { if (names && !core) await proxy.restore(saved()).catch(() => {}); throw new Error("stopped"); }
+  const onion = !!cfg.fakedns && o.sysProxy !== false && !process.env.TRAVERSE_NO_PROXY; if (onion) await proxy.set(ports[0], saved()).catch(() => {}); if (core !== me) { if (onion && !core) await proxy.restore(saved()).catch(() => {}); throw new Error("stopped"); }
   since = Date.now(); tell("whole started");
-  watch = setInterval(async () => { const s = await helper.call("status").catch(() => null); if (core === me && s && !s.running) { clearInterval(watch); core = null; whole = s.blocked; if (names) proxy.restore(saved()).catch(() => {}); win?.webContents.send("t:state", { running: false, error: "core" }); } }, 2000);
+  watch = setInterval(async () => { const s = await helper.call("status").catch(() => null); if (core === me && s && !s.running) { clearInterval(watch); core = null; whole = s.blocked; if (onion) proxy.restore(saved()).catch(() => {}); win?.webContents.send("t:state", { running: false, error: "core" }); } }, 2000);
 }
 async function start(cfg, title, o, old) {
   const at = (t) => cfg.inbounds.find((i) => i.tag === t)?.port || 0; ports = [at("local"), +cfg.metrics.listen.split(":")[1], at("race")];
@@ -104,6 +105,7 @@ const probe = ({ host, port, udp, quick }) => new Promise((ok) => { if (udp) ret
 
 /** Whether this computer's own programs get through, by the same path that a browser takes. Xray's own check cannot see that. */
 let byProxy = false; const tell = (...a) => process.env.TRAVERSE_SAY && console.log(...a);
+const taken = async () => { try { return (await vars()).stats?.inbound?.tun?.uplink ?? -1; } catch { return -1; } }; // bytes that came in through the VPN's network card
 async function reaches() {
   const me = core; if (!me || !["win32", "darwin", "linux"].includes(process.platform) || process.env.TRAVERSE_NO_PROXY || (!whole && !byProxy)) return true;
   await me.job; // before that the VPN's network card may not carry anything yet, and the check would go around it
@@ -111,8 +113,11 @@ async function reaches() {
   let calm = !whole || process.platform !== "win32"; // Windows tells its programs about the new network a moment later, and a page that is opened before that is cut off
   for (let i = 0; core === me && Date.now() < at; i++) {
     await s.forceReloadProxyConfig().catch(() => {}); await s.closeAllConnections().catch(() => {}); const t = Date.now();
-    const used = whole || (await s.resolveProxy("https://www.google.com/")).includes(":" + ports[0]);
-    if (used && (await Promise.any(["https://www.gstatic.com/generate_204", "https://cp.cloudflare.com/generate_204"].map((u) => s.fetch(u, { cache: "no-store", signal: AbortSignal.timeout(6000) }))).catch((e) => ((calm = !whole || process.platform !== "win32"), tell("reach", (e.errors || [e]).map((x) => x.message).join(" | ")), null)))) { if (calm) return tell("reach yes", Date.now() - t), true; calm = true; await sleep(500); continue; }
+    const was = whole ? await taken() : -1, used = whole || (await s.resolveProxy("https://www.google.com/")).includes(":" + ports[0]);
+    if (used && (await Promise.any(["https://www.gstatic.com/generate_204", "https://cp.cloudflare.com/generate_204"].map((u) => s.fetch(u, { cache: "no-store", signal: AbortSignal.timeout(6000) }))).catch((e) => ((calm = !whole || process.platform !== "win32"), tell("reach", (e.errors || [e]).map((x) => x.message).join(" | ")), null)))) {
+      // An answer alone says little: where the website is not blocked, it also comes when everything goes around the VPN.
+      if (was >= 0 && (await taken()) <= was) { tell("reach: went around the VPN"); calm = !whole || process.platform !== "win32"; await sleep(900); continue; }
+      if (calm) return tell("reach yes", Date.now() - t), true; calm = true; await sleep(500); continue; }
     await sleep(Math.max(0, 900 - (Date.now() - t)));
   }
   return core !== me;
@@ -179,7 +184,11 @@ const geo = require("./geo.cjs")(app.getPath("userData")); let updating = false;
 Object.assign(api, {
   updateCheck: (src, auto) => update.check(src, auto), updateInstall: async () => { if (await update.install(true)) { updating = true; app.quit(); } },
   geoOpen: (p) => { if (![p.lat, p.lon].every(Number.isFinite) || Math.abs(p.lat) > 90 || Math.abs(p.lon) > 180) throw new Error("place"); geo.open({ lat: p.lat, lon: p.lon }, core && !whole ? "http://127.0.0.1:" + ports[0] : "", "https://www.openstreetmap.org/#map=11/" + p.lat + "/" + p.lon); }, geoFound: () => geo.found(),
-  myIp: async (vpn) => { for (const u of ["https://www.cloudflare.com/cdn-cgi/trace", "https://1.1.1.1/cdn-cgi/trace"]) try { const r = await side(u, !!vpn, 7000); if (r.status === 200) return (await r.text()).slice(0, 4000); } catch {} throw new Error("no answer"); },
+  // Sessions of its own, emptied first: a connection from before the VPN would tell the old address.
+  myIp: async (vpn) => {
+    await session.fromPartition((vpn ? "side-vpn" : "side") + "-ip").closeAllConnections().catch(() => {});
+    for (const u of ["https://www.cloudflare.com/cdn-cgi/trace", "https://1.1.1.1/cdn-cgi/trace", "https://checkip.amazonaws.com/"]) try { const r = await side(u, !!vpn, 7000, undefined, "", "-ip"), x = r.status === 200 ? (await r.text()).slice(0, 4000) : ""; if (/^ip=/m.test(x)) return x; if (/^[\d.]{7,15}\s*$/.test(x)) return "ip=" + x.trim(); } catch {} throw new Error("no answer");
+  },
 });
 const card = require("./tray.cjs")({ BrowserWindow, screen, path, act: (a) => {
   if (a === "quit") return app.quit(); if (!win) open(a === "toggle"); if (a !== "toggle") show();
