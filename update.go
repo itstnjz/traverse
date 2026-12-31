@@ -103,7 +103,7 @@ func repair(what string) (string, error) {
 	}
 	switch what {
 	case "restart-service": // a moment later, so that the answer still gets out
-		out, err := exec.Command("systemd-run", "--collect", "--on-active=2", "systemctl", "restart", "traverse").CombinedOutput()
+		out, err := exec.Command("systemd-run", "--collect", "--on-active=2", "--timer-property=AccuracySec=200ms", "systemctl", "restart", "traverse").CombinedOutput()
 		if err != nil {
 			return "", fmt.Errorf("it could not be restarted: %s", lastLine(string(out)))
 		}
