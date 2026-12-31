@@ -44,9 +44,11 @@ public class TunnelService extends VpnService {
     @Override
     public int onStartCommand(Intent intent, int flags, int id) {
         String action = intent == null ? START : intent.getAction();
+        android.util.Log.i("AcclineVPN", "asked: " + action + (intent == null ? " by Android" : "") + ", request " + id);
         // Android ended the app while the VPN was on, and Keeper started it again: go on as before.
         boolean back = START.equals(action) && (intent == null || intent.getBooleanExtra("back", false));
-        if (back && running) return START_STICKY;
+        if (back && (running || coming)) return START_STICKY; // both Android and Keeper start it again, and the first one does it
+        coming = back;
         if (back) own = false;
         if (back && !recall()) action = STOP;
         if (START.equals(action)) starts++;
@@ -113,7 +115,13 @@ public class TunnelService extends VpnService {
      */
     synchronized void note() { // one at a time, so that the last one in always sees the newest choice
         if (!running) return;
-        if (Card.wanted(this)) { show(); count(); return; }
+        if (Card.wanted(this)) {
+            // Started again by Android after a while out of sight, a service may not come to the foreground. The VPN goes on all
+            // the same, because Android itself holds on to it, and this is done once more when the app is opened.
+            try { show(); } catch (RuntimeException e) { android.util.Log.i("AcclineVPN", "no foreground now: " + e.getMessage()); Card.post(this, true, title); }
+            count();
+            return;
+        }
         quiet();
         stopForeground(STOP_FOREGROUND_REMOVE);
         new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> { // one that Android was still putting up
@@ -122,6 +130,7 @@ public class TunnelService extends VpnService {
     }
 
     private volatile int last;
+    private volatile boolean coming; // on its way back after Android ended the app
     static volatile TunnelService self;
     private java.util.concurrent.ScheduledExecutorService clock;
     private long was = 0, lastUp, lastDown;
@@ -330,10 +339,9 @@ public class TunnelService extends VpnService {
             running = true;
             since = System.currentTimeMillis();
             self = this;
-            keep(true);
-            stay(true);
-            note();
-            watch();
+            // The VPN is on. What follows only looks after it, so nothing there may end it.
+            for (Runnable r : new Runnable[] {() -> keep(true), () -> stay(true), this::note, this::watch}) try { r.run(); } catch (RuntimeException e) { android.util.Log.w("AcclineVPN", "beside the VPN: " + e); }
+            coming = false;
             tell(true, null);
         } catch (Exception e) {
             end(e.getMessage() == null ? e.toString() : e.getMessage(), id);
@@ -372,6 +380,8 @@ public class TunnelService extends VpnService {
     }
 
     private void end(String error, int id) {
+        android.util.Log.i("AcclineVPN", "ends: " + error + ", request " + id + " of " + last + (coming ? ", coming back" : ""));
+        coming = false;
         release();
         if (network != null) {
             try { getSystemService(ConnectivityManager.class).unregisterNetworkCallback(network); } catch (RuntimeException ignored) { }
@@ -406,7 +416,8 @@ public class TunnelService extends VpnService {
     private volatile boolean taken; // another VPN, or the phone's settings, ended this one
     @Override public void onRevoke() {
         taken = true;
+        android.util.Log.i("AcclineVPN", "revoked");
         try { work.execute(() -> end(null, last)); } catch (java.util.concurrent.RejectedExecutionException ignored) { }
     }
-    @Override public void onDestroy() { Keeper.kept(this).delete(); keep(false); nurse.shutdownNow(); work.execute(this::release); work.shutdown(); super.onDestroy(); }
+    @Override public void onDestroy() { android.util.Log.i("AcclineVPN", "service destroyed"); Keeper.kept(this).delete(); keep(false); nurse.shutdownNow(); work.execute(this::release); work.shutdown(); super.onDestroy(); }
 }
