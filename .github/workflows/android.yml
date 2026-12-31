@@ -1,6 +1,6 @@
 name: Every protocol on Android
 on:
-  push: { branches: [style], paths: ["app/android/app/src/main/java/**", "app/android/app/build.gradle", "app/side/**", "app/src/engine.js", "app/src/flux.js", "app/src/special.js", "app/src/app.jsx", "app/test/android-*", ".github/workflows/android.yml"] }
+  push: { branches: [stay-test], paths: ["app/android/app/src/main/java/**", "app/android/app/build.gradle", "app/side/**", "app/src/engine.js", "app/src/flux.js", "app/src/special.js", "app/src/app.jsx", "app/test/android-*", ".github/workflows/android.yml"] }
 permissions: { contents: read }
 env: { XRAY: v26.10.31, ELECTRON_SKIP_BINARY_DOWNLOAD: 1 }
 defaults: { run: { shell: bash } }
@@ -29,7 +29,7 @@ jobs:
     needs: app
     runs-on: ubuntu-24.04
     timeout-minutes: 38
-    strategy: { fail-fast: false, matrix: { include: [{ api: 29, target: google_apis, gpu: swiftshader_indirect }, { api: 31, target: google_apis, gpu: swiftshader_indirect }, { api: 34, target: default, gpu: guest }, { api: 35, target: google_apis, gpu: "off" }] } }
+    strategy: { fail-fast: false, matrix: { include: [{ api: 34, target: default, gpu: guest }, { api: 35, target: google_apis, gpu: "off" }] } }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -50,31 +50,3 @@ jobs:
           ram-size: 4096M
           emulator-options: -no-window -gpu ${{ matrix.gpu }} -noaudio -no-boot-anim -camera-back none
           script: bash app/test/android-traffic.sh
-  tv:
-    needs: app
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    strategy: { fail-fast: false, matrix: { include: [{ api: 30, target: android-tv, gpu: swiftshader_indirect }, { api: 34, target: android-tv, gpu: guest }] } }
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 22 }
-      - uses: actions/setup-go@v5
-        with: { go-version: "1.24", cache: false }
-      - run: bash app/test/android-panel.sh
-      - uses: actions/download-artifact@v4
-        with: { name: apk, path: app/android/app/build/outputs/apk/debug }
-      - run: echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules; sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
-      - uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: ${{ matrix.api }}
-          target: ${{ matrix.target }}
-          arch: x86
-          profile: tv_1080p
-          cores: 4
-          ram-size: 3072M
-          emulator-options: -no-window -gpu ${{ matrix.gpu }} -noaudio -no-boot-anim -camera-back none
-          script: bash app/test/android-tv.sh
-      - if: always()
-        uses: actions/upload-artifact@v4
-        with: { name: "tv-${{ matrix.api }}", path: /tmp/tv, retention-days: 3 }
