@@ -109,6 +109,7 @@ func restoreDNS(dir string) {
 		run("/usr/sbin/networksetup", append([]string{"-setdnsservers", s}, l...)...)
 	}
 	os.Remove(f)
+	os.Remove(filepath.Join(dir, "upstream"))
 	flush()
 }
 func flush() {
@@ -139,5 +140,21 @@ func outside() *net.Dialer {
 // adapt fits a configuration to this computer. Nothing to do here.
 func adapt(raw []byte) []byte { return raw }
 
-// upstream is "" here for now: nothing is changed on a Mac until the case in names.go has been tried on one.
-func upstream(string, string) string { return "" }
+// upstream is the name server this computer used before the VPN: see names.go. It is noted down before the VPN's own
+// takes its place, for the starts that follow while the VPN is on.
+func upstream(dir, vpn string) string {
+	f := filepath.Join(dir, "upstream")
+	if _, err := os.Stat(filepath.Join(dir, "dns.json")); err == nil { // the computer's name servers are the VPN's by now
+		if b, err := os.ReadFile(f); err == nil && net.ParseIP(string(b)) != nil {
+			return string(b)
+		}
+		return public(vpn)
+	}
+	out, _ := run("/usr/sbin/scutil", "--dns")
+	s := firstOutside(out, vpn)
+	if s == "" {
+		s = public(vpn)
+	}
+	os.WriteFile(f, []byte(s), 0o600)
+	return s
+}

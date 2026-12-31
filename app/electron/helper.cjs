@@ -28,11 +28,12 @@ module.exports = (dir, bin) => {
       good = Date.now(); return true;
     } catch { return false; }
   }
+  let stamp = 0; // never the same twice: the helper takes two identical requests for one that was recorded and sent again
   async function call(cmd, data) {
     if (!(await ready())) throw fail("The AcclineVPN helper does not answer");
-    const body = data === undefined ? "" : JSON.stringify(data), ts = String(Date.now());
+    const body = data === undefined ? "" : JSON.stringify(data), ts = String((stamp = Math.max(Date.now(), stamp + 1)));
     let a; try { a = await ask("POST", "/" + cmd, body, { "X-Time": ts, "X-Mac": sign(cmd, ts, body), "Content-Type": "application/json" }); } catch (e) { good = 0; throw e; }
-    const j = JSON.parse(a.text || "{}"); if (a.status !== 200) throw fail(j.error || "The AcclineVPN helper refused"); return j;
+    const j = JSON.parse(a.text || "{}"); if (a.status !== 200) throw fail(j.error || `The AcclineVPN helper refused "${cmd}" (${a.status})`); return j;
   }
   async function install() {
     fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(file, crypto.randomBytes(32).toString("hex"), { mode: 0o600 }); good = 0;

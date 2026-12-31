@@ -92,6 +92,7 @@ func (h *helper) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	body, err := io.ReadAll(io.LimitReader(r.Body, 4<<20))
 	if err != nil || r.Method != "POST" || !h.allowed(cmd, r, body) {
+		fmt.Fprintln(os.Stderr, "refused", r.Method, cmd, "body", len(body), "read:", err, "time", r.Header.Get("X-Time"), "host", r.Host)
 		w.WriteHeader(403)
 		return
 	}

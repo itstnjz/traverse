@@ -8,7 +8,7 @@ import (
 )
 
 // A server known by its name, as behind a CDN, has to be found while the VPN already takes every lookup of the
-// computer: the question would go through the VPN, which cannot open until it is answered. So on Linux
+// computer: the question would go through the VPN, which cannot open until it is answered. So on Linux and Mac
 // those names are asked at the name server that the computer used before, outside the VPN. Every other name still
 // goes through it.
 

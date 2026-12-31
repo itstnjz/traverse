@@ -60,6 +60,7 @@ try {
   for (let i = 0; i < 6; i++) await helper.call("start", { config: conf(), kill: true, dns: "1.1.1.1" }); r = ""; for (let i = 0; i < 14 && !/ip=/.test((r = await get(SITE))); i++) await wait(1000); assert.match(r, /ip=/, "after six quick changes: " + r + JSON.stringify(await helper.call("status")).slice(-600)); console.log("ok   six changes without a pause, and it works", ((await helper.call("status")).log.match(/no more are read/g) || []).length);
   await helper.call("start", { config: conf({ appsMode: "only", apps: ["curl"] }), kill: false }); await wait(2500); await helper.call("stop"); await wait(1500);
   n = seen(); r = await get(IP); assert.match(r, /ip=/, "after stopping: " + r); assert.equal(seen(), n); r = await get(SITE); assert.match(r, /ip=/, r); console.log("ok   stopped, normal internet restored");
+  await Promise.all(Array.from({ length: 20 }, () => helper.call("status"))); console.log("ok   many questions at once are all answered");
   t = Date.now(); assert.ok(await helper.ready()); console.log("ok   no second permission needed"); code = 0;
-} catch (e) { console.log("FAILED", e.message); try { console.log(await helper.call("status")); } catch {} }
+} catch (e) { console.log("FAILED", e.message, e.stack); if (process.platform === "linux") try { console.log(execFileSync("sudo", ["-n", "journalctl", "-u", "acclinevpn-helper", "--no-pager", "-n", "60"]).toString()); } catch {} try { console.log(await helper.call("status")); } catch {} }
 await helper.call("stop").catch(() => {}); s.kill(); if (code) console.log(fs.readFileSync(W + "/access", "utf8").slice(-1500)); process.exit(code);
