@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -38,6 +39,10 @@ type convo interface {
 
 const claudeURL = "https://api.anthropic.com"
 
+const aiMaxTokens = 8000
+
+var aiWait = 20 * time.Second // between tries; shorter in the tests
+
 var aiHTTP = &http.Client{Timeout: 3 * time.Minute}
 
 // postJSON sends one request and reads the answer. The address holds no secrets, so errors may name it.
@@ -61,11 +66,17 @@ func postJSON(ctx context.Context, url string, head map[string]string, q, res an
 		}
 		body, _ := io.ReadAll(io.LimitReader(p.Body, 8<<20))
 		p.Body.Close()
-		if (p.StatusCode == 429 || p.StatusCode >= 500) && try < 2 {
+		// Money held for requests still being counted is released by itself.
+		held := p.StatusCode == 402 && bytes.Contains(body, []byte("in-flight"))
+		if (held || p.StatusCode == 429 || p.StatusCode >= 500) && try < 3 {
+			wait := time.Duration(try+1) * aiWait / 2
+			if n, err := strconv.Atoi(p.Header.Get("Retry-After")); err == nil && n > 0 {
+				wait = min(time.Duration(n)*time.Second, 2*time.Minute)
+			}
 			select {
 			case <-ctx.Done():
 				return ctx.Err()
-			case <-time.After(time.Duration(try+1) * 5 * time.Second):
+			case <-time.After(wait):
 			}
 			continue
 		}
@@ -109,7 +120,7 @@ func (c *claudeConvo) next(ctx context.Context) (string, []aiCall, error) {
 		base = c.c.Base
 	}
 	err := postJSON(ctx, base+"/v1/messages", map[string]string{"x-api-key": c.c.Key, "anthropic-version": "2023-06-01"},
-		M{"model": c.c.model(), "max_tokens": 8000, "system": c.sys, "tools": c.tools, "messages": c.msgs}, &res)
+		M{"model": c.c.model(), "max_tokens": aiMaxTokens, "system": c.sys, "tools": c.tools, "messages": c.msgs}, &res)
 	if err != nil {
 		return "", nil, err
 	}
@@ -159,8 +170,13 @@ func (c *openaiConvo) next(ctx context.Context) (string, []aiCall, error) {
 	if c.c.Base != "" {
 		base = c.c.Base
 	}
-	err := postJSON(ctx, base+"/chat/completions", map[string]string{"Authorization": "Bearer " + c.c.Key},
-		M{"model": c.c.model(), "messages": c.msgs, "tools": c.tools}, &res)
+	q := M{"model": c.c.model(), "messages": c.msgs, "tools": c.tools}
+	// OpenRouter holds money for the longest answer a request allows, which without a limit is the most the model can write.
+	// OpenAI's own newer models refuse this field, so only OpenRouter gets it.
+	if strings.Contains(base, "openrouter.ai") {
+		q["max_tokens"] = aiMaxTokens
+	}
+	err := postJSON(ctx, base+"/chat/completions", map[string]string{"Authorization": "Bearer " + c.c.Key}, q, &res)
 	if err != nil {
 		return "", nil, err
 	}

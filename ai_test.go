@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"io"
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 func aiApp(t *testing.T) (*App, *User) {
@@ -242,5 +244,39 @@ func TestAssistantSettings(t *testing.T) {
 func TestNewer(t *testing.T) {
 	if !newer("2.36.0", "2.35.0") || !newer("2.100.0", "2.99.9") || newer("2.35.0", "2.35.0") || newer("2.9.0", "2.10.0") {
 		t.Fatal("versions are compared wrongly")
+	}
+}
+
+func TestAssistantCreditsHeld(t *testing.T) {
+	defer func(d time.Duration) { aiWait = d }(aiWait)
+	aiWait = time.Millisecond
+	n := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if n++; n == 1 {
+			reply(w, 402, M{"error": M{"message": "This request would exceed your available credits given your current in-flight requests."}})
+			return
+		}
+		reply(w, 200, M{"ok": true})
+	}))
+	defer srv.Close()
+	var res M
+	if err := postJSON(context.Background(), srv.URL, nil, M{}, &res); err != nil || n != 2 {
+		t.Fatal(err, n)
+	}
+}
+
+func TestAssistantReplyLimit(t *testing.T) {
+	var got M
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = M{}
+		json.NewDecoder(r.Body).Decode(&got)
+		reply(w, 200, M{"choices": []M{{"message": M{"content": "ok"}}}})
+	}))
+	defer srv.Close()
+	for base, limited := range map[string]bool{srv.URL + "/openrouter.ai/api/v1": true, srv.URL + "/v1": false} {
+		newConvo(aiConf{Provider: "openai", Key: "k", Base: base}, "s", nil, nil, "hi").next(context.Background())
+		if _, ok := got["max_tokens"]; ok != limited {
+			t.Fatal(base, got)
+		}
 	}
 }
