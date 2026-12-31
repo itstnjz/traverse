@@ -46,7 +46,7 @@ public class IkeService extends Service {
         try {
             if (Build.VERSION.SDK_INT >= 34) startForeground(1, Card.build(this, false, ""), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
             else startForeground(1, Card.build(this, false, ""));
-        } catch (RuntimeException e) { stopSelf(); return START_NOT_STICKY; }
+        } catch (RuntimeException e) { if (i != null) { stopSelf(); return START_NOT_STICKY; } } // started again by Android, it goes on for as long as it may
         // Android tells it when the person switched the VPN off in the phone's settings.
         boolean ended = i != null && VpnManager_EVENT.equals(i.getAction());
         if (ended || !Updater.prefs(this).getBoolean("ike", false)) { finish(); return START_NOT_STICKY; }

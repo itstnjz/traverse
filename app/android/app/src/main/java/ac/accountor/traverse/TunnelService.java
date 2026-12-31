@@ -113,7 +113,13 @@ public class TunnelService extends VpnService {
      */
     synchronized void note() { // one at a time, so that the last one in always sees the newest choice
         if (!running) return;
-        if (Card.wanted(this)) { show(); count(); return; }
+        if (Card.wanted(this)) {
+            // Started again by Android after a while out of sight, a service may not come to the foreground. The VPN goes on all
+            // the same, because Android itself holds on to it, and this is done once more when the app is opened.
+            try { show(); } catch (RuntimeException e) { android.util.Log.i("AcclineVPN", "no foreground now: " + e.getMessage()); Card.post(this, true, title); }
+            count();
+            return;
+        }
         quiet();
         stopForeground(STOP_FOREGROUND_REMOVE);
         new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> { // one that Android was still putting up
