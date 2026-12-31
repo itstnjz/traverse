@@ -1,4 +1,4 @@
 {
-  "en": "Android: the VPN stays connected while the screen is off or the app is closed.\nThe update notice appears only when there really is a newer version.\nWindows, Mac and Linux: the icon next to the clock shows whether you are connected: green, amber or red.\niPhone: AcclineVPN can connect again after you used another VPN.",
-  "fa": "اندروید: وقتی صفحه خاموش یا برنامه بسته است، VPN وصل می‌ماند.\nاعلان به‌روزرسانی فقط وقتی می‌آید که واقعاً نسخهٔ جدیدتری باشد.\nویندوز، مک و لینوکس: آیکن کنار ساعت با رنگ سبز، نارنجی یا قرمز نشان می‌دهد وصل هستید یا نه.\nآیفون: بعد از استفاده از VPN دیگر هم می‌شود دوباره با AcclineVPN وصل شد."
+  "en": "Mac: with the whole computer protected, servers that have a domain name (for example behind a CDN) now connect.\nWindows, Mac and Linux: fixed a rare \"helper refused\" error.",
+  "fa": "مک: در حالت محافظت از کل کامپیوتر، سرورهایی که دامنه دارند (مثلاً پشت CDN) حالا وصل می‌شوند.\nویندوز، مک و لینوکس: خطای گاه‌به‌گاه «helper refused» رفع شد."
 }
