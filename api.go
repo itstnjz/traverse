@@ -36,7 +36,7 @@ var distFS embed.FS
 //go:embed web/dist/qr.js
 var qrJS string
 
-var version = "2.35.0"
+var version = "2.36.0"
 
 type handler func(r *http.Request) (any, error)
 
@@ -144,6 +144,30 @@ func (a *App) panel() http.Handler {
 	return h
 }
 
+// serveAPI runs one request of the panel and writes its answer.
+func serveAPI(w http.ResponseWriter, r *http.Request, h handler) {
+	v, err := h(r)
+	if err != nil {
+		code := 500
+		var he httpErr
+		if errors.As(err, &he) {
+			code = he.code
+		} else if errors.Is(err, errNotFound) {
+			code = 404
+		}
+		reply(w, code, M{"error": err.Error()})
+		return
+	}
+	if v == nil {
+		v = M{"ok": true}
+	}
+	if r.Method == "GET" {
+		answer(w, r, v)
+		return
+	}
+	reply(w, 200, v)
+}
+
 // buildPanel registers the routes under the secret path. Called again when the path changes.
 func (a *App) buildPanel() {
 	base := "/" + a.st.Settings().BasePath
@@ -163,8 +187,10 @@ func (a *App) buildPanel() {
 		}
 		files.ServeHTTP(w, r)
 	})
+	inner := http.NewServeMux() // the same requests without sign-in, for the assistant, which may only make some of them
 	api := func(route string, sessionOnly bool, h handler) {
 		method, path, _ := strings.Cut(route, " ")
+		inner.HandleFunc(route, func(w http.ResponseWriter, r *http.Request) { serveAPI(w, r, h) })
 		m.HandleFunc(method+" "+base+"/api"+path, func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Cache-Control", "no-store")
 			if !a.authed(r) {
@@ -175,26 +201,7 @@ func (a *App) buildPanel() {
 				reply(w, 403, M{"error": "This needs a signed-in administrator, not an API token"})
 				return
 			}
-			v, err := h(r)
-			if err != nil {
-				code := 500
-				var he httpErr
-				if errors.As(err, &he) {
-					code = he.code
-				} else if errors.Is(err, errNotFound) {
-					code = 404
-				}
-				reply(w, code, M{"error": err.Error()})
-				return
-			}
-			if v == nil {
-				v = M{"ok": true}
-			}
-			if method == "GET" {
-				answer(w, r, v)
-				return
-			}
-			reply(w, 200, v)
+			serveAPI(w, r, h)
 		})
 	}
 	m.HandleFunc("POST "+base+"/api/login", a.login)
@@ -212,6 +219,18 @@ func (a *App) buildPanel() {
 		a.keepFixed(context.WithoutCancel(r.Context()), true)
 		return a.fixedView(), nil
 	})
+	api("GET /update", true, func(*http.Request) (any, error) { return a.updateView(false), nil })
+	api("POST /update/check", true, func(*http.Request) (any, error) { return a.updateView(true), nil })
+	api("POST /servers/{id}/update", true, func(r *http.Request) (any, error) { return nil, a.updateServer(id(r)) })
+	api("POST /servers/{id}/repair", true, func(r *http.Request) (any, error) {
+		var b struct{ What string }
+		if err := body(r, &b); err != nil {
+			return nil, err
+		}
+		return a.repairServer(id(r), b.What)
+	})
+	api("GET /servers/{id}/logs", true, func(r *http.Request) (any, error) { return a.serverLogs(id(r)) })
+	a.aiRoutes(api)
 	api("GET /apps", false, func(*http.Request) (any, error) { return a.apps.view(), nil })
 	api("POST /apps/check", true, func(r *http.Request) (any, error) {
 		a.apps.check(context.WithoutCancel(r.Context()))
@@ -376,7 +395,7 @@ func (a *App) buildPanel() {
 		m.ServeHTTP(w, r)
 	})
 	a.rmu.Lock()
-	a.proxy = h
+	a.proxy, a.inner = h, inner
 	a.rmu.Unlock()
 }
 

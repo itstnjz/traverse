@@ -53,6 +53,8 @@ type App struct {
 	rmu   sync.RWMutex
 	live  map[int64]live
 	proxy http.Handler
+	inner http.Handler // the panel's requests without sign-in, for the assistant
+	ai    *assistant
 
 	remMu sync.Mutex
 	rem   map[int64]*remote

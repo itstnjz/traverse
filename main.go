@@ -219,6 +219,13 @@ func serve(dir, bin string) error {
 	go every(ctx, 30*time.Minute, a.place.look)
 	go every(ctx, 5*time.Second, func() { a.watchPhones(ctx) })
 	go every(ctx, 5*time.Second, func() { a.tun.Poll(a.st.Settings()) })
+	go func() { // not at once: a location needs a moment to answer after a start
+		select {
+		case <-time.After(2 * time.Minute):
+			every(ctx, 4*time.Minute, a.ai.watch)
+		case <-ctx.Done():
+		}
+	}()
 	select {
 	case err = <-fail:
 	case <-ctx.Done():

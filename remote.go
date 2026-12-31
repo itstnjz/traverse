@@ -453,9 +453,13 @@ func (g *Agent) adopt(n nodeState) error {
 }
 
 func (g *Agent) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.TLS == nil || r.Method != "POST" || !slices.Contains([]string{"/agent/sync", "/agent/probe", "/agent/vpn-off", "/agent/vpn-use", "/agent/vpn-devs"}, r.URL.Path) ||
+	if r.TLS == nil || r.Method != "POST" || !slices.Contains([]string{"/agent/sync", "/agent/probe", "/agent/vpn-off", "/agent/vpn-use", "/agent/vpn-devs", "/agent/update", "/agent/repair", "/agent/logs"}, r.URL.Path) ||
 		subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+g.conf.Join.Token)) != 1 {
 		notFound(w)
+		return
+	}
+	if r.URL.Path == "/agent/update" || r.URL.Path == "/agent/repair" || r.URL.Path == "/agent/logs" {
+		g.serveMaintenance(w, r)
 		return
 	}
 	if r.URL.Path == "/agent/probe" {
