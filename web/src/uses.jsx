@@ -5,6 +5,7 @@ import { t, N, bytes, now, ago } from "./base.js";
 import DRAW from "../page/icons.json"; // the same device drawings as on the customer page
 
 const MORE = {
+  ext: '<path d="M10 3.500a2 2 0 0 1 4 0V5h3.250A1.750 1.750 0 0 1 19 6.750V10h1.500a2 2 0 0 1 0 4H19v3.750a1.750 1.750 0 0 1-1.750 1.750H6.750A1.750 1.750 0 0 1 5 17.750V14h1.500a2 2 0 0 0 0-4H5V6.750A1.750 1.750 0 0 1 6.750 5H10Z"/>',
   app: '<path d="M3.1 5.6h5.1l-1.4 4.6H3.1zM10.2 5.6h4.3l-4.6 15.2H6zM16.6 5.6h4.3l-1.4 4.6h-4.300z"/>',
   v2ray: '<path d="M4 7.250A3.250 3.250 0 0 1 7.250 4h9.500A3.250 3.250 0 0 1 20 7.250v9.500A3.250 3.250 0 0 1 16.750 20h-9.500A3.250 3.250 0 0 1 4 16.750Z" opacity=".5"/><path d="M8.300 8.200a.85.850 0 0 1 1.100.5L12 15.300l2.600-6.600a.85.850 0 0 1 1.600.6l-3.150 8a1.130 1.130 0 0 1-2.100 0l-3.150-8a.85.850 0 0 1 .5-1.100Z"/>',
   vpn: '<path d="M2.250 8A5.250 5.250 0 0 1 7.500 2.750h9a5.250 5.250 0 0 1 0 10.500h-9A5.250 5.250 0 0 1 2.250 8Z" opacity=".5"/><path d="M16.500 4.750a3.250 3.250 0 1 1 0 6.500 3.250 3.250 0 0 1 0-6.500ZM2.250 17.500a4 4 0 0 1 4-4h11.500a4 4 0 0 1 0 8H6.250a4 4 0 0 1-4-4Zm4 1.900a1.900 1.900 0 1 0 0-3.800 1.900 1.900 0 0 0 0 3.800Z"/>',
@@ -38,5 +39,5 @@ export function Uses({ u }) {
 /** For everyone together, in the side column. */
 export function UseSum({ apps }) {
   const l = ORDER.filter((k) => apps?.[k]).map((k) => [k, apps[k]]).sort((a, b) => b[1].bytes - a[1].bytes), all = l.reduce((a, [, x]) => a + x.bytes, 0);
-  return l.length > 0 && <section><div class="cap">{t("How users connect")}</div><ul class="uses">{l.map(([k, x]) => <li><Kind k={k} /><div class="grow"><div class="row"><span class="grow one">{t(KIND[k])}</span><b>{bytes(x.bytes)}</b></div><div class="bar"><i style={{ width: (all ? (x.bytes / all) * 100 : 0) + "%" }} /></div><div class="small mute">{t("{0} users in 30 days", N(x.users))}</div></div></li>)}</ul></section>;
+  return l.length > 0 && <section class="card"><header><h2>{t("How users connect")}</h2></header><div class="body"><ul class="uses">{l.map(([k, x]) => <li><Kind k={k} /><div class="grow"><div class="row"><span class="grow one">{t(KIND[k])}</span><b>{bytes(x.bytes)}</b></div><div class="bar"><i style={{ width: (all ? (x.bytes / all) * 100 : 0) + "%" }} /></div><div class="small mute">{t("{0} users in 30 days", N(x.users))}</div></div></li>)}</ul></div></section>;
 }

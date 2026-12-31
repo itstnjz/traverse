@@ -6,10 +6,11 @@ import qrcode from "qrcode-generator";
 import { t, onToast, loc } from "./base.js";
 
 const P = {
+  lock: "M6 10.5h12V21H6zM8.500 10.500V7a3.500 3.500 0 0 1 7 0v3.500",
   home: "M3 3h7.500v7.500H3zM13.500 3H21v7.500h-7.500zM3 13.500h7.500V21H3zM13.500 13.500H21V21h-7.500z", users: "M9 11.500a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM2 20.500c.5-3.800 3.300-5.500 7-5.500s6.500 1.700 7 5.500M16 3.900a4 4 0 0 1 0 7.200M18.500 15.400c2 .8 3.200 2.500 3.500 5.100",
   group: "M12 3 3 7.500l9 4.500 9-4.500zM3 12l9 4.500 9-4.500M3 16.500 12 21l9-4.500", pin: "M12 21.500S4.500 15 4.500 9.700a7.500 7.500 0 0 1 15 0C19.500 15 12 21.500 12 21.500ZM12 12.300a2.700 2.700 0 1 0 0-5.400 2.700 2.700 0 0 0 0 5.400Z", link: "M6 3.500v7.500a4 4 0 0 0 4 4h4a4 4 0 0 1 4 4v1.500M6 3.500 3 6.500M6 3.500l3 3M18 20.500l-3-3M18 20.500l3-3",
   cloud2: "M7 15.500a4.300 4.300 0 0 1-.4-8.600 5.600 5.600 0 0 1 10.800 1.300A3.700 3.700 0 0 1 17 15.500ZM9 20h6M12 15.500V20", cloud: "M7 19a4.800 4.800 0 0 1-.4-9.600 6.200 6.200 0 0 1 11.900 1.400A4.100 4.100 0 0 1 18 19Z", bell: "M6 9.500a6 6 0 0 1 12 0c0 5 2 6.500 2 6.500H4s2-1.500 2-6.500ZM10 20a2.200 2.200 0 0 0 4 0", gear: "M4 7h9M17 7h3M4 17h3M11 17h9M15 4.500v5M9 14.500v5",
-  plus: "M12 5v14M5 12h14", x: "M6 6l12 12M18 6 6 18", dots: "M5 12h.01M12 12h.01M19 12h.01", down: "m6 9 6 6 6-6", check: "m5 12.500 4.500 4.500L19 7.500", clock: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM12 7v5l3 2", stop: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM5.800 5.800l12.400 12.400", warn: "M12 4 2.500 20h19zM12 10v4M12 17v.01",
+  bolt: "M13 3 5 13.500h5.500L10 21l8.500-11H13z", plus: "M12 5v14M5 12h14", x: "M6 6l12 12M18 6 6 18", dots: "M5 12h.01M12 12h.01M19 12h.01", down: "m6 9 6 6 6-6", check: "m5 12.500 4.500 4.500L19 7.500", clock: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM12 7v5l3 2", stop: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM5.800 5.800l12.400 12.400", warn: "M12 4 2.500 20h19zM12 10v4M12 17v.01",
   copy: "M9 9h11v11H9zM5 15H4V4h11v1", qr: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2M20 14v6h-6", moon: "M20 14.500A8.500 8.500 0 0 1 9.500 4 8.500 8.500 0 1 0 20 14.500Z", out: "M14 4h6v16h-6M10 8l-4 4 4 4M6 12h9", find: "M10.500 17.500a7 7 0 1 0 0-14 7 7 0 0 0 0 14ZM16 16l4.500 4.500", side: "M20 4v16M15 12H4M8 8l-4 4 4 4",
   grip: "M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01", edit: "M4 20h4L19.500 8.500l-4-4L4 16zM13 7l4 4", reset: "M4 12a8 8 0 1 0 2.500-5.800M4 4v4.500h4.500", phone: "M7 2.500h10v19H7zM11 18.500h2", data: "M4 20V10M10 20V4M16 20v-7M21 20H3", up: "M12 19V5M6 11l6-6 6 6", dn: "M12 5v14M6 13l6 6 6-6", globe: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM3 12h18M12 3c3 3 3.500 6 3.500 9S15 18 12 21c-3-3-3.500-6-3.500-9S9 6 12 3Z", menu: "M4 7h16M4 12h16M4 17h16", send: "M20.500 3.500 10 14M20.500 3.500 14 20.500l-4-6.500-6.500-4z",
 };
@@ -19,7 +20,7 @@ export const Logo = () => <img class="m" src={ICON} alt="" />;
 export const Mark = ({ c = "m" }) => <svg class={c} viewBox="0 0 32 32" aria-hidden="true">{MARK.map((d) => <path key={d} d={d} />)}</svg>;
 export const Word = () => <span class="word" dir="ltr" role="img" aria-label="AcclineVPN by Accountor"><svg viewBox="0 -1 429 41" width="126" height="12">{WORD.map((d) => <path key={d} d={d} />)}</svg><small>by Accountor</small></span>;
 export const Flag = ({ c, l }) => (c ? <img class={"fl" + (l ? " l" : "")} src={`assets/flags/${c}.svg`} alt={c} /> : <span class={"fl" + (l ? " l" : "")} style="background:var(--soft2)" />);
-const COL = ["#e6ecff", "#e2f1ea", "#fbeedb", "#efe8fd", "#fce6ec", "#e9ecf0"], TXT = ["#2646c4", "#1b6447", "#8a5200", "#5b34c0", "#a82a4d", "#48535f"];
+const COL = ["#dcebff", "#dcf5e4", "#ffefc7", "#ebe3ff", "#ffe0ea", "#e6ebf2"], TXT = ["#1257b8", "#146c3c", "#855300", "#5630b8", "#a81f49", "#425062"];
 export const Ava = ({ name }) => { const w = name.trim().split(/[\s._@-]+/), k = [...name].reduce((a, c) => a + c.codePointAt(0), 0) % 6; return <span class="ava" aria-hidden="true" style={{ background: COL[k], color: TXT[k] }}>{([...w[0]][0] + (w[1] ? [...w[1]][0] || "" : [...w[0]][1] || "")).toUpperCase()}</span>; };
 export const Btn = ({ kind = "", icon, children, busy, ...p }) => <button type="button" class={"btn " + kind + (icon && !children ? " icon" : "")} disabled={busy || p.disabled} {...p}>{icon && <I n={icon} />}{children}</button>;
 const ST = { active: ["ok", "check"], waiting: ["blue", "clock"], limited: ["warn", "data"], expired: ["err", "x"], paused: ["warn", "clock"], disabled: ["", "stop"] };
@@ -29,16 +30,21 @@ export const Switch = ({ label, hint, value, set }) => <label class="sw"><input 
 export const Field = ({ label, hint, children }) => <label class="f"><span>{label}</span>{children}{hint && <small>{hint}</small>}</label>;
 export const Meter = ({ v }) => <div class={"meter " + (v >= 1 ? "full" : v > 0.85 ? "hot" : "")}><i style={{ width: Math.min(100, Math.max(0, v * 100)) + "%" }} /></div>;
 export const Tabs = ({ list, on, set }) => <div class="tabs" role="tablist">{list.map(([k, l]) => <button type="button" role="tab" aria-selected={on === k} onClick={() => set(k)}>{t(l)}</button>)}</div>;
-export const Seg = ({ list, on, set }) => <div class="seg">{list.map(([k, l]) => <button type="button" aria-pressed={on === k} onClick={() => set(k)}>{t(l)}</button>)}</div>;
+/** Choices side by side, with a thumb that slides to the one that is on. */
+export function Seg({ list, on, set, c = "" }) {
+  const ref = useRef(), thumb = useRef();
+  useLayoutEffect(() => { const b = ref.current.querySelector('[aria-pressed="true"]'), i = thumb.current; i.style.opacity = b ? 1 : 0; if (b) { i.style.width = b.offsetWidth + "px"; i.style.transform = `translateX(${b.offsetLeft}px)`; } });
+  return <div class={"seg " + c} ref={ref} dir="auto"><i ref={thumb} />{list.map(([k, l, n]) => <button type="button" aria-pressed={on === k} onClick={() => set(k)}>{t(l)}{n !== undefined && <small>{n}</small>}</button>)}</div>;
+}
 export function QR({ text }) {
   const svg = useMemo(() => { try { const q = qrcode(0, "L"); q.addData(text); q.make(); return q.createSvgTag({ cellSize: 4, margin: 0, scalable: true }); } catch { return ""; } }, [text]);
   return <div class="qr" role="img" aria-label="QR" dangerouslySetInnerHTML={{ __html: svg }} />;
 }
 export function Dialog({ title, close, children, foot, wide, submit, bare }) {
-  const ref = useRef();
+  const ref = useRef(), leave = () => { const d = ref.current; if (!d || matchMedia("(prefers-reduced-motion: reduce)").matches) return close(); d.classList.add("out"); setTimeout(() => { close(); d.classList.remove("out"); }, 160); };
   useEffect(() => { ref.current.showModal(); }, []);
-  const body = bare ? children : <><div class="dh"><h2 class="grow">{title}</h2><Btn kind="quiet" icon="x" aria-label={t("Close")} onClick={close} /></div><div class="db">{children}</div>{foot && <div class="df">{foot}</div>}</>;
-  return <dialog ref={ref} class={wide ? "wide" : ""} aria-label={title} onCancel={(e) => { e.preventDefault(); close(); }} onMouseDown={(e) => e.target === ref.current && close()}>
+  const body = bare ? children : <><div class="dh"><h2 class="grow">{title}</h2><Btn kind="quiet" icon="x" aria-label={t("Close")} onClick={leave} /></div><div class="db">{children}</div>{foot && <div class="df">{foot}</div>}</>;
+  return <dialog ref={ref} class={wide ? "wide" : ""} aria-label={title} onCancel={(e) => { e.preventDefault(); leave(); }} onMouseDown={(e) => e.target === ref.current && leave()}>
     {submit ? <form onSubmit={(e) => { e.preventDefault(); submit(); }}>{body}</form> : body}</dialog>;
 }
 let askSet = () => {};
