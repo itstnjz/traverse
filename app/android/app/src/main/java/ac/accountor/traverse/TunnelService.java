@@ -47,7 +47,7 @@ public class TunnelService extends VpnService {
         android.util.Log.i("AcclineVPN", "asked: " + action + (intent == null ? " by Android" : "") + ", request " + id);
         // Android ended the app while the VPN was on, and Keeper started it again: go on as before.
         boolean back = START.equals(action) && (intent == null || intent.getBooleanExtra("back", false));
-        if (back && (running || coming)) return START_STICKY; // both Android and Keeper start it again, and the first one does it
+        if (back && (running || coming)) { try { show(); } catch (RuntimeException ignored) { } return START_STICKY; } // both Android and Keeper start it again, and the first one does it
         coming = back;
         if (back) own = false;
         if (back && !recall()) action = STOP;

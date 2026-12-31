@@ -13,13 +13,16 @@ import java.io.File;
  */
 public class Keeper extends Service {
     static final String LIFE = "life";
+    private static volatile IBinder now;
 
     /** What the VPN was started with. It exists for as long as the person wants the VPN to be on. */
     static File kept(Context c) { return new File(c.getNoBackupFilesDir(), "tunnel.json"); }
 
     @Override public IBinder onBind(Intent i) {
         IBinder life = i.getExtras() == null ? null : i.getExtras().getBinder(LIFE);
-        try { if (life != null) life.linkToDeath(this::back, 0); } catch (RemoteException e) { back(); }
+        if (life != null) now = life;
+        // This process outlives a connection, and would hear of the end once for every time that somebody connected.
+        try { if (life != null) life.linkToDeath(() -> { if (now == life) { now = null; back(); } }, 0); } catch (RemoteException e) { back(); }
         return new android.os.Binder();
     }
 
