@@ -13,7 +13,7 @@ npx esbuild page/page.js --bundle --minify --target=es2020 --outfile=dist/page.j
 npx esbuild page/page.css --minify --outfile=dist/page.css
 cp page/*.webp page/*.png dist/assets/
 npx esbuild src/qr.js --bundle --minify --target=es2017 --outfile=dist/qr.js
-cp src/index.html dist/index.html
+W=$(cat dist/assets/app.js dist/assets/app.css | sha256sum | cut -c1-10); sed "s/assets\/app\.js/&?v=$W/;s/assets\/app\.css/&?v=$W/" src/index.html > dist/index.html # a browser keeps them until they change
 # The app itself, for the iPhone's Home Screen (home.go). It has its own Preact, the version that the apps are built with.
 mkdir -p dist/home/flags dist/home/earth; cp dist/assets/vazir.woff2 dist/home/; cp node_modules/country-flag-icons/1x1/??.svg dist/home/flags/; cp ../app/assets/earth/*.png dist/home/earth/
 V=$(node -p 'require("../app/package.json").version')

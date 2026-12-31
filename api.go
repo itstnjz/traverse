@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bytes"
 	"cmp"
+	"compress/gzip"
 	"context"
 	"crypto/rand"
 	"embed"
@@ -9,18 +11,22 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"io"
 	"io/fs"
 	"math/big"
+	"mime"
 	"net"
 	"net/http"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -30,7 +36,7 @@ var distFS embed.FS
 //go:embed web/dist/qr.js
 var qrJS string
 
-var version = "2.33.0"
+var version = "2.34.0"
 
 type handler func(r *http.Request) (any, error)
 
@@ -54,6 +60,83 @@ func reply(w http.ResponseWriter, code int, v any) {
 	json.NewEncoder(w).Encode(v)
 }
 
+// answer sends data that the panel asks for again and again: nothing at all when it is still the same, and packed when it is long.
+func answer(w http.ResponseWriter, r *http.Request, v any) {
+	b, err := json.Marshal(v)
+	if err != nil {
+		reply(w, 500, M{"error": err.Error()})
+		return
+	}
+	h := fnv.New64a()
+	h.Write(b)
+	tag, head := `"`+strconv.FormatUint(h.Sum64(), 36)+`"`, w.Header()
+	head.Set("Etag", tag)
+	head.Set("Vary", "Accept-Encoding")
+	if r.Header.Get("If-None-Match") == tag {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	head.Set("Content-Type", "application/json")
+	if len(b) > 1400 && strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+		head.Set("Content-Encoding", "gzip")
+		z, _ := gzip.NewWriterLevel(w, gzip.BestSpeed)
+		z.Write(b)
+		z.Close()
+		return
+	}
+	w.Write(b)
+}
+
+// packed keeps the panel's own files as they are sent, so that each is packed only once.
+var packed sync.Map // name -> packedFile
+
+type packedFile struct {
+	b, z []byte
+	tag  string
+}
+
+// panelAsset sends a file of the panel. A browser that has it only asks whether it changed, and with ?v= it does not even ask.
+func panelAsset(w http.ResponseWriter, r *http.Request, name string) {
+	x, ok := packed.Load(name)
+	if !ok {
+		b, err := distFS.ReadFile("web/dist/assets/" + name)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		f := packedFile{b: b, tag: `"` + sha(string(b))[:16] + `"`}
+		if e := path.Ext(name); e == ".js" || e == ".css" || e == ".svg" {
+			var o bytes.Buffer
+			z, _ := gzip.NewWriterLevel(&o, gzip.BestCompression)
+			z.Write(b)
+			z.Close()
+			f.z = o.Bytes()
+		}
+		packed.Store(name, f)
+		x = f
+	}
+	f, h := x.(packedFile), w.Header()
+	h.Set("Etag", f.tag)
+	h.Set("Vary", "Accept-Encoding")
+	h.Set("Cache-Control", "no-cache")
+	if r.URL.Query().Has("v") || strings.HasSuffix(name, ".svg") || strings.HasSuffix(name, ".woff2") {
+		h.Set("Cache-Control", "private, max-age=31536000, immutable")
+	}
+	if r.Header.Get("If-None-Match") == f.tag {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	if t := mime.TypeByExtension(path.Ext(name)); t != "" {
+		h.Set("Content-Type", t)
+	}
+	if f.z != nil && strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+		h.Set("Content-Encoding", "gzip")
+		w.Write(f.z)
+		return
+	}
+	w.Write(f.b)
+}
+
 func (a *App) panel() http.Handler {
 	a.rmu.RLock()
 	h := a.proxy
@@ -68,8 +151,9 @@ func (a *App) buildPanel() {
 	dist, _ := fs.Sub(distFS, "web/dist")
 	files := http.StripPrefix(base, http.FileServerFS(dist))
 	m.HandleFunc("GET "+base+"/", func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasPrefix(r.URL.Path, base+"/assets/") {
-			w.Header().Set("Cache-Control", "no-cache")
+		if n, ok := strings.CutPrefix(r.URL.Path, base+"/assets/"); ok {
+			panelAsset(w, r, n)
+			return
 		} else {
 			w.Header().Set("Cache-Control", "no-store")
 			if r.URL.Path != base+"/" {
@@ -105,6 +189,10 @@ func (a *App) buildPanel() {
 			}
 			if v == nil {
 				v = M{"ok": true}
+			}
+			if method == "GET" {
+				answer(w, r, v)
+				return
 			}
 			reply(w, 200, v)
 		})
@@ -358,17 +446,25 @@ func (a *App) usersView() []*User {
 	return l
 }
 func (a *App) inboundsView() []*Inbound {
-	l, us, allow, now := a.st.Inbounds(), a.st.Users(), allower(a.st.Groups()), time.Now().Unix()
+	l := a.st.Inbounds()
+	may := a.may.get(20*time.Second, func() map[int64]int { // every user against every connection: not for each look at the panel
+		us, allow, now, m := a.st.Users(), allower(a.st.Groups()), time.Now().Unix(), map[int64]int{}
+		us = slices.DeleteFunc(us, func(u *User) bool { return !u.CanConnect(now) })
+		for _, i := range l {
+			for _, u := range us {
+				if allow(u, i.ID) {
+					m[i.ID]++
+				}
+			}
+		}
+		return m
+	})
 	a.rmu.RLock()
 	defer a.rmu.RUnlock()
 	for _, i := range l {
 		i.Private, i.ServerKey, i.Cert, i.CertKey, i.Enc, i.SNI = "", "", "", "", "", ""
 		i.Up, i.Down = a.live[i.Server].ins[i.Tag()].Up, a.live[i.Server].ins[i.Tag()].Down
-		for _, u := range us {
-			if u.CanConnect(now) && allow(u, i.ID) {
-				i.Online++ // users who may use this connection
-			}
-		}
+		i.Online = may[i.ID] // users who may use this connection
 	}
 	return l
 }
@@ -406,45 +502,15 @@ func (a *App) state(*http.Request) (any, error) {
 		Name  string `json:"name"`
 		Bytes int64  `json:"bytes"`
 	}
-	sum, bySrv := map[int64]int64{}, map[int64]int64{}
-	day, month := now/86400*86400, traffic{}
+	day := now / 86400 * 86400
+	old := a.month.get(20*time.Second, func() monthSum { return a.sumMonth(now, day) })
+	month, sum, bySrv, apps := old.all, old.users, old.servers, old.apps
 	a.st.mu.RLock()
 	d := &a.st.d
 	ev := append([]Event{}, d.Events[max(0, len(d.Events)-30):]...)
 	today := traffic{}
 	if t := d.Days[day]; t != nil {
 		today = *t
-	}
-	for t := day - 29*86400; t <= day; t += 86400 {
-		if v := d.Days[t]; v != nil {
-			month.Up += v.Up
-			month.Down += v.Down
-		}
-		for u, n := range d.UserDays[t] {
-			sum[u] += n
-		}
-		for v, n := range d.ServerDays[t] {
-			bySrv[v] += n
-		}
-	}
-	type kind struct {
-		Users int   `json:"users"` // who connected this way in the last 30 days
-		Bytes int64 `json:"bytes"`
-	}
-	apps := map[string]*kind{}
-	for _, u := range d.Users {
-		for k, x := range u.Apps {
-			if x.Seen == 0 {
-				continue
-			}
-			if apps[k] == nil {
-				apps[k] = &kind{}
-			}
-			apps[k].Bytes += x.Up + x.Down
-			if x.Seen > now-30*86400 {
-				apps[k].Users++
-			}
-		}
 	}
 	a.st.mu.RUnlock()
 	tops := []top{}
@@ -458,6 +524,67 @@ func (a *App) state(*http.Request) (any, error) {
 	return M{"serverName": s.ServerName, "setupDone": s.SetupDone, "version": version, "counts": c, "online": online, "expiring": soon, "edgePort": s.EdgePort, "country": s.Country,
 		"servers": a.serversView(), "inbounds": a.inboundsView(), "groups": a.groupsView(), "events": ev, "today": today, "month": month,
 		"top": tops[:min(len(tops), 6)], "serverBytes": bySrv, "apps": apps, "sites": s.Sites, "names": M{"config": s.ConfigName, "sub": s.SubName}}, nil
+}
+
+// monthSum is what the last 30 days add up to.
+type monthSum struct {
+	all            traffic
+	users, servers map[int64]int64
+	apps           map[string]*appSum
+}
+type appSum struct {
+	Users int   `json:"users"` // who connected this way in the last 30 days
+	Bytes int64 `json:"bytes"`
+}
+
+func (a *App) sumMonth(now, day int64) monthSum {
+	m := monthSum{users: map[int64]int64{}, servers: map[int64]int64{}, apps: map[string]*appSum{}}
+	a.st.mu.RLock()
+	defer a.st.mu.RUnlock()
+	d := &a.st.d
+	for t := day - 29*86400; t <= day; t += 86400 {
+		if v := d.Days[t]; v != nil {
+			m.all.Up += v.Up
+			m.all.Down += v.Down
+		}
+		for u, n := range d.UserDays[t] {
+			m.users[u] += n
+		}
+		for v, n := range d.ServerDays[t] {
+			m.servers[v] += n
+		}
+	}
+	for _, u := range d.Users {
+		for k, x := range u.Apps {
+			if x.Seen == 0 {
+				continue
+			}
+			if m.apps[k] == nil {
+				m.apps[k] = &appSum{}
+			}
+			m.apps[k].Bytes += x.Up + x.Down
+			if x.Seen > now-30*86400 {
+				m.apps[k].Users++
+			}
+		}
+	}
+	return m
+}
+
+// kept is something that takes a while to work out and may be a few seconds old. Several looks at once wait for one answer.
+type memo[T any] struct {
+	mu sync.Mutex
+	at time.Time
+	v  T
+}
+
+func (k *memo[T]) get(age time.Duration, make func() T) T {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.at.IsZero() || time.Since(k.at) > age {
+		k.v, k.at = make(), time.Now()
+	}
+	return k.v
 }
 
 func (a *App) usage(r *http.Request) (any, error) {

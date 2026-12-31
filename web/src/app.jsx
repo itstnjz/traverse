@@ -1,6 +1,6 @@
 import { h, render, Fragment } from "preact";
 import { useState, useEffect, useCallback, useRef } from "preact/hooks";
-import { store, lang, setLang, loc, t, N, bytes, rate, GB, now, ago, uptime, whenSignedOut, api, toast, fail, copy, useLoad, useWidth } from "./base.js";
+import { store, lang, setLang, loc, t, N, bytes, rate, GB, now, ago, uptime, whenSignedOut, api, look, toast, fail, copy, useLoad, useWidth } from "./base.js";
 import { I, Mark, Logo, Word, Flag, Ava, Btn, Status, St, Switch, Field, Meter, Tabs, Seg, QR, Dialog, ask, Ask, Toast, Menu, Pill, Float, country } from "./ui.jsx";
 import { Statistics, SiteList } from "./sites.jsx";
 import { Uses, UseList, UseSum, KIND, ORDER } from "./uses.jsx";
@@ -66,8 +66,8 @@ const LocState = ({ v }) => (!v.enabled ? <St k="" n="stop">{t("Off")}</St> : !v
 const best = async (v, reload) => { toast(t("Testing and adding, this takes a few seconds")); try { const l = await api("POST", `/servers/${v.id}/best`); reload(); toast(l.length ? t("Added. Open these ports in your hosting provider's firewall: {0}", l.map((x) => x.port + " " + x.net).join(", ")) : t("This location already has the best setup"), false, 12000); } catch (e) { fail(e); } };
 const load = (v) => (v.sys && v.sys.memTotal ? v.sys : null);
 function LocTable({ s, open, menu }) {
-  return <table><thead><tr><th>{t("Location")}</th><th>{t("Status")}</th><th class="hide">{t("Processor")}</th><th class="hide">{t("Active users")}</th><th class="hide">{t("Connections")}</th><th>{t("Speed")}</th>{menu && <th />}</tr></thead><tbody>
-    {s.servers.map((v) => <tr onClick={() => open(v)}><td><div class="who"><Flag c={v.country} l /><div class="grow"><button type="button" onClick={() => open(v)}>{v.name}</button><div class="mute small one">{v.city && <>{cityName(v.city, document.documentElement.lang)}, </>}<bdi>{v.addr}</bdi></div></div></div></td><td><LocState v={v} /></td><td class="hide" style="width:130px">{load(v) && v.online && <div class="row" style="gap:8px"><span class="grow"><Meter v={v.sys.cpu / 100} /></span><span class="mute small">{N(v.sys.cpu, { maximumFractionDigits: 0 })}%</span></div>}</td><td class="hide">{N(v.activeUsers)}</td><td class="hide">{N(v.connections)}</td><td style="text-align:start">{rate(v.up + v.down)}</td>{menu && <td>{menu(v)}</td>}</tr>)}</tbody></table>;
+  return <table><thead><tr><th>{t("Location")}</th><th>{t("Status")}</th><th class="hide">{t("Processor")}</th><th class="hide">{t("Active users")}</th><th class="hide">{t("Connections")}</th><th class="hide">{t("Speed")}</th>{menu && <th />}</tr></thead><tbody>
+    {s.servers.map((v) => <tr onClick={() => open(v)}><td><div class="who"><Flag c={v.country} l /><div class="grow"><button type="button" onClick={() => open(v)}>{v.name}</button><div class="mute small one">{v.city && <>{cityName(v.city, document.documentElement.lang)}, </>}<bdi>{v.addr}</bdi></div></div></div></td><td><LocState v={v} /></td><td class="hide" style="width:130px">{load(v) && v.online && <div class="row" style="gap:8px"><span class="grow"><Meter v={v.sys.cpu / 100} /></span><span class="mute small">{N(v.sys.cpu, { maximumFractionDigits: 0 })}%</span></div>}</td><td class="hide">{N(v.activeUsers)}</td><td class="hide">{N(v.connections)}</td><td class="hide" style="text-align:start">{rate(v.up + v.down)}</td>{menu && <td>{menu(v)}</td>}</tr>)}</tbody></table>;
 }
 function Dashboard({ s, go, openUser }) {
   return <div class="view rail"><div class="col"><div class="top"><h1>{t("Dashboard")}</h1><Btn kind="main" icon="plus" onClick={() => go("users/new")}>{t("Add user")}</Btn><Btn icon="pin" onClick={() => go("locations/new")}>{t("Add location")}</Btn></div>
@@ -413,7 +413,7 @@ function App() {
   const [auth, setA] = useState(null), [s, setS] = useState(null), [hash, setHash] = useState(location.hash.slice(1) || "dashboard"), [, force] = useState(0), [slim, setSlim] = useState(store.get("traverse-slim", "") === "1"), [open, setO] = useState(false), [pal, setPal] = useState(false), [seen, setSeen] = useState(+store.get("traverse-seen", "0"));
   const [theme, setTh] = useState(store.get("traverse-theme", matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
   whenSignedOut(() => setA(false));
-  const reload = useCallback(() => api("GET", "/state").then((x) => { setS(x); setA(true); }).catch(() => {}), []), again = () => force(Math.random());
+  const reload = useCallback(() => look("/state").then((x) => { setS(x); setA(true); }).catch(() => {}), []), again = () => force(Math.random());
   useEffect(() => { reload(); const i = setInterval(() => { if (!document.hidden) reload(); }, 4000), hs = () => setHash(location.hash.slice(1) || "dashboard"), k = (e) => { if ((e.metaKey || e.ctrlKey) && e.code === "KeyK") { e.preventDefault(); setPal(true); } }; addEventListener("hashchange", hs); addEventListener("keydown", k); return () => { clearInterval(i); removeEventListener("hashchange", hs); removeEventListener("keydown", k); }; }, []);
   useEffect(() => { document.documentElement.dataset.theme = theme; store.set("traverse-theme", theme); }, [theme]);
   const [page, arg] = hash.split("/"), go = (p) => { location.hash = p; setO(false); }, last = s?.events[0]?.at || 0;

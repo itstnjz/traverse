@@ -82,3 +82,44 @@ pre.log{margin:0;direction:ltr;text-align:left;font:12.500px/1.6 ui-monospace,mo
 /* scrolling: only a thin thumb, with nothing behind it */
 @media(hover:hover) and (pointer:fine){*::-webkit-scrollbar{width:14px;height:14px}*::-webkit-scrollbar-track,*::-webkit-scrollbar-corner{background:transparent}*::-webkit-scrollbar-thumb{min-height:52px;border-radius:9px;border:4px solid transparent;background:color-mix(in srgb,var(--ink) 24%,transparent) padding-box}*::-webkit-scrollbar-thumb:hover{border-width:3px;background:color-mix(in srgb,var(--ink) 40%,transparent) padding-box}}
 @supports not selector(::-webkit-scrollbar){*{scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--ink) 28%,transparent) transparent}}
+
+/* ============ motion — a calm, consistent layer; switched off under prefers-reduced-motion below ============ */
+@keyframes pop{from{opacity:0;transform:scale(.97)}}
+@keyframes rise{from{opacity:0;transform:translateY(9px)}}
+@keyframes fade{from{opacity:0}}
+@keyframes sheetUp{from{opacity:0;transform:translate(-50%,14px)}}
+@keyframes sheetUpM{from{opacity:0;transform:translateY(100%)}}
+@keyframes backIn{from{opacity:0}}
+:root{--ease:cubic-bezier(.22,.78,.3,1)}
+/* page content eases in when you move between sections, but not on data refresh (the element stays mounted) */
+.view .col{animation:rise .3s var(--ease)}
+.view.rail .side2{animation:fade .45s ease}
+/* overlays appear from their own origin */
+dialog[open]{animation:pop .2s var(--ease)}
+dialog::backdrop{animation:backIn .2s ease}
+.float{animation:pop .18s var(--ease);transform-origin:top center}
+.menu{animation:pop .14s var(--ease);transform-origin:top}
+.menu.r{transform-origin:top right}[dir=rtl] .menu.r{transform-origin:top left}
+.menu.u{transform-origin:bottom}.menu.r.u{transform-origin:bottom right}[dir=rtl] .menu.r.u{transform-origin:bottom left}
+.usecard{animation:pop .15s var(--ease);transform-origin:top}
+.toast{animation:sheetUp .26s var(--ease)}
+.bulk{animation:sheetUp .24s var(--ease)}
+.pal+*,.pal{animation:none}
+/* interactive feedback */
+.nav,.btn,.pill,.tile,.lh>svg.i,.seg button,.tabs button,.choice,.kd>i,.me .ava{transition:background .15s,color .15s,border-color .15s,box-shadow .15s,transform .12s,opacity .15s}
+tbody tr td{transition:background .12s}
+.meter i,.uses .bar i,.sites .bar i,.spark i,.split i,.gauge path{transition:width .5s var(--ease),height .5s var(--ease),flex-grow .5s var(--ease)}
+.side .nav[aria-current]{animation:fade .2s ease}
+@media(max-width:900px){
+  .toast{animation:sheetUp .26s var(--ease)}
+  .float{animation:sheetUpM .26s var(--ease);transform-origin:bottom}
+}
+
+/* ============ tabular data reads as rows, never ragged wraps; nothing gets clipped on a phone ============ */
+table:not(.sites) td{white-space:nowrap}
+@media(max-width:760px){
+  .tb{overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+  .tb::-webkit-scrollbar{display:none}
+  .col>.tb table{min-width:max-content}
+  .who .mute.small{font-size:12px}
+}

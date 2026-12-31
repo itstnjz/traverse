@@ -26,6 +26,15 @@ export async function api(method, path, data) {
   if (!r.ok) throw Object.assign(new Error(j.error || r.statusText), j);
   return j;
 }
+/** Asks again for something that changes. When it is still the same the server says only that, and nothing is drawn again. */
+const last = new Map();
+export async function look(path) {
+  const o = last.get(path); let r;
+  try { r = await fetch("api" + path, { headers: { "X-Traverse": "1", ...(o ? { "If-None-Match": o.tag } : {}) }, cache: "no-store" }); } catch { throw new Error(t("The server did not answer. Check your connection.")); }
+  if (r.status === 304 && o) return o.v;
+  const j = await r.json().catch(() => ({})); if (r.status === 401) onSignedOut(); if (!r.ok) throw Object.assign(new Error(j.error || r.statusText), j);
+  const tag = r.headers.get("Etag"); if (tag) { last.set(path, { tag, v: j }); if (last.size > 40) last.delete(last.keys().next().value); } return j;
+}
 let toastSet = () => {};
 export const onToast = (f) => (toastSet = f);
 export const toast = (m, bad, ms) => toastSet({ m, bad, ms, k: Math.random() });
@@ -38,7 +47,7 @@ export async function copy(s) {
 }
 export function useLoad(path, every) {
   const [v, set] = useState(null);
-  const load = useCallback(() => api("GET", path).then(set).catch((e) => { if (!every) fail(e); }), [path]);
+  const load = useCallback(() => look(path).then(set).catch((e) => { if (!every) fail(e); }), [path]);
   useEffect(() => { load(); if (!every) return; const i = setInterval(() => { if (!document.hidden) load(); }, every); return () => clearInterval(i); }, [load]);
   return [v, load, set];
 }

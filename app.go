@@ -34,6 +34,8 @@ import (
 )
 
 type App struct {
+	may       memo[map[int64]int] // how many users may use each connection
+	month     memo[monthSum]
 	sites     *siteStore
 	st        *Store
 	xr        *Xray
