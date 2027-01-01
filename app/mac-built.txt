@@ -1,3 +1,3 @@
-2.30.1
-73640a9e6b2bb7cbdcedcf31e8d30e62c44a880e28278f14c3c088c7aede9a33  AcclineVPN-mac-arm64.dmg
-e4ae3b50181581209d741cbe283fc07bdc518aaa6fcead3517813e9e175094b3  AcclineVPN-mac-x64.dmg
+2.31.0
+0c1245128ee411db446fd9c1cf301be05dfb1daa951aa4da98283885a8010abe  AcclineVPN-mac-arm64.dmg
+23209383aec225ca62d80a0f39745778fbc2e8c5ff3ee979bd6c1d966912ef12  AcclineVPN-mac-x64.dmg
