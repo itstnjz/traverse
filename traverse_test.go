@@ -1178,7 +1178,52 @@ func TestFixedLink(t *testing.T) {
 	if b := newApp(st, t.TempDir()); !b.fixed.ready("127.0.0.1") {
 		t.Fatal("lost after a restart")
 	}
-	acmeListen = ":18443" // busy
+	// A name gets the usual certificate, which lasts for months.
+	st.edit(func(d *Data) error { d.Settings.SubHost = "localhost"; return nil })
+	a.keepFixed(context.Background(), true)
+	if v := a.fixedView(); v["ready"] != true || time.Until(a.fixed.cert.Leaf.NotAfter) < 30*24*time.Hour {
+		t.Fatal("a name", v)
+	}
+	st.edit(func(d *Data) error { d.Settings.SubHost = ""; return nil })
+	a.keepFixed(context.Background(), true)
+	// One of the panel's own connections has the port: it is borrowed for the check.
+	a.fixed.cert.Leaf.NotAfter, a.fixed.cert.Leaf.NotBefore = time.Now().Add(20*time.Hour), time.Now().Add(-130*time.Hour)
+	was, lent := a.fixed.cert, 0
+	oldBorrow := borrowPort
+	defer func() { borrowPort = oldBorrow }()
+	acmeListen = ":18443"
+	borrowPort = func(port int) (func(), error) {
+		l, err := net.Listen("tcp", ":5002")
+		if err != nil {
+			return nil, err
+		}
+		lent++
+		go func() {
+			for {
+				c, err := l.Accept()
+				if err != nil {
+					return
+				}
+				go func() {
+					d, err := net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+					if err != nil {
+						c.Close()
+						return
+					}
+					go func() { io.Copy(d, c); d.Close() }()
+					io.Copy(c, d)
+					c.Close()
+				}()
+			}
+		}()
+		return func() { l.Close(); lent-- }, nil
+	}
+	a.keepFixed(context.Background(), true)
+	if v := a.fixedView(); a.fixed.cert == was || v["error"] != "" || lent != 0 {
+		t.Fatal("not renewed while the port is in use", v, lent)
+	}
+	acmeListen = ":18443" // busy, and it cannot be borrowed
+	borrowPort = func(int) (func(), error) { return nil, errors.New("no") }
 	a.fixed.cert.Leaf.NotAfter = time.Now().Add(20 * time.Hour)
 	a.fixed.cert.Leaf.NotBefore = time.Now().Add(-130 * time.Hour)
 	a.keepFixed(context.Background(), true)

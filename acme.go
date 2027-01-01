@@ -32,7 +32,7 @@ import (
 
 // The permanent subscription link. Its address is this server's own IP (or a name the admin owns), so unlike the free
 // Cloudflare address it never changes. Let's Encrypt gives the certificate that makes apps accept it, also for a plain IP.
-// Such certificates last six days and are renewed here halfway through.
+// A certificate for an IP lasts six days, one for a name some months. Both are renewed here halfway through.
 
 var (
 	acmeURL    = "https://acme-v02.api.letsencrypt.org/directory"
@@ -131,6 +131,9 @@ func (a *App) keepFixed(ctx context.Context, force bool) {
 	f.at, f.err, f.next = now.Unix(), "", now
 	if err != nil {
 		f.err, f.next = err.Error(), now.Add(3*time.Hour)
+		if c == nil || !fits || time.Until(c.Leaf.NotAfter) < 48*time.Hour { // people are about to be locked out
+			f.next = now.Add(30 * time.Minute)
+		}
 	}
 	ending := err != nil && c != nil && fits && time.Until(c.Leaf.NotAfter) < 48*time.Hour && !f.warn
 	f.warn = err != nil && (f.warn || ending)
@@ -156,8 +159,16 @@ func (f *fixedLink) obtain(ctx context.Context, host string) (*tls.Certificate, 
 	ctx, stop := context.WithTimeout(ctx, 3*time.Minute)
 	defer stop()
 	ln, err := net.Listen("tcp", acmeListen)
-	if err != nil {
-		return nil, errors.New("another program on this server uses port 80")
+	if err != nil { // most often one of this panel's own connections: port 80 is among the doors that people come in through
+		if ln, err = net.Listen("tcp", ":0"); err != nil {
+			return nil, err
+		}
+		back, err := borrowPort(ln.Addr().(*net.TCPAddr).Port)
+		if err != nil {
+			ln.Close()
+			return nil, errors.New("another program on this server uses port 80")
+		}
+		defer back()
 	}
 	c := &acme{http: &http.Client{Timeout: 30 * time.Second, Transport: &http.Transport{Proxy: http.ProxyFromEnvironment, TLSClientConfig: &tls.Config{RootCAs: acmeRoots}}}, answers: map[string]string{}}
 	srv := &http.Server{ReadHeaderTimeout: 10 * time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -190,6 +201,46 @@ func (f *fixedLink) obtain(ctx context.Context, host string) (*tls.Certificate, 
 		return nil, err
 	}
 	return &pair, os.WriteFile(f.file("fixed.crt"), crt, 0o600)
+}
+
+// borrowPort sends new visitors of port 80 to another port for the few seconds of the check. Connections that are already
+// open stay with the program that has the port, and so does traffic that only passes through this server.
+var borrowPort = func(port int) (back func(), err error) {
+	const chain = "TRAVERSE-ACME"
+	to, done := strconv.Itoa(port), []func(){}
+	back = func() {
+		for _, f := range slices.Backward(done) {
+			f()
+		}
+	}
+	ok := false
+	for _, t := range []string{"iptables", "ip6tables"} { // the address may be an IPv6 one
+		jump := []string{"PREROUTING", "-p", "tcp", "--dport", "80", "-m", "addrtype", "--dst-type", "LOCAL", "-j", chain}
+		allow := []string{"INPUT", "-p", "tcp", "--dport", to, "-j", "ACCEPT"}
+		clean := func() {
+			sysRun(t, "-w", "-t", "nat", "-F", chain)
+			sysRun(t, append([]string{"-w", "-t", "nat", "-D"}, jump...)...)
+			sysRun(t, "-w", "-t", "nat", "-X", chain)
+		}
+		clean() // left over, if this program was stopped halfway
+		sysRun(t, "-w", "-t", "nat", "-N", chain)
+		if _, e := sysRun(t, "-w", "-t", "nat", "-A", chain, "-p", "tcp", "-j", "REDIRECT", "--to-ports", to); e != nil {
+			clean()
+			continue
+		}
+		if _, e := sysRun(t, append([]string{"-w", "-t", "nat", "-I"}, jump...)...); e != nil {
+			clean()
+			continue
+		}
+		sysRun(t, append([]string{"-w", "-I"}, allow...)...)
+		done = append(done, func() { clean(); sysRun(t, append([]string{"-w", "-D"}, allow...)...) })
+		ok = ok || t == "iptables"
+	}
+	if !ok {
+		back()
+		return nil, errors.New("iptables")
+	}
+	return back, nil
 }
 
 func loadKey(p string) (*ecdsa.PrivateKey, error) {
@@ -315,12 +366,16 @@ func (c *acme) certificate(ctx context.Context, host string, ip net.IP) (crt, ke
 	if ip != nil {
 		id = M{"type": "ip", "value": ip.String()}
 	}
+	ask := M{"identifiers": []M{id}}
+	if ip != nil { // the only kind there is for an IP; a name gets the usual, longer one
+		ask["profile"] = "shortlived"
+	}
 	var order struct {
 		Status                string
 		Authorizations        []string
 		Finalize, Certificate string
 	}
-	if h, _, err = c.post(ctx, c.dir.NewOrder, M{"identifiers": []M{id}, "profile": "shortlived"}, &order); err != nil {
+	if h, _, err = c.post(ctx, c.dir.NewOrder, ask, &order); err != nil {
 		return nil, nil, err
 	}
 	at := h.Get("Location")

@@ -17,8 +17,7 @@ npx esbuild src/qr.js --bundle --minify --target=es2017 --outfile=dist/qr.js
 W=$(cat dist/assets/app.js dist/assets/app.css | sha256sum | cut -c1-10); sed "s/assets\/app\.js/&?v=$W/;s/assets\/app\.css/&?v=$W/" src/index.html > dist/index.html # a browser keeps them until they change
 # The app itself, for the iPhone's Home Screen (home.go). It has its own Preact, the version that the apps are built with.
 mkdir -p dist/home/flags dist/home/earth; cp dist/assets/vazir.woff2 dist/home/; cp node_modules/country-flag-icons/1x1/??.svg dist/home/flags/; cp ../app/assets/earth/*.png dist/home/earth/
-V=$(node -p 'require("../app/package.json").version')
-node -e 'process.stdout.write(JSON.stringify({version:require("../app/package.json").version,notes:require("../app/RELEASE.json")}))' > dist/home/ver.json
+cp home-notes.json dist/home/ver.json; V=$(node -p 'require("./home-notes.json").version') # the page has versions of its own: it comes with the panel, not with the apps
 npx esbuild ../app/src/clip.jsx --bundle --minify --target=es2020,safari15 --jsx-factory=h --jsx-fragment=Fragment --alias:preact=preact-app --alias:@capacitor/core=./src/no-capacitor.js --alias:jsqr=./src/no-scan.js --alias:qrcode-generator=./src/no-scan.js "--define:__VERSION__=\"$V\"" --outfile=dist/home/app.js
 [ -n "$NO_OBFUSCATE" ] || node ../app/scripts/obf.mjs dist/home/app.js 2>/dev/null && echo "home app obfuscated" || echo "home app shipped minified (obfuscator unavailable)"
 npx esbuild ../app/src/app.css --bundle --minify --target=safari15 "--external:*.woff2" --outfile=dist/home/app.css

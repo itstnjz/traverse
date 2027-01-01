@@ -29,6 +29,7 @@ import (
 
 const (
 	homeFile    = "acclinevpn.mobileconfig"
+	devCookie   = "tv-phone"          // the phone's name, in the browser that installed the profile
 	homeTrigger = "traverse.internal" // .internal is never a public name, so it cannot be opened without the VPN
 )
 
@@ -129,6 +130,9 @@ func (a *App) serveHome(w http.ResponseWriter, r *http.Request, u *User, file st
 			return true
 		}
 		dev, known := devOf(r), false // an update keeps the phone's name, and with it the location and settings
+		if c, err := r.Cookie(devCookie); dev == "" && err == nil && phoneRe.MatchString(c.Value) {
+			dev = c.Value // installed again from Safari: with another name, an icon that is still there would watch a phone that is gone
+		}
 		_, phones := u.copyUse()
 		for _, p := range phones {
 			known = known || p.ID == dev
@@ -145,6 +149,7 @@ func (a *App) serveHome(w http.ResponseWriter, r *http.Request, u *User, file st
 		}
 		ver := a.profileVer(u) // before the store is locked
 		a.phoneOf(u.ID, dev, func(p *Phone) { p.Ver = ver })
+		http.SetCookie(w, &http.Cookie{Name: devCookie, Value: dev, Path: "/s/" + u.Token + "/", MaxAge: 400 * 86400, Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
 		h.Set("Content-Type", profileType) // and nothing that says "attachment": Safari would keep it as a file
 		h.Set("Cache-Control", "no-store")
 		w.Write(b)
@@ -179,7 +184,7 @@ func (a *App) serveHome(w http.ResponseWriter, r *http.Request, u *User, file st
 			key = base64.RawURLEncoding.EncodeToString(k.PublicKey().Bytes())
 		}
 		homeTpl.Execute(out, M{"Nonce": nonce, "V": homeVer, "Q": template.URL(r.URL.RawQuery), "Data": M{
-			"server": a.st.Settings().ServerName, "ready": ok || !u.CanConnect(time.Now().Unix()), "trigger": homeTrigger, "at": time.Now().Unix(), "now": a.planState(u, clientIP(r)), "sub": a.homeSub(u, dev), "v": homeVer, "profile": a.profileVer(u), "push": key}})
+			"server": a.st.Settings().ServerName, "ready": ok || !u.CanConnect(time.Now().Unix()), "trigger": homeTrigger, "at": time.Now().Unix(), "now": a.planState(u, clientIP(r)), "outs": a.phoneOuts(u), "sub": a.homeSub(u, dev), "v": homeVer, "profile": a.profileVer(u), "push": key}})
 	case "home/ver":
 		h.Set("Cache-Control", "no-store")
 		mine := ""
@@ -438,6 +443,7 @@ type vpnOff struct {
 type vpnUse struct {
 	In, Out, Secs, Idle int64
 	Up                  bool
+	Lost                bool `json:",omitempty"` // the sessions could not be read, which says nothing about the phone
 	Try                 bool // a phone at the asked address is just connecting, and has not said yet which one it is
 }
 
@@ -457,10 +463,13 @@ func (a *App) homeUse(u *User, v *Server, ip, own string) (n vpnUse) {
 
 func (x *Xray) vpnUse(q vpnOff) vpnUse {
 	s, ok := x.phone(q)
+	if !ok && x.ikeSessions(func(session) bool { return false }) == nil {
+		return vpnUse{Lost: true}
+	}
 	if !ok {
 		return vpnUse{Try: q.From != "" && x.dialing(q.From)}
 	}
-	return vpnUse{s.in, s.out, max(1, s.secs), s.idle, true, false}
+	return vpnUse{In: s.in, Out: s.out, Secs: max(1, s.secs), Idle: s.idle, Up: true}
 }
 
 // phones lists a user's IKEv2 sessions, only those from ip when it is given.

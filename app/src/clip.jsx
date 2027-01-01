@@ -12,17 +12,35 @@ const timed = async (u, ms, o) => { const c = new AbortController(), i = setTime
 let S = D.now, tried = 0, seen = "", asked = 0, run = 0, known = false; const pace = []; if (S.ip && Date.now() / 1000 - D.at < 20) keep.set("own", keep.get("own") || S.ip); // the page may be a kept copy
 const own = () => encodeURIComponent(keep.get("own") || "");
 /** The address other sites see, and how long they take to answer. */
-async function trace() { const t = performance.now(), r = await timed("https://www.cloudflare.com/cdn-cgi/trace", 3000), s = await r.text(); pace.push(performance.now() - t); if (pace.length > 6) pace.shift(); seen = /^ip=(\S+)/m.exec(s)?.[1] || ""; return s; }
+async function trace(at = "www") { const t = performance.now(), r = await timed(`https://${at}.cloudflare.com/cdn-cgi/trace`, 3000), s = await r.text(); pace.push(performance.now() - t); if (pace.length > 6) pace.shift(); seen = /^ip=(\S+)/m.exec(s)?.[1] || ""; return s; }
 /** Something small that goes through the VPN if it is on, which shows the server that the phone is really there. */
 const prod = () => { fetch(`https://p${Date.now().toString(36)}.cloudflare.com/`, { mode: "no-cors", cache: "no-store" }).catch(() => {}); };
-/** Whether this phone comes through one of the servers, from the panel. Throws when the panel can't be reached. */
+/* Without the panel: an expired certificate, a blocked address, or a server that cannot say. The address that websites see tells
+   enough, when it is one that the locations come out at. Another name each time, since a connection from before the VPN would
+   tell the old address; "off" therefore counts only when two in a row say so. */
+const HOSTS = ["www", "speed", "blog", "radar", "developers"]; let turn = 0, offs = 0;
+const outs = () => { const l = keep.get("outs") || []; return [...(D.outs || []), ...l.filter((x) => !(D.outs || []).some((y) => y.out === x.out))]; };
+const note = (s) => { if (s.on && s.out && s.addr && !outs().some((x) => x.out === s.out)) keep.set("outs", [{ out: s.out, addr: s.addr, cc: s.cc, city: s.city }, ...(keep.get("outs") || [])].slice(0, 40)); };
+async function guess() {
+  const l = outs(), s = l.length ? await trace(HOSTS[turn++ % HOSTS.length]).catch(() => trace()).catch(() => "") : ""; if (!s || !seen) throw new Error("state");
+  const x = l.find((y) => y.out === seen), { on, addr, cc, city, secs, up, down, held, try: _, ...rest } = S;
+  if (x) { offs = 0; return { ...rest, ...(on ? { secs, up, down } : {}), ...x, on: true, exit: x.addr, loc: x.cc }; }
+  if (++offs < 2 && on) return S; return { ...rest, on: false, out: seen, loc: /^loc=(\S+)/m.exec(s)?.[1] || "" };
+}
+/** Whether this phone comes through one of the servers, from the panel, or by the address that websites see. */
 async function look() {
-  const n = ++asked, t = trace().catch(() => { seen = ""; }); await (dev ? Promise.race([t, sleep(1200)]) : t);
+  const n = ++asked, take = (s) => { if (n === asked) { S = s; known = true; } return s; };
+  try { return await ask(n); } catch (e) { if (n !== asked) throw e; return take(await guess()); }
+}
+async function ask(n, again = 0) {
+  const t = trace().catch(() => { seen = ""; }); await (dev ? Promise.race([t, sleep(1200)]) : t);
   if (dev && S.held && !hushed) prod(); // a quiet session: is the phone still there?
   // Seen with the old address? Either the VPN is off, or iOS used a connection from before it. A name that nobody looked up yet goes through the VPN if it is on, and the server notices.
   if (dev && seen && seen === keep.get("own")) { prod(); await sleep(300); } // it also passes through the VPN, which shows the server that the phone is really there
-  const r = await timed(`${BASE}/state?${me}exit=${encodeURIComponent(seen)}&ip=${own()}`, 4000); if (!r.ok) throw new Error("state"); const s = await r.json();
-  if (s.try) tried = Date.now(); if (n === asked) { S = s; known = true; if (!S.on) keep.set("own", S.ip); } return s;
+  const r = await timed(`${BASE}/state?${me}exit=${encodeURIComponent(seen)}&ip=${own()}`, 4000); if (!r.ok) throw new Error("state"); const s = await r.json(); if (s.unsure) throw new Error("state"); offs = 0;
+  // There is a session, but nothing came through it just now: a phone that was asleep needs a moment. It is asked for something before the answer counts.
+  if (dev && s.held && !hushed && again < 2 && n === asked) { prod(); await sleep(again ? 900 : 350); return ask(n, again + 1); }
+  if (s.try) tried = Date.now(); if (n === asked) { S = s; known = true; note(s); if (!S.on) keep.set("own", S.ip); } return s;
 }
 /** The address other sites see. iOS goes on using connections that were open before the VPN, so a site can still answer with
  *  the old one for minutes. The server knows for certain where the traffic comes out. */
@@ -52,6 +70,7 @@ async function started(secs, each) {
   for (let i = 0; !got && Date.now() - from < (waiting || Date.now() - tried < 4000 ? 50 : secs) * 1000; i++) {
     if (each(i, Date.now() - from) === false) break; if (i) prod();
     log.asked++; timed(`${BASE}/state?${me}exit=&ip=${own()}`, 4000).then((r) => (r.ok ? r.json() : null)).then((x) => { if (x) log.heard++; if (x?.try) { tried = Date.now(); log.tried = true; } if (x?.on && mine === run) got ||= x; }).catch(() => {});
+    if (!log.heard && i > 5 && !(i % 4)) guess().then((x) => { if (x.on && mine === run && !log.heard) got ||= x; }).catch(() => {}); // the panel says nothing at all
     for (let k = 0; k < 5 && !got; k++) await sleep(80); if (mine !== run) throw new Error("replaced");
   }
   if (got) { asked++; S = got; known = true; } return got;

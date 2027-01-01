@@ -520,10 +520,23 @@ func (a *App) phoneUse(e *Server, dev, from string) (n vpnUse) {
 	if e.ID == 0 {
 		return a.xr.vpnUse(q)
 	}
-	if r := a.remote(e.ID); r != nil {
-		r.post(e, "/agent/vpn-use", q, &n)
+	r := a.remote(e.ID)
+	if r == nil || r.post(e, "/agent/vpn-use", q, &n) != nil {
+		n = vpnUse{Lost: true}
 	}
 	return
+}
+
+// phoneOuts are the addresses that other sites see of phones at each location. With them the page can tell by itself whether
+// the VPN is on while the panel is out of reach.
+func (a *App) phoneOuts(u *User) []M {
+	l := []M{}
+	for _, v := range a.phonePlaces(u, a.entry(u)) {
+		if ip := a.outIP(v); ip != "" {
+			l = append(l, M{"out": ip, "addr": v.Addr, "cc": strings.ToUpper(v.Country), "city": v.City})
+		}
+	}
+	return l
 }
 
 func (a *App) phoneState(out M, u *User, dev, ip, exit string) M {
@@ -533,6 +546,10 @@ func (a *App) phoneState(out M, u *User, dev, ip, exit string) M {
 	}
 	v, s := a.exitOf(u, e, a.phoneOf(u.ID, dev, nil)), a.phoneUse(e, dev, ip)
 	out["exit"] = v.Addr
+	if s.Lost {
+		out["unsure"] = true
+		return out
+	}
 	if !s.Up {
 		if s.Try {
 			out["try"] = true

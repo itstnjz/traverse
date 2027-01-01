@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"encoding/xml"
+	"errors"
 	"net/http/httptest"
 	"os"
 	"regexp"
@@ -325,5 +326,75 @@ func TestLinkPreview(t *testing.T) {
 		if c, b := get(f, "x"); c != 200 || !strings.HasPrefix(b, "\x89PNG") {
 			t.Fatal(f, c)
 		}
+	}
+}
+
+// What can't be read is not the same as a VPN that is off, and a phone keeps its name when its profile comes again.
+func TestPhoneUnsure(t *testing.T) {
+	old, fail := sysRun, true
+	defer func() { sysRun = old }()
+	sysRun = func(n string, args ...string) (string, error) {
+		if slices.Contains(args, "--list-sas") && fail {
+			return "", errors.New("busy")
+		}
+		return "", nil
+	}
+	x := &Xray{vpn: &vpnMgr{last: &vpnConf{Svcs: []vpnSvc{{Kind: "ikev2"}}}}}
+	if n := x.vpnUse(vpnOff{Dev: "iphone-0123456789"}); !n.Lost || n.Up {
+		t.Fatal(n)
+	}
+	fail = false
+	if n := x.vpnUse(vpnOff{Dev: "iphone-0123456789"}); n.Lost || n.Up {
+		t.Fatal(n)
+	}
+}
+
+func TestBorrowPort(t *testing.T) {
+	old := sysRun
+	defer func() { sysRun = old }()
+	rules, broken := map[string]int{}, ""
+	sysRun = func(n string, args ...string) (string, error) {
+		s := n + " " + strings.Join(args, " ")
+		if broken != "" && strings.HasPrefix(s, broken) {
+			return "", errors.New("no")
+		}
+		for _, f := range []string{" -I ", " -A "} {
+			if strings.Contains(s, f) {
+				rules[strings.Replace(s, f, " ", 1)]++
+			}
+		}
+		if strings.Contains(s, " -D ") && rules[strings.Replace(s, " -D ", " ", 1)] > 0 {
+			rules[strings.Replace(s, " -D ", " ", 1)]--
+		}
+		if strings.Contains(s, " -F ") {
+			for k := range rules {
+				if strings.HasPrefix(k, n+" ") && strings.Contains(k, "REDIRECT") {
+					rules[k] = 0
+				}
+			}
+		}
+		return "", nil
+	}
+	left := func() (c int) {
+		for _, v := range rules {
+			c += v
+		}
+		return
+	}
+	back, err := borrowPort(4567)
+	if err != nil || left() != 6 {
+		t.Fatal(err, rules)
+	}
+	if back(); left() != 0 {
+		t.Fatal("something stays behind", rules)
+	}
+	broken = "ip6tables"
+	if back, err = borrowPort(4567); err != nil || left() != 3 {
+		t.Fatal("a server without IPv6", err, rules)
+	}
+	back()
+	broken = "iptables -w -t nat -A"
+	if _, err = borrowPort(4567); err == nil || left() != 0 {
+		t.Fatal(err, rules)
 	}
 }
