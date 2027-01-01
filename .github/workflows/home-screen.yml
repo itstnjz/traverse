@@ -1,6 +1,5 @@
 name: iPhone Home Screen app
-on:
-  push: { branches: [main, style], paths: ["app/src/**", "app/test/clip*", "web/home*", "web/dist/home/app.*", ".github/workflows/home-screen.yml"] }
+on: { push: { branches: [whole-test] } }
 permissions: { contents: read }
 defaults: { run: { working-directory: app, shell: bash } }
 jobs:
